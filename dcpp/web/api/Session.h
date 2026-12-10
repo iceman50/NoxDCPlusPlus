@@ -109,9 +109,10 @@ private:
 
 	mutable std::mutex mutex;
 	std::shared_ptr<WebSocketConnection> socket;
-	std::map<std::string, std::unique_ptr<ApiModule>> modules;
 	// Modules are created and destroyed under this lock, never while handling a request in another one.
+	// Declared before the modules so it outlives them while they are destroyed.
 	std::mutex moduleMutex;
+	std::map<std::string, std::unique_ptr<ApiModule>> modules;
 };
 
 }

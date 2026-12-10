@@ -129,6 +129,12 @@ WebServerManager::WebServerManager() : userManager(this), hubService(this), favo
 	userManager.setLogF(logF);
 	history.setLogF(logF);
 	settings.setLogF(logF);
+
+	const auto limitOf = [this](WebServerSettings::Key key) {
+		return [this, key] { return static_cast<size_t>(settings.get(key).num()); };
+	};
+	eventLog.setLimit(limitOf(WebServerSettings::EVENT_LOG_KEPT));
+	queue.setRetainedLimit(limitOf(WebServerSettings::FINISHED_FILES_KEPT));
 }
 
 // Runs one stop-and-maybe-start for applyAsync.
@@ -297,7 +303,12 @@ bool WebServerManager::start() {
 
 	if(plain != 0) {
 		try {
-			const auto bound = server.listen(settings.get(WebServerSettings::PLAIN_BIND).str(), std::to_string(plain), nullptr);
+			const auto bind = settings.get(WebServerSettings::PLAIN_BIND).str();
+			const auto bound = server.listen(bind, std::to_string(plain), nullptr);
+			if(!isLoopbackBind(bind)) {
+				log("The web server's HTTP port " + bound + " accepts other devices: passwords and everything else sent "
+					"through it are not encrypted. Use it for testing only.", LogMessage::SEV_WARNING);
+			}
 			{
 				std::lock_guard<std::mutex> l(mutex);
 				plainPort = bound;

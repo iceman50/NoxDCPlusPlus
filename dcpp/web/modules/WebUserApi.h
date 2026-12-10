@@ -40,7 +40,6 @@ private:
 
 	WebUserList getUsers() const noexcept;
 	WebUserPtr parseUserNameParam(ApiRequest& request);
-	static bool wouldLeaveNoAdmin(WebUserManager& um, const WebUserPtr& changed, bool stillAdmin);
 
 	void on(WebUserManagerListener::UserAdded, const WebUserPtr& user) noexcept override;
 	void on(WebUserManagerListener::UserUpdated, const WebUserPtr& user) noexcept override;

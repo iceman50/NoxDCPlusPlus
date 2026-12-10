@@ -1,10 +1,9 @@
 // Copyright (C) 2026 iceman50
 // The message list and the input box, for a hub and for a private chat alike.
 
-import { api } from './api.js';
+import { api, limits } from './api.js';
 import { h, formatTime, linkify, attempt, toast, throttle } from './dom.js';
 
-const MAX_SHOWN = 500;
 const drafts = new Map();
 
 function line(message) {
@@ -44,6 +43,16 @@ export function chatView({ base, kind, id, canSend }) {
 	const atBottom = () => list.scrollHeight - list.scrollTop - list.clientHeight < 60;
 	const toBottom = () => { list.scrollTop = list.scrollHeight; };
 
+	// Stay at the newest message when the box changes size: the user list opening, a phone's keyboard.
+	let following = true;
+	list.addEventListener('scroll', () => { following = atBottom(); });
+	const resized = new ResizeObserver(() => {
+		if(following) {
+			toBottom();
+		}
+	});
+	resized.observe(list);
+
 	const markRead = throttle(() => {
 		if(!closed && document.visibilityState === 'visible') {
 			api.post(`${base}/messages/read`).catch(() => {});
@@ -58,7 +67,7 @@ export function chatView({ base, kind, id, canSend }) {
 
 		const stick = atBottom();
 		list.append(line(message));
-		while(list.childElementCount > MAX_SHOWN) {
+		while(list.childElementCount > limits.web_ui_chat_messages) {
 			list.firstElementChild.remove();
 		}
 		if(stick) {
@@ -84,7 +93,7 @@ export function chatView({ base, kind, id, canSend }) {
 	const visible = () => markRead();
 	document.addEventListener('visibilitychange', visible);
 
-	api.get(`${base}/messages/200`).then(messages => {
+	api.get(`${base}/messages/${limits.web_ui_chat_messages}`).then(messages => {
 		if(closed) {
 			return;
 		}
@@ -148,6 +157,7 @@ export function chatView({ base, kind, id, canSend }) {
 		destroy() {
 			closed = true;
 			markRead.cancel();
+			resized.disconnect();
 			off.forEach(f => f());
 			document.removeEventListener('visibilitychange', visible);
 		}

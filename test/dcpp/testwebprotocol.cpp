@@ -279,6 +279,32 @@ TEST(webhttp, size_limits) {
 	}
 }
 
+TEST(webhttp, request_line_limit_applies_to_the_request_line_only) {
+	{
+		// A header longer than a request line may be is fine: the headers have a limit of their own.
+		HttpParser p;
+		ASSERT_EQ(HttpParser::State::Complete, parseAll(p, get("/", "X-Long: " + string(10000, 'v') + "\r\n")));
+		EXPECT_EQ(string(10000, 'v'), p.request().header("x-long"));
+	}
+	{
+		// An empty line before the request is not the end of its request line.
+		HttpParser p;
+		p.feed("\r\n");
+		p.feed("GET /" + string(9000, 'a'));
+		EXPECT_TRUE(p.failed());
+		EXPECT_EQ(414, p.errorStatus());
+	}
+	{
+		// The next request on the connection has its request line limited again.
+		HttpParser p;
+		ASSERT_EQ(HttpParser::State::Complete, parseAll(p, get("/", "X-Long: " + string(10000, 'v') + "\r\n")));
+		p.reset();
+		p.feed("GET /" + string(9000, 'a'));
+		EXPECT_TRUE(p.failed());
+		EXPECT_EQ(414, p.errorStatus());
+	}
+}
+
 TEST(webhttp, expect_continue) {
 	HttpParser p;
 	p.feed("POST /x HTTP/1.1\r\nHost: h\r\nContent-Length: 3\r\nExpect: 100-continue\r\n\r\n");
@@ -372,6 +398,19 @@ TEST(webhttp, response_serialization) {
 	head.body = "abcd";
 	head.headOnly = true;
 	EXPECT_EQ("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n", head.serialize());
+
+	// A large body is written after the head rather than copied into one string with it: the two are the same bytes.
+	EXPECT_TRUE(r.statusHasBody());
+	EXPECT_EQ(r.serialize(), r.serializeHead() + r.body);
+	EXPECT_FALSE(nc.statusHasBody());
+	EXPECT_EQ(nc.serialize(), nc.serializeHead());
+	EXPECT_EQ(head.serialize(), head.serializeHead());
+
+	HttpResponse notModified;
+	notModified.status = 304;
+	notModified.body = "ignored";
+	EXPECT_FALSE(notModified.statusHasBody());
+	EXPECT_EQ(notModified.serialize(), notModified.serializeHead());
 }
 
 // ---- Encoding helpers ---------------------------------------------------------------------------

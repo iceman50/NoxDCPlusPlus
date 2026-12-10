@@ -102,6 +102,10 @@ public:
 	 */
 	void applyAsync(bool run);
 	bool isRunning() const noexcept { return running; }
+	/** Whether a bind address keeps its port to programs on this computer. */
+	static bool isLoopbackBind(const std::string& address) noexcept {
+		return address == "localhost" || address == "::1" || address.compare(0, 4, "127.") == 0;
+	}
 
 	WebUserManager& getUserManager() noexcept { return userManager; }
 	WebServerSettings& getSettings() noexcept { return settings; }

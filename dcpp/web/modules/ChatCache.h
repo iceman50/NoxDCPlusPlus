@@ -25,6 +25,7 @@
 #include <atomic>
 #include <ctime>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -103,6 +104,10 @@ public:
 
 	explicit ChatCache(size_t maxMessages = defaultMaxMessages) : maxMessages(maxMessages) { }
 
+	/** Ask for the number of messages to keep at each new one, instead of the number given above.
+	 * Set before the cache is shared with other threads. */
+	void setLimit(std::function<size_t ()> f) { limit = std::move(f); }
+
 	/**
 	 * @param myNick the user's own nick in the chat, to find mentions ("" for none)
 	 * @param read already read (the user wrote it)
@@ -149,6 +154,7 @@ public:
 
 private:
 	const size_t maxMessages;
+	std::function<size_t ()> limit;
 	mutable std::mutex mutex;
 	std::deque<ChatEntryPtr> messages;
 };

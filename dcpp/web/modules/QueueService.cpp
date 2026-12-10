@@ -33,7 +33,7 @@ namespace {
 
 /** Files of one folder added within this many seconds of each other are one bundle. */
 const int BUNDLE_WINDOW = 10;
-/** The finished files kept for the API after the core drops them. */
+/** The finished files kept for the API after the core drops them, when no other number is asked for. */
 const size_t MAX_RETAINED = 1000;
 /** How long a directory bundle made through the API waits for its files. */
 const int ROOT_LIFETIME = 120;
@@ -668,7 +668,8 @@ void QueueService::changeFile(const QueueFile::Ptr& file, QueueFile::Data data, 
 }
 
 void QueueService::trim(Events& events) {
-	while(retained.size() > MAX_RETAINED) {
+	const auto keep = retainedLimit ? retainedLimit() : MAX_RETAINED;
+	while(retained.size() > keep) {
 		auto i = files.find(retained.front());
 		if(i == files.end()) {
 			retained.erase(retained.begin());
@@ -688,8 +689,15 @@ void QueueService::on(QueueManagerListener::Added, QueueItem* qi) noexcept {
 	Events events;
 	{
 		std::lock_guard<std::mutex> l(mutex);
-		if(byTarget.count(keyOf(qi->getTarget()))) {
-			return;
+		auto existing = byTarget.find(keyOf(qi->getTarget()));
+		if(existing != byTarget.end()) {
+			if(!existing->second->getData()->retained) {
+				return;
+			}
+
+			// A finished file that only the API still lists is queued again.
+			const auto old = existing->second;
+			removeFile(old, events);
 		}
 
 		auto file = std::make_shared<QueueFile>(nextFile++);

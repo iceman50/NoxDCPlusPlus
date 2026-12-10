@@ -91,55 +91,73 @@ void WebSocketConnection::setWake(std::function<void ()> wake) {
 	wakeF = std::move(wake);
 }
 
-void WebSocketConnection::push(string frame, bool isClose) {
-	std::function<void ()> wake;
-	{
-		std::lock_guard<std::mutex> l(mutex);
-		queuedBytes += frame.size();
-		queue.push_back(std::move(frame));
-		if(isClose) {
-			closeFrameQueued = true;
-			open = false;
-		}
-		wake = wakeF;
-	}
-	if(wake) {
-		wake();
+void WebSocketConnection::enqueue(string frame) {
+	queuedBytes += frame.size();
+	queue.push_back(std::move(frame));
+	// Under the lock: once markClosed() has run, nothing wakes the connection's thread, which may be gone then.
+	if(wakeF) {
+		wakeF();
 	}
 }
 
 bool WebSocketConnection::send(const string& text) {
-	bool tooSlow;
+	auto frame = ws::buildFrame(ws::OP_TEXT, text);
 	{
 		std::lock_guard<std::mutex> l(mutex);
 		if(!open) {
 			return false;
 		}
-		tooSlow = queuedBytes + text.size() > maxQueuedBytes;
+
+		// Checked and queued under one lock, so senders on several threads can't pass the limit together.
+		if(queuedBytes + text.size() <= maxQueuedBytes) {
+			enqueue(std::move(frame));
+			return true;
+		}
 	}
 
-	if(tooSlow) {
-		// The peer isn't reading what is already waiting for it.
-		close(ws::CloseCode::PolicyViolation, "Too many unsent messages");
-		return false;
-	}
-
-	push(ws::buildFrame(ws::OP_TEXT, text), false);
-	return true;
+	// The peer isn't reading what is already waiting for it.
+	close(ws::CloseCode::PolicyViolation, "Too many unsent messages");
+	return false;
 }
 
 void WebSocketConnection::close(uint16_t code, const string& reason) {
-	{
-		std::lock_guard<std::mutex> l(mutex);
-		if(closeFrameQueued) {
-			return;
-		}
+	auto frame = ws::buildClose(code, reason);
+	std::lock_guard<std::mutex> l(mutex);
+	// Not open: a close frame is queued already (only one may be sent), or the socket is gone.
+	if(!open) {
+		return;
 	}
-	push(ws::buildClose(code, reason), true);
+
+	enqueue(std::move(frame));
+	closeFrameQueued = true;
+	open = false;
 }
 
-void WebSocketConnection::queueRaw(const string& frame) {
-	push(frame, false);
+void WebSocketConnection::queuePing() {
+	auto frame = ws::buildFrame(ws::OP_PING, string());
+	std::lock_guard<std::mutex> l(mutex);
+	if(open) {
+		enqueue(std::move(frame));
+	}
+}
+
+void WebSocketConnection::queuePong(const string& payload) {
+	auto frame = ws::buildFrame(ws::OP_PONG, payload);
+	std::lock_guard<std::mutex> l(mutex);
+	if(!open) {
+		return;
+	}
+
+	if(pendingPong < queue.size()) {
+		// The thread was woken for the one that waits.
+		queuedBytes -= queue[pendingPong].size();
+		queuedBytes += frame.size();
+		queue[pendingPong] = std::move(frame);
+		return;
+	}
+
+	pendingPong = queue.size();
+	enqueue(std::move(frame));
 }
 
 void WebSocketConnection::takeOutgoing(string& frames, bool& closeQueued) {
@@ -150,6 +168,7 @@ void WebSocketConnection::takeOutgoing(string& frames, bool& closeQueued) {
 	}
 	queue.clear();
 	queuedBytes = 0;
+	pendingPong = std::numeric_limits<size_t>::max();
 	closeQueued = closeFrameQueued;
 }
 
@@ -159,11 +178,16 @@ bool WebSocketConnection::hasOutgoing() const {
 }
 
 void WebSocketConnection::markClosed() {
-	std::lock_guard<std::mutex> l(mutex);
-	open = false;
-	queue.clear();
-	queuedBytes = 0;
-	wakeF = nullptr;
+	std::deque<string> dropped;
+	std::function<void ()> wake;
+	{
+		std::lock_guard<std::mutex> l(mutex);
+		open = false;
+		dropped.swap(queue);
+		queuedBytes = 0;
+		pendingPong = std::numeric_limits<size_t>::max();
+		wake.swap(wakeF);
+	}
 }
 
 // ---- Connection ---------------------------------------------------------------------------------
@@ -268,7 +292,15 @@ void WebServer::Connection::writeAll(const string& data) {
 }
 
 void WebServer::Connection::sendResponse(HttpResponse& response) {
-	writeAll(response.serialize());
+	// A large body (a file, a long list) is written from where it is rather than copied after the head.
+	// A small one stays in one write: two small writes in a row can wait on Nagle's algorithm and a
+	// delayed acknowledgment.
+	if(response.body.size() > 64 * 1024 && response.statusHasBody() && !response.headOnly) {
+		writeAll(response.serializeHead());
+		writeAll(response.body);
+	} else {
+		writeAll(response.serialize());
+	}
 }
 
 void WebServer::Connection::respondError(int status, const string& message, const string& path) {
@@ -424,27 +456,28 @@ void WebServer::Connection::serveWebSocket(string& pending, const HttpRequest& r
 	const auto& limits = server.limits;
 	auto socket = std::make_shared<WebSocketConnection>(id, ip, secure);
 	socket->setWake([this] { wakeup.signal(); });
-	server.handler.webSocketOpened(socket, request);
-
-	ws::Reader reader(limits.maxWebSocketMessage);
-	if(!pending.empty()) {
-		reader.append(pending);
-		pending.clear();
-	}
-
-	std::vector<char> buf(16 * 1024);
-	string out;
-	size_t outDone = 0;
-
-	bool closing = false;			// our close frame has been queued
-	bool peerClosed = false;		// the peer's close frame has arrived (or the reader failed)
-	uint64_t closeDeadline = 0;
-	bool awaitingPong = false;
-	auto lastPing = nowMs();
-	uint64_t pingSentAt = 0;
-	auto lastWrite = nowMs();		// the last time the peer took bytes, or there was nothing to give it
 
 	try {
+		server.handler.webSocketOpened(socket, request);
+
+		ws::Reader reader(limits.maxWebSocketMessage);
+		if(!pending.empty()) {
+			reader.append(pending);
+			pending.clear();
+		}
+
+		std::vector<char> buf(16 * 1024);
+		string out;
+		size_t outDone = 0;
+
+		bool closing = false;			// our close frame has been queued
+		bool peerClosed = false;		// the peer's close frame has arrived (or the reader failed)
+		uint64_t closeDeadline = 0;
+		bool awaitingPong = false;
+		auto lastPing = nowMs();
+		uint64_t pingSentAt = 0;
+		auto lastWrite = nowMs();		// the last time the peer took bytes, or there was nothing to give it
+
 		for(;;) {
 			ws::Event e;
 			for(;;) {
@@ -462,7 +495,7 @@ void WebServer::Connection::serveWebSocket(string& pending, const HttpRequest& r
 					socket->close(ws::CloseCode::Unsupported, "Binary messages are not supported");
 					break;
 				case ws::Event::Type::Ping:
-					socket->queueRaw(ws::buildFrame(ws::OP_PONG, e.data));
+					socket->queuePong(e.data);
 					break;
 				case ws::Event::Type::Pong:
 					awaitingPong = false;
@@ -517,7 +550,7 @@ void WebServer::Connection::serveWebSocket(string& pending, const HttpRequest& r
 				closeDeadline = now + limits.closeTimeoutMs;
 				continue;
 			} else if(!awaitingPong && now - lastPing >= limits.pingIntervalMs) {
-				socket->queueRaw(ws::buildFrame(ws::OP_PING, string()));
+				socket->queuePing();
 				awaitingPong = true;
 				pingSentAt = now;
 				lastPing = now;
@@ -549,8 +582,11 @@ void WebServer::Connection::serveWebSocket(string& pending, const HttpRequest& r
 		}
 	} catch(const std::exception& e) {
 		dcdebug("Web socket %s ended: %s\n", ip.c_str(), e.what());
+	} catch(...) {
+		dcdebug("Web socket %s ended by an unknown exception\n", ip.c_str());
 	}
 
+	// However it ended: from here nothing wakes this thread, which is about to go.
 	socket->markClosed();
 	server.handler.webSocketClosed(socket);
 }
@@ -595,7 +631,10 @@ protected:
 				} else {
 					s.reset(new Socket(Socket::TYPE_TCP));
 				}
-				s->accept(sock);
+				// Only the TCP accept: SSLSocket::accept would also start the TLS handshake (the key exchange and its
+				// signature) here, on the one thread that accepts everyone, before the limits below are checked. The
+				// connection's own thread does the whole handshake (tlsHandshake).
+				s->Socket::accept(sock);
 
 				const string ip = s->getIp();
 				if(server.stopping || !server.addConnection(ip)) {

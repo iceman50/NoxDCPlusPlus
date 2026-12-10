@@ -92,6 +92,9 @@ PrivateChatEntry::Ptr PrivateChatService::open(const UserPtr& user, const std::s
 		}
 
 		chat = std::make_shared<PrivateChatEntry>(user, hubUrl);
+		chat->getChat().setLimit([server = server] {
+			return static_cast<size_t>(server->getSettings().get(WebServerSettings::PRIVATE_CHAT_KEPT).num());
+		});
 		chats.emplace(cid, chat);
 	}
 

@@ -390,7 +390,10 @@ or from the favorites), private messages, search with downloading, and the downl
 transfer speeds and sets away mode. Further pages (under <b>More</b> on a phone) browse users' file lists and your
 own and download files and folders from them, show the running transfers, and manage the shared folders, the
 favorite hubs, the most used settings and the web accounts. Choosing a user in a hub's user list lets you send a
-message, browse their files or ignore them. An account sees only the pages its rights allow. <b>Keep me signed in</b>
+message, browse their files or ignore them. An account sees only the pages its rights allow, apart from
+<b>Appearance</b>, which every account has: it chooses the style (Standard, Classic like the desktop program,
+Terminal or Soft), the colors and light or dark. That is kept in the browser, so each device can look its own
+way. <b>Keep me signed in</b>
 remembers the sign-in on that device until you sign out, so use it only on a device of your own. The pages are the
 files in the <code>web-resources</code> folder next to the program.</p>
 <dl style="margin-left: 40px;">
@@ -403,18 +406,44 @@ example a port is taken by another program) the reason is in the System Log. Def
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_PORTS">The ports the server listens on. HTTPS is the port to
 use: passwords and everything else are encrypted. The certificate is made by DC++ for the server, so a browser
 warns about it the first time (compare its fingerprint with the one shown here). The HTTP port sends
-everything unprotected and is only open to this computer; 0 turns a port off. Changing a port restarts the
-server and ends the sessions that are logged in. Defaults: HTTPS 5601, HTTP 5600.</dd>
-  <dt>Let other devices on the network connect</dt>
+everything unprotected and is only open to this computer unless you open it for testing (below); 0 turns a port
+off. Changing a port restarts the server and ends the sessions that are logged in. Defaults: HTTPS 5601, HTTP
+5600.</dd>
+  <dt>Let other devices connect to the HTTPS port</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_ALLOW_OTHERS">Off, the HTTPS port answers only programs on this
 computer. On, any device that can reach this computer can open the login page, so use long passwords and make
-sure the port is not forwarded from the internet unless you mean to. The HTTP port always stays on this
-computer. Default: off.</dd>
+sure the port is not forwarded from the internet unless you mean to. Default: off.</dd>
+  <dt>Let other devices connect to the HTTP port</dt>
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_ALLOW_HTTP">For testing only. On, any device that can reach this
+computer can use the web interface without encryption, from the internet too if the port is forwarded there:
+anyone who can see the traffic can read the password and everything else, and use the account. Turn it off when the
+test is done. The status line and the System Log say when it is on. Default: off.</dd>
   <dt>Accounts</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_ACCOUNTS">The accounts that can log in. An administrator can do
-everything, including changing the other accounts: accounts with only some rights are added on the web interface's
-<b>Accounts</b> page. <b>Change password</b> ends the account's sessions. Passwords have at least 8 characters
-and are stored only as a salted, slow hash. The last administrator can't be removed.</dd>
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_ACCOUNTS">The accounts that can log in. <b>Add account</b> makes the
+first one an administrator and later ones with no permissions, to be checked below. <b>Change password</b> ends the
+account's sessions. Passwords have at least 8 characters and are stored only as a salted, slow hash. The last
+administrator can't be removed. The web interface's <b>Accounts</b> page manages the same accounts.</dd>
+  <dt>What an account may do</dt>
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_PERMISSIONS">The permissions of the account chosen above. An
+administrator can do everything, including changing the other accounts, whatever else is checked. A change applies at
+once and ends the account's sessions, so it has to sign in again (also where it chose to stay signed in). The last
+administrator stays one.</dd>
+  <dt>Sessions and connections</dt>
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_SESSIONS">How long a session may go unused before it ends (0 for
+never; applies to later sign-ins), how many threads answer requests, how often a connection is checked and how long
+it has to answer. Changing one of the last three restarts the server, which ends the sessions that are logged in and
+forgets the chat kept for web clients. Defaults: 20 minutes, 4 threads, 30 seconds and 10 seconds.</dd>
+  <dt>Kept for web clients</dt>
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_KEPT">How much the server holds in memory for web clients: the
+latest messages of each hub and of each private chat, system log messages, and downloads that have finished and
+stay listed in the queue. A lower number takes effect as new messages or finished downloads arrive. Defaults: 500,
+500, 1000 and 1000.</dd>
+  <dt>Shown by the web interface</dt>
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_SHOWN">The most the web interface's pages show: messages in a
+chat (no more than are kept), search results, queue entries, entries of a file list folder, and a hub's users. Of
+the users, only those loaded can be found by name, and fewer are listed at once. Large numbers make a page slower,
+on a phone most of all. A page uses new values after it is reloaded. Defaults: 500, 200, 500, 2000, 5000 and
+500.</dd>
 </dl>
 <p><b>What the web API covers.</b> Hubs and chat, private chats, users, favorite hubs, favorite folders, the
 queue, search, file lists, viewed files, share, hashing, transfers, connectivity, history, the event log, the

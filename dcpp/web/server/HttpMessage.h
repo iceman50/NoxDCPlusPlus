@@ -71,6 +71,10 @@ struct HttpResponse {
 	/** The reason phrase for a status code. */
 	static const char* reason(int status) noexcept;
 
+	/** Whether the status has a body: 1xx, 204 and 304 have none (and no length). */
+	bool statusHasBody() const noexcept { return status >= 200 && status != 204 && status != 304; }
+	/** Status line and headers (with Content-Length), up to and with the empty line. */
+	string serializeHead() const;
 	/** Status line, headers (with Content-Length) and the body unless headOnly. */
 	string serialize() const;
 };

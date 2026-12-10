@@ -1,11 +1,10 @@
 // Copyright (C) 2026 iceman50
 // Searching the hubs. The search and its results are kept while other pages are looked at.
 
-import { api, ApiError } from './api.js';
+import { api, ApiError, limits } from './api.js';
 import { h, replace, formatBytes, attempt, toast, throttle } from './dom.js';
 import { openFileList } from './files.js';
 
-const MAX_RESULTS = 200;
 const EVENTS = ['search_result_added', 'search_result_updated', 'search_hub_searches_sent'];
 const DUPES = { share_full: 'Shared', share_partial: 'Partly shared', queue_full: 'Queued', share_queue: 'Shared and queued' };
 
@@ -94,14 +93,14 @@ export function searchView(container) {
 			return;
 		}
 
-		api.get(`search/${search.instance}/results/0/${MAX_RESULTS}`).then(list => {
+		api.get(`search/${search.instance}/results/0/${limits.web_ui_search_results}`).then(list => {
 			if(closed) {
 				return;
 			}
 
 			search.results = list;
 			if(list.length) {
-				setStatus(list.length >= MAX_RESULTS ? `The best ${MAX_RESULTS} results` : `${list.length} result${list.length === 1 ? '' : 's'}`);
+				setStatus(list.length >= limits.web_ui_search_results ? `The best ${list.length} results` : `${list.length} result${list.length === 1 ? '' : 's'}`);
 			}
 			render();
 		}).catch(() => {});

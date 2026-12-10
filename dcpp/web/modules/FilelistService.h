@@ -173,6 +173,8 @@ public:
 
 	/** Show the folder when the list has it (a partial list may know it without its content). */
 	DirectoryStatus showDirectory(const std::string& adcPath);
+	/** Whether the folder is to be asked for with its subfolders (see DirectoryListing::Directory::isSmallTree). */
+	bool isSmallTree(const std::string& adcPath) const;
 	/**
 	 * Merge a partial list the user sent. The folder that is wanted is shown when it is there; the folder that is
 	 * shown is shown again when it was part of the new data.
@@ -201,6 +203,8 @@ private:
 	const bool own;
 	const bool partial;
 	const std::function<int (const TTHValue&)> dupeFinder;
+	/** Partial lists: the user DownloadManager::beginBrowsing was called for (ended when this goes). */
+	UserPtr browsing;
 
 	mutable std::mutex mutex;
 	HintedUser user;

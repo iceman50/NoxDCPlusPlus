@@ -39,13 +39,15 @@ void TaskPool::start(size_t threads) {
 
 void TaskPool::stop() {
 	std::vector<std::unique_ptr<Worker>> toJoin;
+	std::deque<Task> dropped;
 	{
 		std::lock_guard<std::mutex> l(mutex);
 		if(!started) {
 			return;
 		}
 		stopping = true;
-		queue.clear();
+		// Destroyed below without the lock: what a task holds may post as it goes (and is refused, as stopping).
+		dropped.swap(queue);
 		toJoin.swap(workers);
 	}
 
@@ -53,6 +55,7 @@ void TaskPool::stop() {
 	for(auto& w: toJoin) {
 		w->join();
 	}
+	dropped.clear();
 
 	std::lock_guard<std::mutex> l(mutex);
 	started = false;

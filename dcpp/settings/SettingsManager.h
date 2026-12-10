@@ -219,6 +219,8 @@ public:
 		SKIP_CLONE_SOURCES,
 		/** Run the web API server (needs a web user; see the web/ folder). */
 		WEB_SERVER_ENABLED,
+		/** Draw Save As, Open and Browse dialogs in the theme's colors even where Windows can draw them dark. */
+		THEMED_FILE_DIALOGS,
 		BOOL_LAST };
 
 	enum Int64Setting { INT64_FIRST = BOOL_LAST + 1,

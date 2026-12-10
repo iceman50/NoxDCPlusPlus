@@ -86,6 +86,8 @@ public:
 	std::string getUserURL(const UserPtr& aUser) const;
 
 // Favorite Hubs
+	/** Hold while reading getFavoriteHubs() on another thread than the one that changes the list. */
+	Lock lock() const { return Lock(cs); }
 	const FavoriteHubEntryList& getFavoriteHubs() const { return favoriteHubs; }
 	FavoriteHubEntryList& getFavoriteHubs() { return favoriteHubs; }
 

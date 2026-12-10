@@ -59,7 +59,7 @@ std::string stripPrefix(const std::string& nick) {
 
 }
 
-UserApi::UserApi(Session* s) : SubscribableApiModule(s, Access::ANY) {
+UserApi::UserApi(Session* s) : SubscribableApiModule(s, Access::ANY), strand(*this) {
 	createSubscriptions({ "user_connected", "user_updated", "user_disconnected", "ignored_user_added", "ignored_user_removed" });
 
 	// The older form of the same call.
@@ -240,7 +240,7 @@ void UserApi::on(UserMatchManagerListener::ListChanged) noexcept {
 		return;
 	}
 
-	addAsyncTask([this, added, removed] {
+	strand.post([this, added, removed] {
 		for(const auto& user: added) {
 			maybeSend("ignored_user_added", [&] { return UserUtils::serializeUser(user); });
 		}
@@ -271,7 +271,7 @@ void UserApi::on(ClientManagerListener::UserConnected, const UserPtr& user) noex
 		return;
 	}
 
-	addAsyncTask([this, user] {
+	strand.post([this, user] {
 		maybeSend("user_connected", [&] {
 			return json({ { "user", UserUtils::serializeUser(user) }, { "was_offline", true } });
 		});
@@ -284,7 +284,7 @@ void UserApi::on(ClientManagerListener::UserUpdated, const OnlineUser& online) n
 	}
 
 	auto user = online.getUser();
-	addAsyncTask([this, user] {
+	strand.post([this, user] {
 		maybeSend("user_updated", [&] { return UserUtils::serializeUser(user); });
 	});
 }
@@ -294,7 +294,7 @@ void UserApi::on(ClientManagerListener::UserDisconnected, const UserPtr& user) n
 		return;
 	}
 
-	addAsyncTask([this, user] {
+	strand.post([this, user] {
 		maybeSend("user_disconnected", [&] {
 			return json({ { "user", UserUtils::serializeUser(user) }, { "went_offline", true } });
 		});

@@ -150,10 +150,10 @@ std::shared_ptr<Timer> ApiModule::createTimer(std::function<void ()> callback, u
 	return session->getServer()->createTimer(std::move(callback), intervalMs);
 }
 
-void ApiModule::addAsyncTask(std::function<void ()> task) {
+bool ApiModule::addAsyncTask(std::function<void ()> task) {
 	const auto id = session->getId();
 	auto* server = session->getServer();
-	server->addAsyncTask([server, id, task = std::move(task)] {
+	return server->addAsyncTask([server, id, task = std::move(task)] {
 		// Holding the session keeps the module (and everything it points to) alive while the task runs.
 		auto s = server->getUserManager().getSession(id);
 		if(s) {

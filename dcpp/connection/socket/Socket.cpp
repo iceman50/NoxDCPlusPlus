@@ -852,12 +852,14 @@ SocketWaitResult Socket::waitImpl(uint32_t millis, bool checkRead, bool checkWri
 	if(checkRead || wakeupHandle != INVALID_SOCKET) {
 		rfdp = &rfd;
 		FD_ZERO(rfdp);
-		if(sock4.valid()) {
+		// Only when reading is asked for: a wait for writing would otherwise return at once, again and again,
+		// while unread data waits (or the peer has half-closed).
+		if(checkRead && sock4.valid()) {
 			FD_SET(sock4, &rfd);
 			nfds = std::max((int)sock4, nfds);
 		}
 
-		if(sock6.valid()) {
+		if(checkRead && sock6.valid()) {
 			FD_SET(sock6, &rfd);
 			nfds = std::max((int)sock6, nfds);
 		}
@@ -885,7 +887,7 @@ SocketWaitResult Socket::waitImpl(uint32_t millis, bool checkRead, bool checkWri
 	check([&] { return ::select(nfds + 1, rfdp, wfdp, NULL, timeout); });
 
 	return {
-		rfdp && ((sock4.valid() && FD_ISSET(sock4, rfdp)) || (sock6.valid() && FD_ISSET(sock6, rfdp))),
+		checkRead && ((sock4.valid() && FD_ISSET(sock4, rfdp)) || (sock6.valid() && FD_ISSET(sock6, rfdp))),
 		wfdp && ((sock4.valid() && FD_ISSET(sock4, wfdp)) || (sock6.valid() && FD_ISSET(sock6, wfdp))),
 		rfdp && wakeupHandle != INVALID_SOCKET && FD_ISSET(wakeupHandle, rfdp)
 	};

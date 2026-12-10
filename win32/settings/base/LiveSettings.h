@@ -52,6 +52,11 @@ public:
 	 * stored in bytes and edited in KiB has a multiplier of 1024. */
 	void addInt(TextBoxPtr box, SettingsManager::IntSetting setting, int minimum, int maximum, int multiplier = 1);
 
+	/** A number field like addInt's, for a value kept somewhere else: `read` returns it and `write`
+	 * stores it and returns whether it changed. */
+	void addNumber(TextBoxPtr box, int setting, int minimum, int maximum, std::function<int ()> read,
+		std::function<bool (int)> write);
+
 	/** A text field: `read` returns the text to show, `write` stores the text and returns whether
 	 * the setting changed. */
 	void addText(TextBoxPtr box, int setting, std::function<tstring ()> read,

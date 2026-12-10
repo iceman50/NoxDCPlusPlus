@@ -90,8 +90,9 @@ public:
 	/**
 	 * Run a function on a worker thread, as long as the session still exists when it runs. Use this
 	 * for work started from a core callback that should not run (or take locks) on that thread.
+	 * @return false when it won't run: the server is stopping, or too much work is waiting
 	 */
-	void addAsyncTask(std::function<void ()> task);
+	bool addAsyncTask(std::function<void ()> task);
 
 protected:
 	/** Add a handler that calls a member function of the module. */

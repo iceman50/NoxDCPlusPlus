@@ -161,6 +161,12 @@ void HubService::stop() {
 	}
 
 	auto cm = ClientManager::getInstance();
+	if(cm) {
+		// Before the hubs are taken: removeListener waits for a ClientCreated on another thread, so a hub that
+		// one is adding now is in the list below, and its listener is removed with the others.
+		cm->removeListener(this);
+	}
+
 	std::map<uint32_t, HubEntry::Ptr> old;
 	{
 		std::lock_guard<std::mutex> l(mutex);
@@ -168,13 +174,18 @@ void HubService::stop() {
 	}
 
 	if(cm) {
-		cm->removeListener(this);
-
 		auto lock = cm->lock();
 		for(auto c: cm->getClients()) {
 			if(old.find(c->getUniqueId()) != old.end()) {
 				c->removeListener(this);
 			}
+		}
+	}
+
+	// Messages still waiting for their hook go with the hubs: they hold the hub, which holds them.
+	for(const auto& h: old) {
+		if(h.second->incoming) {
+			h.second->incoming->clear();
 		}
 	}
 }
@@ -234,6 +245,9 @@ HubEntry::Ptr HubService::add(Client* c, bool webOwned) {
 		}
 
 		hub = std::make_shared<HubEntry>(c->getUniqueId(), c->getHubUrl(), webOwned);
+		hub->getChat().setLimit([server = server] {
+			return static_cast<size_t>(server->getSettings().get(WebServerSettings::HUB_CHAT_KEPT).num());
+		});
 		hub->incoming = std::make_shared<OrderedTasks>([server = server](std::function<void ()> f) {
 			return server->addAsyncTask(std::move(f));
 		}, 1000);

@@ -18,11 +18,14 @@
 #ifndef DCPLUSPLUS_WIN32_WEB_SERVER_TAB_H
 #define DCPLUSPLUS_WIN32_WEB_SERVER_TAB_H
 
+#include <dcpp/web/WebServerSettings.h>
+
 #include <win32/frames/experimental/ExperimentalTabs.h>
 
 /**
  * The web server that lets a browser or a program that uses its web API control this client: the
- * switch, the ports, who may connect, the accounts that can log in, and what the server is doing now.
+ * switch, the ports, who may connect, the accounts that can log in and what each may do, the limits
+ * of what is kept and shown, and what the server is doing now.
  * The server's own settings live in web-server.json and the accounts in web-users.json (not in
  * DCPlusPlus.xml), so they are changed here through the web server manager.
  */
@@ -31,6 +34,7 @@ public:
 	WebServerTab(TabViewPtr parent, LiveSettings& live);
 
 	void refresh() override;
+	void layout() override;
 
 private:
 	void build() override;
@@ -38,13 +42,25 @@ private:
 	void handleEnabled();
 	void handleOpen();
 	void handleAllowOthers();
+	void handleAllowHttp();
+	/** A labelled number field for one of the web server's own settings; with restart, a change starts
+	 * the running server again. */
+	void addNumber(GridPtr parent, const tstring& text, dcpp::web::WebServerSettings::Key key, unsigned helpId,
+		const tstring& unit, bool restart = false);
+	/** Show the check boxes as the bind addresses are. */
+	void updateBindChecks();
 	/** Make the server follow the settings: start, stop or restart, without waiting for it. */
 	void applyServerState();
 	/** Write the web server's settings and accounts. */
 	void saveWebFiles();
 	bool writePort(bool tls, const tstring& text);
 	void updateStatus();
-	void updateAccounts();
+	/** List the accounts again if they changed, and choose `select` when it is given. */
+	void updateAccounts(const string& select = string());
+	/** Check the chosen account's permissions in the list. */
+	void updatePermissions();
+	/** A permission was checked or unchecked: give the account what the list now shows. */
+	LRESULT handlePermissionChanged(LPARAM lParam);
 
 	void handleAddAccount();
 	void handleChangePassword();
@@ -57,14 +73,16 @@ private:
 	TextBoxPtr httpPort;
 	TextBoxPtr tlsPort;
 	CheckBoxPtr allowOthers;
+	CheckBoxPtr allowHttp;
 	LabelPtr status;
 	LabelPtr fingerprint;
 	ButtonPtr open;
 	ComboBoxPtr accounts;
 	ButtonPtr changePassword;
 	ButtonPtr removeAccount;
-	/** The accounts as listed, to list them again only when they changed. */
-	std::vector<string> listedAccounts;
+	TablePtr permissions = nullptr;
+	/** The accounts as listed (name, administrator), to list them again only when they changed. */
+	std::vector<std::pair<string, bool>> listedAccounts;
 	bool loading = false;
 	/** The status last shown, so that the timer changes the label only when it differs. */
 	tstring shownStatus;

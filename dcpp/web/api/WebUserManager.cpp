@@ -27,6 +27,13 @@
 
 #include <algorithm>
 
+#ifdef _WIN32
+#include <dcpp/core/header/w.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#endif
+
 namespace dcpp {
 namespace web {
 
@@ -48,11 +55,45 @@ bool verifyAgainstDummy(const std::string& password) {
 
 // ---- Failed login counting -----------------------------------------------------------------------
 
+std::string WebUserManager::floodKey(const std::string& ip) {
+	// getnameinfo adds the zone of a scoped link-local address.
+	const auto zone = ip.find('%');
+	const std::string address = zone == std::string::npos ? ip : ip.substr(0, zone);
+
+	in6_addr v6 = {};
+	if(address.empty() || ::inet_pton(AF_INET6, address.c_str(), &v6) != 1) {
+		return ip;
+	}
+
+	// An IPv4 address on a dual-stack socket (::ffff:a.b.c.d) is a single host.
+	bool mapped = v6.s6_addr[10] == 0xff && v6.s6_addr[11] == 0xff;
+	for(int i = 0; mapped && i < 10; ++i) {
+		mapped = v6.s6_addr[i] == 0;
+	}
+	if(mapped) {
+		return address;
+	}
+
+	static const char hex[] = "0123456789abcdef";
+	std::string key;
+	key.reserve(24);
+	for(int i = 0; i < 8; ++i) {
+		if(i > 0 && i % 2 == 0) {
+			key += ':';
+		}
+		key += hex[v6.s6_addr[i] >> 4];
+		key += hex[v6.s6_addr[i] & 0x0f];
+	}
+	key += "::/64";
+	return key;
+}
+
 class WebUserManager::FloodCounter {
 public:
 	bool isBlocked(const std::string& ip, uint64_t now) {
+		const auto key = WebUserManager::floodKey(ip);
 		std::lock_guard<std::mutex> l(mutex);
-		auto i = failures.find(ip);
+		auto i = failures.find(key);
 		if(i == failures.end()) {
 			return false;
 		}
@@ -66,8 +107,9 @@ public:
 	}
 
 	void addFailure(const std::string& ip, uint64_t now) {
+		const auto key = WebUserManager::floodKey(ip);
 		std::lock_guard<std::mutex> l(mutex);
-		if(failures.size() >= maxFloodEntries && failures.find(ip) == failures.end()) {
+		if(failures.size() >= maxFloodEntries && failures.find(key) == failures.end()) {
 			// Many addresses at once: forget the ones whose failures are old, and everything if that isn't enough.
 			for(auto i = failures.begin(); i != failures.end();) {
 				prune(i->second, now);
@@ -78,7 +120,7 @@ public:
 			}
 		}
 
-		auto& list = failures[ip];
+		auto& list = failures[key];
 		prune(list, now);
 		list.push_back(now);
 	}
@@ -602,6 +644,19 @@ void WebUserManager::updateUser(const WebUserPtr& user, bool removeSessions) {
 
 	setDirty();
 	fire(WebUserManagerListener::UserUpdated(), user);
+}
+
+bool WebUserManager::wouldLeaveNoAdmin(const WebUserPtr& changed, bool stillAdmin) const noexcept {
+	if(stillAdmin || !changed->isAdmin()) {
+		return false;
+	}
+
+	for(const auto& u: getUsers()) {
+		if(u != changed && u->isAdmin()) {
+			return false;
+		}
+	}
+	return true;
 }
 
 bool WebUserManager::removeUser(const std::string& userName) {

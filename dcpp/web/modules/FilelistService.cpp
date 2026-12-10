@@ -23,6 +23,7 @@
 #include <dcpp/hub/ClientManager.h>
 #include <dcpp/queue/QueueManager.h>
 #include <dcpp/share/ShareManager.h>
+#include <dcpp/transfer/download/DownloadManager.h>
 #include <dcpp/util/Util.h>
 #include <dcpp/util/text/Text.h>
 #include <dcpp/web/WebServerManager.h>
@@ -103,10 +104,20 @@ FilelistEntry::FilelistEntry(const HintedUser& user, bool own, std::function<int
 	if(this->partial) {
 		// What the user sends is merged into this.
 		list = std::make_unique<DirectoryListing>(user);
+		// Folders are asked for one at a time: keep the connection to the user while the list is open.
+		if(auto dm = DownloadManager::getInstance()) {
+			browsing = user.user;
+			dm->beginBrowsing(browsing);
+		}
 	}
 }
 
 FilelistEntry::~FilelistEntry() {
+	if(browsing) {
+		if(auto dm = DownloadManager::getInstance()) {
+			dm->endBrowsing(browsing);
+		}
+	}
 }
 
 HintedUser FilelistEntry::getUser() const {
@@ -354,6 +365,15 @@ FilelistEntry::DirectoryStatus FilelistEntry::showDirectory(const std::string& a
 		return DIRECTORY_MISSING;
 	}
 	return dir->getComplete() ? DIRECTORY_COMPLETE : DIRECTORY_INCOMPLETE;
+}
+
+bool FilelistEntry::isSmallTree(const std::string& adcPath) const {
+	std::lock_guard<std::mutex> ll(listMutex);
+	if(!list) {
+		return false;
+	}
+	auto dir = findDirectory(list->getRoot(), withSlash(adcPath));
+	return dir && dir->isSmallTree();
 }
 
 FilelistEntry::PartialUpdate FilelistEntry::mergePartial(const std::string& xml) {
@@ -715,7 +735,7 @@ void FilelistService::startLoading(const FilelistEntry::Ptr& entry, const std::s
 		updated(entry, { "state" });
 	}
 
-	server->addAsyncTask([this, entry, path] {
+	const bool queued = server->addAsyncTask([this, entry, path] {
 		try {
 			entry->load(path);
 		} catch(const std::exception& e) {
@@ -729,6 +749,11 @@ void FilelistService::startLoading(const FilelistEntry::Ptr& entry, const std::s
 		updated(entry, { "state", "location" });
 		fire(FilelistServiceListener::LocationChanged(), entry);
 	});
+
+	// Refused (too much waiting, or the server is stopping): it would show "Parsing data" for good otherwise.
+	if(!queued && entry->setState(FilelistEntry::STATE_FAILED, "The server is too busy to read the file list")) {
+		updated(entry, { "state" });
+	}
 }
 
 // ---- Partial lists ---------------------------------------------------------------------------------
@@ -753,7 +778,9 @@ void FilelistService::requestDirectory(const FilelistEntry::Ptr& entry, const st
 	const auto nmdcPath = Util::toNmdcFile(path);
 	entry->addRequest(path, qm->getPartialListTarget(user, nmdcPath));
 	try {
-		qm->addList(user, QueueItem::FLAG_PARTIAL_LIST | QueueItem::FLAG_BACKGROUND_LIST, nmdcPath);
+		// A small folder comes with its subfolders, which saves a request for each of them.
+		qm->addList(user, QueueItem::FLAG_PARTIAL_LIST | QueueItem::FLAG_BACKGROUND_LIST |
+			(entry->isSmallTree(path) ? QueueItem::FLAG_RECURSIVE_LIST : 0), nmdcPath);
 	} catch(...) {
 		entry->finishRequest(path);
 		throw;
@@ -993,16 +1020,25 @@ void FilelistService::on(QueueManagerListener::BackgroundPartialList, const Hint
 	}
 
 	auto entry = find(user.user->getCID().toBase32());
-	if(!entry || !entry->isPartial() || !entry->finishRequest(Util::toAdcFile(path))) {
+	const auto adcPath = Util::toAdcFile(path);
+	if(!entry || !entry->isPartial() || !entry->finishRequest(adcPath)) {
 		return;
 	}
 
 	// The queue is waiting: the list is read elsewhere.
-	server->addAsyncTask([this, entry, xml] {
+	const bool queued = server->addAsyncTask([this, entry, xml] {
 		if(running && find(entry->getId()) == entry) {
 			processPartialList(entry, xml);
 		}
 	});
+
+	// Refused: the folder was taken from the requests above, so the state must not wait for it.
+	if(!queued) {
+		if(Util::stricmp(entry->getWanted(), withSlash(adcPath)) == 0) {
+			entry->setWanted(Util::emptyString);
+		}
+		requestFailed(entry, "The server is too busy to read the file list");
+	}
 }
 
 void FilelistService::on(QueueManagerListener::Added, QueueItem* qi) noexcept {

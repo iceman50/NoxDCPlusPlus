@@ -1,15 +1,13 @@
 // Copyright (C) 2026 iceman50
 // The open hubs, their chat and users, and connecting to more.
 
-import { api } from './api.js';
+import { api, limits } from './api.js';
 import { h, replace, formatBytes, attempt, throttle } from './dom.js';
 import { store, watch, unreadOf } from './store.js';
 import { chatView } from './chat.js';
 import { openPrivateChat } from './messages.js';
 import { openFileList } from './files.js';
 
-const MAX_USERS = 5000;
-const MAX_USERS_SHOWN = 500;
 const USER_EVENTS = ['hub_user_connected', 'hub_user_updated', 'hub_user_disconnected'];
 
 const hubName = hub => hub.identity?.name || hub.hub_url;
@@ -74,7 +72,7 @@ function userPanel(hub) {
 			.filter(u => !u.flags.includes('hidden') && (!text || u.nick.toLowerCase().includes(text)))
 			.sort((a, b) => b.flags.includes('op') - a.flags.includes('op') || a.nick.localeCompare(b.nick));
 
-		replace(rows, found.slice(0, MAX_USERS_SHOWN).map(u => {
+		replace(rows, found.slice(0, limits.web_ui_users_shown).map(u => {
 			const row = h('div', { class: `user${u.flags.includes('op') ? ' op' : ''}${u.id === selected ? ' selected' : ''}` },
 				h('button', { type: 'button', class: `item${u.flags.includes('ignored') ? ' ignored' : ''}`, onclick: () => {
 					selected = u.id === selected ? null : u.id;
@@ -105,7 +103,7 @@ function userPanel(hub) {
 			}
 			return row;
 		}),
-		found.length > MAX_USERS_SHOWN ? h('p', { class: 'empty' }, `${found.length - MAX_USERS_SHOWN} more; type a name to find them.`) : null);
+		found.length > limits.web_ui_users_shown ? h('p', { class: 'empty' }, `${found.length - limits.web_ui_users_shown} more; type a name to find them.`) : null);
 	};
 	const later = throttle(() => { if(!closed) { render(); } }, 1000);
 	filter.addEventListener('input', render);
@@ -129,7 +127,7 @@ function userPanel(hub) {
 
 	(async () => {
 		await api.listen(`hubs/${hub.id}`, USER_EVENTS);
-		for(const user of await api.get(`hubs/${hub.id}/users/0/${MAX_USERS}`)) {
+		for(const user of await api.get(`hubs/${hub.id}/users/0/${limits.web_ui_users_loaded}`)) {
 			users.set(user.id, user);
 		}
 		if(!closed) {

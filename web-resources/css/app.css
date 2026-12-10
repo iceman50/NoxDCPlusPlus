@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 iceman50 */
 
+/* js/look.js sets data-mode to what was chosen, or to what the device uses. */
 :root {
+	color-scheme: light;
 	--bg: #ffffff;
 	--panel: #f4f5f7;
 	--line: #d9dce1;
@@ -15,21 +17,20 @@
 	--mention: #fff4c2;
 }
 
-@media (prefers-color-scheme: dark) {
-	:root {
-		--bg: #14161a;
-		--panel: #1b1e24;
-		--line: #2c313a;
-		--text: #e5e7eb;
-		--dim: #9aa1ad;
-		--accent: #3b82f6;
-		--accent-text: #ffffff;
-		--select: #25314a;
-		--op: #f59e0b;
-		--self: #4ade80;
-		--error: #f87171;
-		--mention: #43380c;
-	}
+:root[data-mode="dark"] {
+	color-scheme: dark;
+	--bg: #14161a;
+	--panel: #1b1e24;
+	--line: #2c313a;
+	--text: #e5e7eb;
+	--dim: #9aa1ad;
+	--accent: #3b82f6;
+	--accent-text: #ffffff;
+	--select: #25314a;
+	--op: #f59e0b;
+	--self: #4ade80;
+	--error: #f87171;
+	--mention: #43380c;
 }
 
 * {
@@ -189,6 +190,8 @@ nav {
 	flex-direction: column;
 	padding: 8px;
 	gap: 2px;
+	min-height: 0;
+	overflow-y: auto;
 	background: var(--panel);
 	border-right: 1px solid var(--line);
 }

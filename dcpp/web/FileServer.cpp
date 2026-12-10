@@ -248,29 +248,45 @@ HttpResponse FileServer::serveLocalFile(const HttpRequest& request, const std::s
 }
 
 HttpResponse FileServer::serveFromPath(const HttpRequest& request, const std::string& path, const std::string& name, const char* cacheControl, bool inert) {
-	std::string data;
+	HttpResponse r;
+	int64_t size = 0, start = 0, end = 0;
+	bool partial = false;
 	try {
 		File f(path, File::READ, File::OPEN);
-		const auto size = f.getSize();
+		size = f.getSize();
 		if(size < 0 || size > maxFileSize) {
 			return textResponse(413, "The file is too large");
 		}
 
-		data.resize(static_cast<size_t>(size));
+		// Only the part that is asked for is read: a player seeking in a video asks for many parts of it.
+		partial = parseRange(request.header("Range"), size, start, end);
+		const auto length = static_cast<size_t>(partial ? end - start + 1 : size);
+		if(partial && start > 0) {
+			f.setPos(start);
+		}
+
+		r.body.resize(length);
 		size_t done = 0;
-		while(done < data.size()) {
-			size_t n = data.size() - done;
-			if(f.read(&data[done], n) == 0 || n == 0) {
+		while(done < length) {
+			size_t n = length - done;
+			if(f.read(&r.body[done], n) == 0 || n == 0) {
 				break;
 			}
 			done += n;
 		}
-		data.resize(done);
+
+		if(done < length) {
+			// The file got shorter while it was read.
+			if(partial) {
+				return textResponse(500, "The file changed while it was read");
+			}
+			r.body.resize(done);
+			size = static_cast<int64_t>(done);
+		}
 	} catch(const std::exception&) {
 		return textResponse(404, "File not found");
 	}
 
-	HttpResponse r;
 	const auto* type = mimeType(name);
 	if(inert && type) {
 		const std::string t(type);
@@ -284,13 +300,9 @@ HttpResponse FileServer::serveFromPath(const HttpRequest& request, const std::st
 	r.addHeader("Cache-Control", cacheControl);
 	r.addHeader("Accept-Ranges", "bytes");
 
-	int64_t start = 0, end = 0;
-	if(parseRange(request.header("Range"), static_cast<int64_t>(data.size()), start, end)) {
+	if(partial) {
 		r.status = 206;
-		r.addHeader("Content-Range", "bytes " + std::to_string(start) + "-" + std::to_string(end) + "/" + std::to_string(data.size()));
-		r.body = data.substr(static_cast<size_t>(start), static_cast<size_t>(end - start + 1));
-	} else {
-		r.body = std::move(data);
+		r.addHeader("Content-Range", "bytes " + std::to_string(start) + "-" + std::to_string(end) + "/" + std::to_string(size));
 	}
 	return r;
 }

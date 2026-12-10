@@ -32,6 +32,7 @@
 #include <dcpp/hub/ClientManager.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/util/Util.h>
+#include <dcpp/web/api/OrderedTasks.h>
 #include <dcpp/web/server/TaskPool.h>
 #include <dcpp/web/server/WebEncoding.h>
 #include <dcpp/web/server/WebServer.h>
@@ -187,6 +188,172 @@ TEST_F(webserver, task_pool_runs_survives_exceptions_and_stops) {
 	pool.start(1);
 	EXPECT_TRUE(pool.post([&] { ++ran; }));
 	EXPECT_TRUE(waitUntil([&] { return ran == 101; }));
+}
+
+namespace {
+
+/** Posts to the pool as it is destroyed, as what a dropped task holds may do. */
+struct PostsWhenDestroyed {
+	PostsWhenDestroyed(TaskPool& pool, std::atomic<int>& refused) : pool(pool), refused(refused) { }
+	~PostsWhenDestroyed() {
+		if(!pool.post([] { })) {
+			++refused;
+		}
+	}
+	TaskPool& pool;
+	std::atomic<int>& refused;
+};
+
+}
+
+TEST_F(webserver, task_pool_stop_drops_waiting_tasks_without_its_lock) {
+	TaskPool pool;
+	pool.start(1);
+
+	// The one worker is busy until it is let go, so the tasks below wait in the queue.
+	std::atomic<bool> busy { false };
+	std::atomic<bool> release { false };
+	ASSERT_TRUE(pool.post([&] {
+		busy = true;
+		while(!release) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+	}));
+	ASSERT_TRUE(waitUntil([&] { return busy.load(); }));
+
+	std::atomic<int> ran { 0 };
+	std::atomic<int> refused { 0 };
+	for(int i = 0; i < 3; ++i) {
+		auto holder = std::make_shared<PostsWhenDestroyed>(pool, refused);
+		ASSERT_TRUE(pool.post([&ran, holder] { ++ran; }));
+	}
+
+	// stop() takes the queue at once and then waits for the busy worker.
+	std::thread stopper([&] { pool.stop(); });
+	ASSERT_TRUE(waitUntil([&] { return !pool.running(); }));
+	release = true;
+	stopper.join();
+
+	// The waiting tasks didn't run; destroying them posted, which was refused rather than deadlocking.
+	EXPECT_EQ(0, ran.load());
+	EXPECT_EQ(3, refused.load());
+	EXPECT_FALSE(pool.running());
+}
+
+TEST_F(webserver, ordered_tasks_start_again_after_a_dropped_drain) {
+	// The executor keeps the drains it is given; the test runs them, or drops them as a stopping pool does.
+	std::vector<std::function<void ()>> taken;
+	auto tasks = std::make_shared<OrderedTasks>([&taken](std::function<void ()> f) {
+		taken.push_back(std::move(f));
+		return true;
+	}, 10);
+
+	int ran = 0;
+	EXPECT_TRUE(tasks->post([&] { ++ran; }));
+	EXPECT_TRUE(tasks->post([&] { ++ran; }));
+	EXPECT_EQ(1u, taken.size());
+	EXPECT_FALSE(tasks->idle());
+
+	// The drain is dropped: without clear() the queue would wait for it forever.
+	taken.clear();
+	tasks->clear();
+	EXPECT_TRUE(tasks->idle());
+	EXPECT_TRUE(tasks->post([&] { ++ran; }));
+	ASSERT_EQ(1u, taken.size());
+	taken[0]();
+	EXPECT_EQ(1, ran);
+	EXPECT_TRUE(tasks->idle());
+
+	// A drain from before clear() that runs late does nothing: the queue belongs to the newer drain.
+	EXPECT_TRUE(tasks->post([&] { ++ran; }));
+	ASSERT_EQ(2u, taken.size());
+	auto stale = std::move(taken[1]);
+	tasks->clear();
+	EXPECT_TRUE(tasks->post([&] { ran += 10; }));
+	ASSERT_EQ(3u, taken.size());
+	stale();
+	EXPECT_EQ(1, ran);
+	EXPECT_FALSE(tasks->idle());
+	taken[2]();
+	EXPECT_EQ(11, ran);
+	EXPECT_TRUE(tasks->idle());
+
+	// What the dropped tasks held is freed, even when that is the queue itself.
+	auto cyclic = std::make_shared<OrderedTasks>([](std::function<void ()>) { return true; }, 10);
+	std::weak_ptr<OrderedTasks> weak = cyclic;
+	EXPECT_TRUE(cyclic->post([cyclic] { }));
+	cyclic->clear();
+	cyclic.reset();
+	EXPECT_TRUE(weak.expired());
+}
+
+TEST_F(webserver, websocket_answers_only_the_newest_ping_and_queues_nothing_after_close) {
+	WebSocketConnection s(1, "127.0.0.1", false);
+	int wakes = 0;
+	s.setWake([&] { ++wakes; });
+
+	string frames;
+	bool closeQueued = false;
+
+	// A peer that pings and doesn't read gets one answer, to its newest ping, where the first one waited.
+	s.queuePong("one");
+	s.queuePong("two");
+	ASSERT_TRUE(s.send("text"));
+	s.queuePong("three");
+	s.takeOutgoing(frames, closeQueued);
+	EXPECT_EQ(ws::buildFrame(ws::OP_PONG, "three") + ws::buildFrame(ws::OP_TEXT, "text"), frames);
+	EXPECT_FALSE(closeQueued);
+
+	// Once that is written, the next ping gets an answer of its own.
+	s.queuePong("four");
+	s.queuePing();
+	s.takeOutgoing(frames, closeQueued);
+	EXPECT_EQ(ws::buildFrame(ws::OP_PONG, "four") + ws::buildFrame(ws::OP_PING, string()), frames);
+
+	// After the close frame nothing more is queued: no answer, ping, message or second close.
+	s.close(1000, "bye");
+	s.queuePong("five");
+	s.queuePing();
+	EXPECT_FALSE(s.send("late"));
+	s.close(1001);
+	EXPECT_FALSE(s.isOpen());
+	s.takeOutgoing(frames, closeQueued);
+	EXPECT_TRUE(closeQueued);
+	EXPECT_EQ(ws::buildClose(1000, "bye"), frames);
+
+	// Gone: nothing is queued, and the thread that was woken isn't any more.
+	const auto wakesBefore = wakes;
+	s.markClosed();
+	s.queuePong("six");
+	s.queuePing();
+	s.close(1000);
+	EXPECT_FALSE(s.send("gone"));
+	EXPECT_FALSE(s.hasOutgoing());
+	EXPECT_EQ(wakesBefore, wakes);
+}
+
+TEST_F(webserver, websocket_send_queue_is_bounded_and_ends_with_one_close) {
+	WebSocketConnection s(1, "127.0.0.1", false);
+	const string chunk(1024 * 1024, 'x');
+	size_t sent = 0;
+	while(s.send(chunk)) {
+		++sent;
+		ASSERT_LE(sent, WebSocketConnection::maxQueuedBytes / chunk.size());
+	}
+	EXPECT_GE(sent, WebSocketConnection::maxQueuedBytes / chunk.size() - 1);
+	EXPECT_FALSE(s.isOpen());
+	EXPECT_FALSE(s.send("more"));
+
+	string frames;
+	bool closeQueued = false;
+	s.takeOutgoing(frames, closeQueued);
+	EXPECT_TRUE(closeQueued);
+	EXPECT_LE(frames.size(), WebSocketConnection::maxQueuedBytes + 64);
+
+	// The last frame is the only close: 1008, the peer doesn't read.
+	const auto closeFrame = ws::buildClose(ws::CloseCode::PolicyViolation, "Too many unsent messages");
+	ASSERT_GE(frames.size(), closeFrame.size());
+	EXPECT_EQ(frames.size() - closeFrame.size(), frames.find(closeFrame));
 }
 
 TEST_F(webserver, generated_certificate_is_reused_and_checked) {

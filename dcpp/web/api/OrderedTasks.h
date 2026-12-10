@@ -19,6 +19,7 @@
 #define DCPLUSPLUS_DCPP_WEB_ORDERED_TASKS_H
 
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <exception>
 #include <functional>
@@ -56,6 +57,7 @@ public:
 	 */
 	bool post(std::function<void ()> f) {
 		bool start = false;
+		uint64_t gen = 0;
 		{
 			std::lock_guard<std::mutex> l(mutex);
 			if(queue.size() >= limit) {
@@ -66,14 +68,31 @@ public:
 			if(!running) {
 				running = true;
 				start = true;
+				gen = generation;
 			}
 		}
 
-		if(start && !(executor && executor([self = shared_from_this()] { self->drain(); }))) {
+		if(start && !(executor && executor([self = shared_from_this(), gen] { self->drain(gen); }))) {
 			// Nowhere to run (the server is stopping, where a hook answers at once): it is done here.
-			drain();
+			drain(gen);
 		}
 		return true;
+	}
+
+	/**
+	 * Forget the tasks that wait, when what runs them stops. The executor may drop a drain it took without
+	 * running it, which would leave the queue waiting for that drain forever, and the tasks may hold what holds
+	 * this queue. A task running now finishes; the drain that runs it then ends, and the next post starts anew.
+	 */
+	void clear() {
+		std::deque<std::function<void ()>> dropped;
+		{
+			std::lock_guard<std::mutex> l(mutex);
+			dropped.swap(queue);
+			running = false;
+			++generation;
+		}
+		// The tasks are destroyed here, without the lock.
 	}
 
 	/** Whether nothing is queued or running. */
@@ -83,11 +102,15 @@ public:
 	}
 
 private:
-	void drain() {
+	void drain(uint64_t gen) {
 		for(;;) {
 			std::function<void ()> f;
 			{
 				std::lock_guard<std::mutex> l(mutex);
+				if(gen != generation) {
+					// clear() came in between: the queue is a newer drain's now.
+					return;
+				}
 				if(queue.empty()) {
 					running = false;
 					return;
@@ -111,6 +134,8 @@ private:
 	mutable std::mutex mutex;
 	std::deque<std::function<void ()>> queue;
 	bool running = false;
+	/** Raised by clear(), so a drain from before it stops. */
+	uint64_t generation = 0;
 };
 
 }

@@ -40,6 +40,9 @@ struct LiveSettings::Field {
 	int minimum = 0;
 	int maximum = 0;
 	int multiplier = 1;
+	/** Set for a number kept somewhere else than SettingsManager. */
+	std::function<int ()> readNumber;
+	std::function<bool (int)> writeNumber;
 
 	std::function<tstring ()> readText;
 	std::function<bool (const tstring&)> writeText;
@@ -95,6 +98,19 @@ void LiveSettings::addInt(TextBoxPtr box, SettingsManager::IntSetting setting, i
 	field.minimum = minimum;
 	field.maximum = maximum;
 	field.multiplier = std::max(1, multiplier);
+	read(field);
+	watchEdits(field);
+}
+
+void LiveSettings::addNumber(TextBoxPtr box, int setting, int minimum, int maximum, std::function<int ()> read_,
+	std::function<bool (int)> write_)
+{
+	fields.push_back(std::make_unique<Field>(Field::INT, setting, box));
+	auto& field = *fields.back();
+	field.minimum = minimum;
+	field.maximum = maximum;
+	field.readNumber = std::move(read_);
+	field.writeNumber = std::move(write_);
 	read(field);
 	watchEdits(field);
 }
@@ -198,6 +214,13 @@ void LiveSettings::commit(Field& field, bool final) {
 
 			const auto stored = static_cast<int>(std::min<int64_t>(value * field.multiplier,
 				std::numeric_limits<int>::max()));
+			if(field.writeNumber) {
+				if(field.writeNumber(stored)) {
+					notify(field.setting);
+				}
+				break;
+			}
+
 			auto settings = SettingsManager::getInstance();
 			const auto setting = static_cast<SettingsManager::IntSetting>(field.setting);
 			if(settings->get(setting) != stored) {
@@ -242,8 +265,9 @@ void LiveSettings::read(Field& field) {
 			break;
 		}
 	case Field::INT:
-		showText(static_cast<TextBoxPtr>(field.control), Text::toT(std::to_string(shownValue(
-			settings->get(static_cast<SettingsManager::IntSetting>(field.setting)), field.multiplier))));
+		showText(static_cast<TextBoxPtr>(field.control), Text::toT(std::to_string(shownValue(field.readNumber ?
+			field.readNumber() : settings->get(static_cast<SettingsManager::IntSetting>(field.setting)),
+			field.multiplier))));
 		break;
 	case Field::TEXT:
 		showText(static_cast<TextBoxPtr>(field.control), field.readText());

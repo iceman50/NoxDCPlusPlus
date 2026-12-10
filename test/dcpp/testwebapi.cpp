@@ -420,6 +420,24 @@ TEST_F(webapi, repeated_failures_lock_the_address_out) {
 	EXPECT_NE(string::npos, r.body["message"].get<string>().find("Too many"));
 }
 
+TEST(webusers, failed_logins_count_per_address_and_per_ipv6_network) {
+	EXPECT_EQ("192.168.1.5", WebUserManager::floodKey("192.168.1.5"));
+
+	// One host may take any address of its /64, so the network is what counts.
+	EXPECT_EQ("2001:0db8:0001:0002::/64", WebUserManager::floodKey("2001:db8:1:2::1"));
+	EXPECT_EQ(WebUserManager::floodKey("2001:db8:1:2::1"), WebUserManager::floodKey("2001:db8:1:2:ffff:1:2:3"));
+	EXPECT_NE(WebUserManager::floodKey("2001:db8:1:2::1"), WebUserManager::floodKey("2001:db8:1:3::1"));
+	EXPECT_EQ(WebUserManager::floodKey("fe80::1"), WebUserManager::floodKey("fe80::2%12"));
+
+	// An IPv4 address on a dual-stack socket is one host.
+	EXPECT_EQ("::ffff:10.0.0.1", WebUserManager::floodKey("::ffff:10.0.0.1"));
+	EXPECT_NE(WebUserManager::floodKey("::ffff:10.0.0.1"), WebUserManager::floodKey("::ffff:10.0.0.2"));
+
+	// Anything else is a key of its own.
+	EXPECT_EQ("not an address", WebUserManager::floodKey("not an address"));
+	EXPECT_EQ("", WebUserManager::floodKey(""));
+}
+
 TEST_F(webapi, passwords_and_tokens_are_not_stored_in_the_clear) {
 	startServer();
 	WebClient c;
@@ -898,6 +916,11 @@ TEST_F(webapi, web_ui_files_are_served_safely) {
 	std::filesystem::create_directories(root / "static");
 	std::ofstream(root / "index.html", std::ios::binary) << "<html>index</html>";
 	std::ofstream(root / "static" / "app.js", std::ios::binary) << "0123456789";
+	string big(200 * 1024, '\0');
+	for(size_t i = 0; i < big.size(); ++i) {
+		big[i] = static_cast<char>('a' + i % 26);
+	}
+	std::ofstream(root / "static" / "big.bin", std::ios::binary) << big;
 	std::ofstream(base / "secret.txt", std::ios::binary) << "outside";
 	manager().setResourcePath(root.u8string());
 	startServer();
@@ -927,6 +950,19 @@ TEST_F(webapi, web_ui_files_are_served_safely) {
 	EXPECT_EQ("789", r.raw);
 	r = http(c, "GET", "/static/app.js", "", "Range: bytes=5-2\r\n");
 	EXPECT_EQ(200, r.status);
+	r = http(c, "GET", "/static/app.js", "", "Range: bytes=8-100\r\n");
+	EXPECT_EQ(206, r.status);
+	EXPECT_EQ("89", r.raw);
+	EXPECT_NE(string::npos, r.head.find("Content-Range: bytes 8-9/10"));
+
+	// A large file, whole (its head and body are written one after the other) and in part (only that is read).
+	r = http(c, "GET", "/static/big.bin");
+	EXPECT_EQ(200, r.status);
+	EXPECT_EQ(big, r.raw);
+	r = http(c, "GET", "/static/big.bin", "", "Range: bytes=100000-100009\r\n");
+	EXPECT_EQ(206, r.status);
+	EXPECT_EQ(big.substr(100000, 10), r.raw);
+	EXPECT_NE(string::npos, r.head.find("Content-Range: bytes 100000-100009/204800"));
 
 	// Page requests for unknown paths get the index page; other requests get 404.
 	r = http(c, "GET", "/hubs/42", "", "Accept: text/html,application/xhtml+xml\r\n");
@@ -1187,6 +1223,56 @@ TEST_F(webapi, events_log_messages_counts_and_events) {
 	EXPECT_EQ(200, http(h, "GET", "/api/v1/events/counts", "", bearer(viewer)).status);
 	EXPECT_EQ(403, http(h, "POST", "/api/v1/events", json({ { "text", "x" }, { "severity", "info" } }).dump(), bearer(viewer)).status);
 	EXPECT_EQ(403, http(h, "DELETE", "/api/v1/events", "", bearer(viewer)).status);
+}
+
+TEST_F(webapi, the_limits_of_what_is_kept_and_shown_are_settings) {
+	addUser("guest", "guest-password", { });
+	startServer();
+	WebClient c;
+	ASSERT_TRUE(c.open(port, false));
+	const auto admin = token();
+
+	// Every account may read how much the web interface's pages show.
+	const auto guest = token("guest", "guest-password");
+	auto r = http(c, "POST", "/api/v1/settings/get", json({ { "keys", { "web_ui_chat_messages", "web_ui_search_results",
+		"web_ui_queue_entries", "web_ui_folder_entries", "web_ui_users_loaded", "web_ui_users_shown" } } }).dump(), bearer(guest));
+	ASSERT_EQ(200, r.status);
+	EXPECT_EQ(500, r.body["web_ui_chat_messages"]);
+	EXPECT_EQ(200, r.body["web_ui_search_results"]);
+	EXPECT_EQ(500, r.body["web_ui_queue_entries"]);
+	EXPECT_EQ(2000, r.body["web_ui_folder_entries"]);
+	EXPECT_EQ(5000, r.body["web_ui_users_loaded"]);
+	EXPECT_EQ(500, r.body["web_ui_users_shown"]);
+	EXPECT_EQ(422, http(c, "POST", "/api/v1/settings/set", json({ { "web_ui_users_loaded", 50 } }).dump(), bearer(admin)).status);
+
+	ASSERT_EQ(204, http(c, "POST", "/api/v1/settings/set", json({ { "web_event_log_kept", 10 } }).dump(), bearer(admin)).status);
+	for(int i = 0; i < 25; ++i) {
+		ASSERT_EQ(204, http(c, "POST", "/api/v1/events", json({ { "text", std::to_string(i) }, { "severity", "info" } }).dump(), bearer(admin)).status);
+	}
+	r = http(c, "GET", "/api/v1/events/100", "", bearer(admin));
+	ASSERT_EQ(200, r.status);
+	ASSERT_EQ(10u, r.body.size());
+	EXPECT_EQ("24", r.body.back()["text"]);
+
+	// A chat keeps as many messages as are asked for when each one arrives.
+	ChatCache chat;
+	size_t keep = 3;
+	chat.setLimit([&keep] { return keep; });
+	for(int i = 0; i < 5; ++i) {
+		chat.addStatus("message", LogMessage::SEV_INFO, "system", string(), 0);
+	}
+	EXPECT_EQ(3u, chat.size());
+	keep = 1;
+	chat.addStatus("last", LogMessage::SEV_INFO, "system", string(), 0);
+	EXPECT_EQ(1u, chat.size());
+
+	// Bind addresses that keep a port to this computer.
+	for(auto address: { "localhost", "127.0.0.1", "::1" }) {
+		EXPECT_TRUE(WebServerManager::isLoopbackBind(address)) << address;
+	}
+	for(auto address: { "0.0.0.0", "::", "192.168.1.2", "" }) {
+		EXPECT_FALSE(WebServerManager::isLoopbackBind(address)) << address;
+	}
 }
 
 TEST_F(webapi, list_views_send_the_window_and_what_changes) {
@@ -1868,10 +1954,15 @@ TEST_F(webhubs, connectivity_status_and_the_users_module) {
 	client->emulateCommand("$MyINFO $ALL [DE]alice some description<DCPP V:1.0,M:A,H:1/0/0,S:3>$ $LAN(T3)\x01$$1234567$");
 	client->emulateCommand("$MyINFO $ALL bob some description<DCPP V:1.0,M:A,H:1/0/0,S:3>$ $LAN(T3)\x01$$7654321$");
 
+	// The events come in the order the users did: alice first, then bob.
 	auto connected = s.event("user_connected");
 	ASSERT_FALSE(connected.is_null());
+	ASSERT_EQ("[DE]alice", connected["data"]["user"]["nicks"]);
 	const string cid = connected["data"]["user"]["cid"];
 	EXPECT_EQ(cid, connected["data"]["user"]["id"]);
+	auto second = s.event("user_connected");
+	ASSERT_FALSE(second.is_null());
+	EXPECT_EQ("bob", second["data"]["user"]["nicks"]);
 
 	auto user = s.call("GET", "users/" + cid);
 	ASSERT_EQ(200, user["code"]);
@@ -3016,6 +3107,51 @@ TEST_F(webhubs, queue_bundles_files_priorities_and_events) {
 	EXPECT_TRUE(waitUntil([&] { return s.call("GET", "queue/bundles/0/100")["data"].empty(); }));
 	EXPECT_TRUE(s.call("GET", "queue/files/" + testTTH('D'))["data"].empty());
 	EXPECT_EQ(0, s.call("GET", "transfers/stats")["data"]["queued_bytes"]);
+
+	// Queuing a finished file again is a new download, not the finished entry that was kept.
+	auto again = s.call("POST", "queue/bundles/file", { { "target_directory", dirPath }, { "target_name", "again.bin" }, { "size", 50 }, { "tth", testTTH('F') } });
+	ASSERT_EQ(200, again["code"]) << again.dump();
+	const int oldBundle = again["data"]["id"];
+	const string againTarget = s.call("GET", "queue/files/" + testTTH('F'))["data"][0]["target"];
+	QueueManager::getInstance()->lockedOperation([&](const QueueItem::StringMap& queue) {
+		auto name = againTarget;
+		auto i = queue.find(&name);
+		ASSERT_TRUE(i != queue.end());
+		QueueManager::getInstance()->fire(QueueManagerListener::Finished(), i->second, Util::getFilePath(againTarget), 0);
+		QueueManager::getInstance()->fire(QueueManagerListener::Removed(), i->second);
+		// The core never dropped the item here, so announce it as a newly queued one.
+		QueueManager::getInstance()->fire(QueueManagerListener::Added(), i->second);
+	});
+	auto requeued = s.call("GET", "queue/bundles/0/100")["data"];
+	ASSERT_EQ(1u, requeued.size());
+	EXPECT_NE(oldBundle, requeued[0]["id"].get<int>());
+	EXPECT_EQ("queued", requeued[0]["status"]["id"]);
+
+	// Removing it takes it out of the client's queue too.
+	EXPECT_EQ(204, s.call("POST", "queue/bundles/" + std::to_string(requeued[0]["id"].get<int>()) + "/remove", { { "remove_finished", false } })["code"]);
+	EXPECT_TRUE(waitUntil([&] {
+		bool queued = true;
+		QueueManager::getInstance()->lockedOperation([&](const QueueItem::StringMap& queue) {
+			auto name = againTarget;
+			queued = queue.find(&name) != queue.end();
+		});
+		return !queued;
+	}));
+
+	// With no finished files kept, one leaves the list as it leaves the client's queue.
+	auto& settings = WebServerManager::getInstance()->getSettings();
+	settings.setValue(settings.get(WebServerSettings::FINISHED_FILES_KEPT), 0);
+	auto gone = s.call("POST", "queue/bundles/file", { { "target_directory", dirPath }, { "target_name", "gone.bin" }, { "size", 50 }, { "tth", testTTH('G') } });
+	ASSERT_EQ(200, gone["code"]) << gone.dump();
+	const string goneTarget = s.call("GET", "queue/files/" + testTTH('G'))["data"][0]["target"];
+	QueueManager::getInstance()->lockedOperation([&](const QueueItem::StringMap& queue) {
+		auto name = goneTarget;
+		auto i = queue.find(&name);
+		ASSERT_TRUE(i != queue.end());
+		QueueManager::getInstance()->fire(QueueManagerListener::Finished(), i->second, Util::getFilePath(goneTarget), 0);
+		QueueManager::getInstance()->fire(QueueManagerListener::Removed(), i->second);
+	});
+	EXPECT_TRUE(s.call("GET", "queue/bundles/0/100")["data"].empty());
 }
 
 TEST_F(webhubs, search_instances_queries_results_and_types) {

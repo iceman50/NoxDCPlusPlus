@@ -129,8 +129,16 @@ const char* HttpResponse::reason(int status) noexcept {
 }
 
 string HttpResponse::serialize() const {
+	auto out = serializeHead();
+	if(statusHasBody() && !headOnly) {
+		out += body;
+	}
+	return out;
+}
+
+string HttpResponse::serializeHead() const {
 	string out;
-	out.reserve(256 + body.size());
+	out.reserve(256);
 	out += "HTTP/1.1 ";
 	out += std::to_string(status);
 	out += ' ';
@@ -151,8 +159,7 @@ string HttpResponse::serialize() const {
 	}
 
 	// 1xx, 204 and 304 have no body and must not carry a length.
-	const bool noBody = status < 200 || status == 204 || status == 304;
-	if(!noBody) {
+	if(statusHasBody()) {
 		out += "Content-Length: ";
 		out += std::to_string(body.size());
 		out += "\r\n";
@@ -161,10 +168,6 @@ string HttpResponse::serialize() const {
 		out += "Connection: close\r\n";
 	}
 	out += "\r\n";
-
-	if(!noBody && !headOnly) {
-		out += body;
-	}
 	return out;
 }
 

@@ -22,6 +22,7 @@
 #include <dcpp/events/LogManagerListener.h>
 
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -67,6 +68,9 @@ class EventLog : public Speaker<EventLogListener>, private LogManagerListener {
 public:
 	static constexpr size_t maxMessages = 1000;
 
+	/** Ask for the number of messages to keep at each new one. Set before the log is started. */
+	void setLimit(std::function<size_t ()> f) { limit = std::move(f); }
+
 	EventLog();
 	~EventLog();
 
@@ -82,6 +86,8 @@ public:
 	void clear() noexcept;
 
 private:
+	std::function<size_t ()> limit;
+
 	void on(LogManagerListener::Message, const LogMessagePtr& message) noexcept override;
 	void add(const LogMessagePtr& message, bool read, bool notify);
 

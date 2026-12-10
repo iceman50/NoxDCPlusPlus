@@ -2,7 +2,7 @@
 // What the whole page knows: the open hubs, the private chats and the transfer speeds.
 // Views ask to be told about changes with watch().
 
-import { api } from './api.js';
+import { api, limits } from './api.js';
 
 export const store = {
 	hubs: new Map(),
@@ -88,6 +88,10 @@ export async function load() {
 	store.stats = {};
 
 	const jobs = [];
+	jobs.push(api.post('settings/get', { keys: Object.keys(limits) })
+		.then(values => { Object.assign(limits, values); })
+		.catch(() => {}));
+
 	if(api.can('hubs_view')) {
 		jobs.push((async () => {
 			await api.listen('hubs', ['hub_created', 'hub_removed', 'hub_updated', 'hub_counts_updated', 'hub_message', 'hub_status']);

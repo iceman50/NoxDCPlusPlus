@@ -107,7 +107,8 @@ public:
 	bool isDirectoryPending(const UserPtr& aUser, const string& aDir) const noexcept;
 	/** Forget a directory download that is waiting for the file list. @return false when there is none */
 	bool cancelDirectory(const UserPtr& aUser, const string& aDir) noexcept;
-	/** Retry a rejected recursive partial list as a conventional full file list. */
+	/** Retry a rejected recursive partial list as a conventional full file list; one that browsing asked for (no
+	 * directory download or queue match), as a partial list of the folder alone. */
 	bool fallbackRecursiveList(const string& target) noexcept;
 
 	int matchListing(const DirectoryListing& dl) noexcept;

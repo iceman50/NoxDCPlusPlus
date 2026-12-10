@@ -226,6 +226,12 @@ TEST(webview, numeric_filters_with_units) {
 	EXPECT_NO_THROW(f.prepare(">MiB", PropertyFilter::PARTIAL, P_SIZE));
 	EXPECT_NO_THROW(f.prepare(">", PropertyFilter::PARTIAL, P_SIZE));
 	EXPECT_NO_THROW(f.prepare("<m", PropertyFilter::PARTIAL, -1));
+
+	// More years than a time can count go as far back as it can: nothing is older, everything newer.
+	f.prepare(">99999999999999999999y", PropertyFilter::PARTIAL, P_AGE);
+	EXPECT_FALSE(matches(f, row("a", 0, now - 86400)));
+	f.prepare("<9223372036854775807y", PropertyFilter::PARTIAL, P_AGE);
+	EXPECT_TRUE(matches(f, row("a", 0, now - 86400)));
 }
 
 TEST(webview, list_properties_use_the_custom_matcher) {

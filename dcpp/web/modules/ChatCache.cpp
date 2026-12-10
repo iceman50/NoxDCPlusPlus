@@ -279,9 +279,10 @@ std::vector<ChatHighlight> ChatCache::parseHighlights(const std::string& text, c
 }
 
 ChatEntryPtr ChatCache::add(ChatEntryPtr entry) {
+	const auto keep = limit ? limit() : maxMessages;
 	std::lock_guard<std::mutex> l(mutex);
 	messages.push_back(entry);
-	while(messages.size() > maxMessages) {
+	while(messages.size() > keep) {
 		messages.pop_front();
 	}
 	return entry;
@@ -369,12 +370,17 @@ bool ChatCache::applyIncomingHook(HookService& hooks, const std::string& hookId,
 		return false;
 	}
 
+	// Each highlight keeps a copy of its text: what hooks add is bounded like what the client finds.
+	const size_t mostHighlights = 2 * maxHighlights;
 	for(const auto& answer: outcome.answers) {
 		if(!answer.data.is_object() || !answer.data.contains("highlights") || !answer.data["highlights"].is_array()) {
 			continue;
 		}
 
 		for(const auto& item: answer.data["highlights"]) {
+			if(entry.highlights.size() >= mostHighlights) {
+				break;
+			}
 			if(!item.is_object() || !item.contains("type") || !item["type"].is_string() ||
 				!item.contains("start") || !item["start"].is_number_unsigned() ||
 				!item.contains("end") || !item["end"].is_number_unsigned())

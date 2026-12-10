@@ -82,9 +82,15 @@ bool freeAndTotalSpace(const std::string& path, int64_t& freeSpace, int64_t& tot
 json listDrives() {
 	auto list = json::array();
 #ifdef _WIN32
-	wchar_t buffer[512];
-	const auto length = ::GetLogicalDriveStringsW(static_cast<DWORD>(sizeof(buffer) / sizeof(buffer[0])) - 1, buffer);
-	for(DWORD i = 0; i < length && i < sizeof(buffer) / sizeof(buffer[0]);) {
+	// Zeroed, and one character more than the call may use, so every string read below ends inside it.
+	wchar_t buffer[512] = {};
+	const auto size = static_cast<DWORD>(sizeof(buffer) / sizeof(buffer[0])) - 1;
+	const auto length = ::GetLogicalDriveStringsW(size, buffer);
+	if(length > size) {
+		// The buffer is too small (26 drives take 105 characters), and nothing was written.
+		return list;
+	}
+	for(DWORD i = 0; i < length;) {
 		std::wstring drive(buffer + i);
 		if(drive.empty()) {
 			break;
@@ -143,7 +149,7 @@ int FilesystemApi::handleListItems(ApiRequest& request) {
 	const auto path = JsonUtil::getField<std::string>("path", body, allowEmpty);
 	const auto directoriesOnly = JsonUtil::getOptionalFieldDefault<bool>("directories_only", body, false);
 	auto complete = request.defer();
-	addAsyncTask([path, directoriesOnly, complete] {
+	const bool queued = addAsyncTask([path, directoriesOnly, complete] {
 		if(path.empty()) {
 			complete(status::ok, listDrives(), json());
 			return;
@@ -160,6 +166,9 @@ int FilesystemApi::handleListItems(ApiRequest& request) {
 			complete(status::internal_server_error, json(), ApiRequest::toResponseErrorStr(std::string("Failed to get directory content: ") + e.what()));
 		}
 	});
+	if(!queued) {
+		complete(status::service_unavailable, json(), ApiRequest::toResponseErrorStr("The server is too busy; try again"));
+	}
 
 	return status::deferred;
 }

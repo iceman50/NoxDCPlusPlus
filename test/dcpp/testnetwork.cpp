@@ -216,6 +216,37 @@ TEST(testnetwork, wakes_socket_wait_for_queued_tasks)
 	EXPECT_FALSE(socket.wait(0, true, false, wakeup).wakeup);
 }
 
+TEST(testnetwork, waiting_to_write_does_not_report_unread_data)
+{
+	NetworkSession network;
+	ASSERT_TRUE(network.ready());
+
+	Socket listener(Socket::TYPE_TCP);
+	listener.setV4only(true);
+	listener.setLocalIp4("127.0.0.1");
+	const auto port = listener.listen("0");
+
+	Socket client(Socket::TYPE_TCP);
+	client.setV4only(true);
+	client.connect("127.0.0.1", port);
+	ASSERT_TRUE(waitForConnect(client, 2000));
+	ASSERT_TRUE(listener.wait(2000, true, false).first);
+	Socket accepted(Socket::TYPE_TCP);
+	accepted.accept(listener);
+
+	// Data waits unread on the accepted socket.
+	ASSERT_EQ(5, client.write("hello", 5));
+	SocketWakeup wakeup;
+	ASSERT_TRUE(accepted.wait(2000, true, false, wakeup).read);
+
+	// A wait for writing alone says the socket can be written, not that it can be read: a caller that waits
+	// for a full send buffer to drain would otherwise wake again and again while the data waits.
+	const auto result = accepted.wait(2000, false, true, wakeup);
+	EXPECT_TRUE(result.write);
+	EXPECT_FALSE(result.read);
+	EXPECT_FALSE(result.wakeup);
+}
+
 TEST(testnetwork, transfers_in_both_directions_with_four_connections_open) {
 	NetworkSession network;
 	ASSERT_TRUE(network.ready());

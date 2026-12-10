@@ -123,8 +123,9 @@ struct FavoriteHubUpdate {
 };
 
 /**
- * Follows the favorite hubs for the web API and changes them. Changes (and the first read) must happen
- * where the windows work with the favorites; see WebServerManager::runOnCore.
+ * Follows the favorite hubs for the web API and changes them. Changes must happen where the windows work
+ * with the favorites; see WebServerManager::runOnCore. start() may run on another thread: it reads the
+ * list under the favorites' lock and checks what it read on the core thread afterwards.
  */
 class FavoriteHubService : public Speaker<FavoriteHubServiceListener>, private FavoriteManagerListener, private HubServiceListener {
 public:
@@ -162,7 +163,10 @@ private:
 	void on(HubServiceListener::HubUpdated, const HubEntry::Ptr&, const std::set<std::string>& fields) noexcept override;
 
 	FavoriteHubItem::Ptr addItem(const FavoriteHubEntryPtr entry);
+	/** The entry of the item, if the favorites still have it; on the core thread. */
 	FavoriteHubEntryPtr findEntry(uint32_t id) const;
+	/** Drop the items whose entry the favorites don't have any more; on the core thread. */
+	void dropRemoved();
 	FavoriteHubItem::ConnectState computeConnectState(const FavoriteHubItem& item, const std::vector<HubEntry::Ptr>& hubs) const;
 	void updateConnectStates();
 	static void apply(FavoriteHubEntry& entry, const FavoriteHubUpdate& update);

@@ -134,6 +134,19 @@ WebServerSettings::WebServerSettings() {
 	addNumber(SEARCH_INCOMING_USER_RESULT_HOOK_TIMEOUT, "search_incoming_user_result_hook_timeout", "Incoming search result", 5, 1, 3600, "seconds");
 
 	addNumber(LIST_MENUITEMS_HOOK_TIMEOUT, "list_menuitems_hook_timeout", "List menu items", 1, 1, 60, "seconds");
+
+	// The upper limits keep one answer well below what a connection may have waiting to be sent.
+	addNumber(HUB_CHAT_KEPT, "web_hub_chat_kept", "Messages kept for each hub", 500, 10, 5000);
+	addNumber(PRIVATE_CHAT_KEPT, "web_private_chat_kept", "Messages kept for each private chat", 500, 10, 5000);
+	addNumber(EVENT_LOG_KEPT, "web_event_log_kept", "System log messages kept", 1000, 10, 10000);
+	addNumber(FINISHED_FILES_KEPT, "web_finished_files_kept", "Finished downloads kept in the queue", 1000, 0, 10000);
+
+	addNumber(UI_CHAT_MESSAGES, "web_ui_chat_messages", "Chat messages shown", 500, 10, 5000);
+	addNumber(UI_SEARCH_RESULTS, "web_ui_search_results", "Search results shown", 200, 10, 5000);
+	addNumber(UI_QUEUE_ENTRIES, "web_ui_queue_entries", "Queue entries shown", 500, 10, 5000);
+	addNumber(UI_FOLDER_ENTRIES, "web_ui_folder_entries", "File list entries shown per folder", 2000, 100, 10000);
+	addNumber(UI_USERS_LOADED, "web_ui_users_loaded", "Hub users loaded", 5000, 100, 20000);
+	addNumber(UI_USERS_SHOWN, "web_ui_users_shown", "Hub users shown", 500, 10, 5000);
 }
 
 WebServerSettings::~WebServerSettings() { }

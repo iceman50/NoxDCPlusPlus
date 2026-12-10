@@ -14,6 +14,7 @@ import { shareView } from './share.js';
 import { favoritesView } from './favorites.js';
 import { settingsView } from './settings.js';
 import { accountsView } from './accounts.js';
+import { appearanceView } from './appearance.js';
 
 // The "extra" pages are behind "More" on a narrow screen.
 const VIEWS = {
@@ -26,7 +27,8 @@ const VIEWS = {
 	share: { title: 'Share', permission: 'share_view', mount: shareView, extra: true },
 	favorites: { title: 'Favorites', permission: 'favorite_hubs_view', mount: favoritesView, extra: true },
 	settings: { title: 'Settings', permission: 'settings_view', mount: settingsView, extra: true },
-	accounts: { title: 'Accounts', permission: 'admin', mount: accountsView, extra: true }
+	accounts: { title: 'Accounts', permission: 'admin', mount: accountsView, extra: true },
+	appearance: { title: 'Appearance', permission: null, mount: appearanceView, extra: true }
 };
 
 const root = document.getElementById('app');
@@ -34,7 +36,8 @@ let leaveView = null;
 let shell = null;
 let reconnecting = null;
 
-const allowed = () => Object.keys(VIEWS).filter(name => api.can(VIEWS[name].permission));
+// A view without a permission is open to every account.
+const allowed = () => Object.keys(VIEWS).filter(name => !VIEWS[name].permission || api.can(VIEWS[name].permission));
 
 function moreView(container) {
 	container.append(h('div', { class: 'page' },
@@ -56,7 +59,7 @@ function route() {
 	const [name, arg] = location.hash.replace(/^#\//, '').split('/');
 	const names = allowed();
 	const more = name === 'more' && names.some(n => VIEWS[n].extra);
-	const current = more ? 'more' : names.includes(name) ? name : names[0];
+	const current = more ? 'more' : names.includes(name) ? name : names.find(n => VIEWS[n].permission);
 
 	leave();
 	replace(shell.main);

@@ -90,6 +90,7 @@ void HttpParser::reset() {
 	st = State::Headers;
 	req = HttpRequest();
 	head.clear();
+	requestLineEnded = false;
 	errStatus = 0;
 	errText.clear();
 	bodyMode = BodyMode::None;
@@ -145,7 +146,7 @@ size_t HttpParser::consumeHead(const char* data, size_t len) {
 		const bool lineDone = c == '\n';
 		if(!lineDone) {
 			// Long before the request line ends is the case an oversized URL hits.
-			if(head.size() > lim.maxRequestLine && head.find('\n') == string::npos) {
+			if(!requestLineEnded && head.size() > lim.maxRequestLine) {
 				fail(414, "The request line is too long");
 				return used;
 			}
@@ -167,6 +168,9 @@ size_t HttpParser::consumeHead(const char* data, size_t len) {
 			head.clear();
 			continue;
 		}
+
+		// A line other than a leading empty one has ended, so the request line is complete.
+		requestLineEnded = true;
 
 		if(head.size() >= 4 && head.compare(head.size() - 4, 4, "\r\n\r\n") == 0) {
 			chunkOverhead = 0;

@@ -83,6 +83,20 @@ public:
 
 		LIST_MENUITEMS_HOOK_TIMEOUT,
 
+		// What the server keeps for web clients
+		HUB_CHAT_KEPT,
+		PRIVATE_CHAT_KEPT,
+		EVENT_LOG_KEPT,
+		FINISHED_FILES_KEPT,
+
+		// How much the web interface's pages show
+		UI_CHAT_MESSAGES,
+		UI_SEARCH_RESULTS,
+		UI_QUEUE_ENTRIES,
+		UI_FOLDER_ENTRIES,
+		UI_USERS_LOADED,
+		UI_USERS_SHOWN,
+
 		KEY_LAST
 	};
 

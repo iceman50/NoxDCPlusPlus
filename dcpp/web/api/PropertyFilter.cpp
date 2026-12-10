@@ -24,6 +24,7 @@
 #include <dcpp/util/text/Text.h>
 
 #include <algorithm>
+#include <limits>
 #include <stdexcept>
 
 namespace dcpp {
@@ -379,7 +380,10 @@ std::pair<double, bool> PropertyFilter::prepareTime() const noexcept {
 		end = matcher.pattern.length();
 	}
 
-	const auto amount = std::strtoll(matcher.pattern.substr(0, end).c_str(), nullptr, 10);
+	auto amount = std::strtoll(matcher.pattern.substr(0, end).c_str(), nullptr, 10);
+	// A number too large to count in seconds (whatever was typed in the filter) goes as far as it can.
+	const long long most = std::numeric_limits<long long>::max() / multiplier;
+	amount = std::max(-most, std::min(amount, most));
 	const auto seconds = amount * multiplier;
 	return { static_cast<double>(seconds > 0 ? static_cast<long long>(GET_TIME()) - seconds : seconds), hasUnit };
 }

@@ -1,0 +1,217 @@
+/* Copyright (C) 2026 iceman50 */
+
+/* Classic: looks like the desktop client. Dense, square, tabs along the top, [time] <nick> chat. */
+:root[data-style="classic"] {
+	--bg: #ffffff;
+	--panel: #f0f0f0;
+	--line: #c6c6c6;
+	--text: #101010;
+	--dim: #5f5f5f;
+	--accent: #0063b1;
+	--select: #cce8ff;
+	--op: #a30000;
+	--self: #006b1f;
+	--mention: #fff2a8;
+	--stripe: #f6f8fa;
+	--fill: #35a853;
+}
+
+:root[data-style="classic"][data-mode="dark"] {
+	--bg: #1e1e1e;
+	--panel: #2d2d2d;
+	--line: #474747;
+	--text: #e4e4e4;
+	--dim: #a0a0a0;
+	--accent: #4aa8ef;
+	--accent-text: #06213a;
+	--select: #264f78;
+	--op: #ff8a80;
+	--self: #7fd88f;
+	--mention: #4d4310;
+	--stripe: #242424;
+	--fill: #3c9a56;
+}
+
+:where([data-style="classic"]) body {
+	font: 13px/1.35 "Segoe UI", Tahoma, sans-serif;
+}
+
+:where([data-style="classic"]) input,
+:where([data-style="classic"]) select,
+:where([data-style="classic"]) textarea,
+:where([data-style="classic"]) button,
+:where([data-style="classic"]) .button {
+	font-size: 13px;
+	border-radius: 2px;
+	padding: 3px 9px;
+}
+
+:where([data-style="classic"]) h2 { font-size: 13px; }
+
+:where([data-style="classic"]) h3 { font-size: 12px; }
+
+:where([data-style="classic"]) .top {
+	background: var(--panel);
+	padding: 3px 8px;
+	gap: 6px;
+}
+
+:where([data-style="classic"]) .speeds { font-size: 12px; }
+
+:where([data-style="classic"]) .badge { border-radius: 2px; padding: 0 5px; }
+
+:where([data-style="classic"]) .card,
+:where([data-style="classic"]) fieldset,
+:where([data-style="classic"]) .picker { border-radius: 2px; }
+
+:where([data-style="classic"]) .dot { border-radius: 1px; }
+
+:where([data-style="classic"]) .dot.connecting,
+:where([data-style="classic"]) .dot.password,
+:where([data-style="classic"]) .dot.redirect { background: #e8a33d; }
+
+:where([data-style="classic"]) .item {
+	padding: 3px 8px;
+	border-bottom: 0;
+}
+
+:where([data-style="classic"]) .item:hover { background: var(--stripe); }
+
+:where([data-style="classic"]) .item.selected,
+:where([data-style="classic"]) .item.selected:hover { background: var(--select); }
+
+:where([data-style="classic"]) .item .detail { font-size: 12px; }
+
+:where([data-style="classic"]) .detail { font-size: 12px; }
+
+:where([data-style="classic"]) .pane-header {
+	background: var(--panel);
+	padding: 3px 8px;
+}
+
+:where([data-style="classic"]) .users > input { margin: 4px; }
+
+:where([data-style="classic"]) .messages {
+	padding: 4px 8px;
+	font-size: 13px;
+}
+
+:where([data-style="classic"]) .message {
+	padding: 0 3px;
+	border-radius: 0;
+}
+
+:where([data-style="classic"]) .message time { font-size: inherit; margin-right: 5px; }
+
+:where([data-style="classic"]) .message time::before { content: "["; }
+
+:where([data-style="classic"]) .message time::after { content: "]"; }
+
+:where([data-style="classic"]) .message .nick { margin-right: 5px; }
+
+:where([data-style="classic"]) .message .nick::before { content: "<"; }
+
+:where([data-style="classic"]) .message .nick::after { content: ">"; }
+
+:where([data-style="classic"]) .message .action .nick::before { content: "* "; }
+
+:where([data-style="classic"]) .message .action .nick::after { content: ""; }
+
+:where([data-style="classic"]) .message .action .nick { margin-right: 0; }
+
+:where([data-style="classic"]) .message.status time ~ .text::before { content: "*** "; }
+
+:where([data-style="classic"]) .composer {
+	padding: 4px 8px;
+	gap: 4px;
+	background: var(--panel);
+}
+
+:where([data-style="classic"]) .page { padding: 0 8px 8px; }
+
+:where([data-style="classic"]) .row { margin: 6px 0; gap: 6px; }
+
+:where([data-style="classic"]) .status-line { margin-bottom: 3px; }
+
+:where([data-style="classic"]) .items.results,
+:where([data-style="classic"]) .items.bundles,
+:where([data-style="classic"]) .page > .items {
+	border-top: 1px solid var(--line);
+}
+
+:where([data-style="classic"]) .result,
+:where([data-style="classic"]) .bundle {
+	padding: 3px 6px;
+	gap: 8px;
+}
+
+:where([data-style="classic"]) .page .items > .result:nth-child(even),
+:where([data-style="classic"]) .page .items > .bundle:nth-child(even) {
+	background: var(--stripe);
+}
+
+:where([data-style="classic"]) .bundle .info > .name,
+:where([data-style="classic"]) .result .info > .name { font-weight: 600; }
+
+:where([data-style="classic"]) .bar {
+	height: 9px;
+	border: 1px solid var(--line);
+	border-radius: 0;
+	background: var(--bg);
+	margin: 2px 0;
+	max-width: 640px;
+}
+
+:where([data-style="classic"]) .bar-fill,
+:where([data-style="classic"]) .bundle[data-completed] .bar-fill { background: var(--fill); }
+
+:where([data-style="classic"]) .bundle[data-completed] .bar-fill { background: var(--accent); }
+
+@media (min-width: 721px) {
+	:where([data-style="classic"]) .shell {
+		grid-template: "top" auto "banner" auto "nav" auto "main" minmax(0, 1fr) / minmax(0, 1fr);
+	}
+
+	:where([data-style="classic"]) nav {
+		flex-direction: row;
+		flex-wrap: wrap;
+		gap: 1px;
+		padding: 3px 6px 0;
+		border-right: 0;
+		border-bottom: 1px solid var(--line);
+	}
+
+	:where([data-style="classic"]) nav a {
+		justify-content: center;
+		padding: 3px 14px;
+		border: 1px solid var(--line);
+		border-bottom: 0;
+		border-radius: 3px 3px 0 0;
+		margin-bottom: -1px;
+		background: var(--panel);
+		color: var(--dim);
+	}
+
+	:where([data-style="classic"]) nav a.selected {
+		background: var(--bg);
+		color: var(--text);
+		font-weight: 400;
+		border-top: 2px solid var(--accent);
+	}
+
+	:where([data-style="classic"]) .split { grid-template-columns: 200px minmax(0, 1fr); }
+
+	:where([data-style="classic"]) .hub-body.with-users { grid-template-columns: minmax(0, 1fr) 210px; }
+}
+
+/* A phone would zoom in on smaller fields, and needs bigger targets. */
+@media (max-width: 720px) {
+	:where([data-style="classic"]) input,
+	:where([data-style="classic"]) select,
+	:where([data-style="classic"]) textarea { font-size: 16px; }
+
+	:where([data-style="classic"]) button,
+	:where([data-style="classic"]) .button { padding: 6px 10px; }
+
+	:where([data-style="classic"]) .item { padding: 9px 10px; }
+}

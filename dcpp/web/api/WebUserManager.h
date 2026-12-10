@@ -72,6 +72,9 @@ public:
 	/** Failed logins from one address, per period, before it is refused. */
 	static constexpr int authFloodCount = 5;
 	static constexpr int authFloodPeriodSeconds = 45;
+	/** What failed logins are counted under: the address, or for IPv6 its /64 network, since one host
+	 * usually has a whole /64 to take addresses from. */
+	static std::string floodKey(const std::string& ip);
 	static constexpr int refreshTokenValidityDays = 30;
 	/** The most sessions at once, so a script that keeps logging in can't use memory without end. */
 	static constexpr size_t maxSessions = 500;
@@ -131,6 +134,8 @@ public:
 	WebUserList getUsers() const noexcept;
 	/** Tell everyone that the user changed; with removeSessions the user's sessions and refresh tokens are dropped. */
 	void updateUser(const WebUserPtr& user, bool removeSessions);
+	/** Whether the account that is changed (or removed) is the only administrator and would no longer be one. */
+	bool wouldLeaveNoAdmin(const WebUserPtr& changed, bool stillAdmin) const noexcept;
 	bool removeUser(const std::string& userName);
 
 	void setDirty() noexcept { dirty = true; }

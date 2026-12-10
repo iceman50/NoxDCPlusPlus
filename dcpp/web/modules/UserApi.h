@@ -21,6 +21,7 @@
 #include <dcpp/hub/ClientManagerListener.h>
 #include <dcpp/user/UserMatchManager.h>
 #include <dcpp/web/api/ApiModule.h>
+#include <dcpp/web/api/AsyncStrand.h>
 
 #include <map>
 #include <mutex>
@@ -51,6 +52,9 @@ private:
 	// Who was ignored when the definitions were last looked at, to tell what changed.
 	std::mutex ignoreMutex;
 	std::map<CID, UserPtr> ignored;
+
+	// The events go out in the order they happened (a user who reconnects at once must not end up offline).
+	AsyncStrand strand;
 };
 
 }

@@ -1,0 +1,117 @@
+/* Copyright (C) 2026 iceman50 */
+
+/* The color schemes, for any style. Loaded after the styles, so these colors replace theirs. "own" has no rules.
+   --page is behind the cards of the soft style, --stripe and --fill are the classic style's rows and bars. */
+
+:root[data-colors="ocean"] {
+	--bg: #fbfdff; --page: #e4edf7; --panel: #eef4fb; --line: #d3deec; --stripe: #f2f7fd;
+	--text: #10233a; --dim: #51657e; --accent: #0b64bd; --accent-text: #ffffff; --select: #d6e8fb; --fill: #0b64bd;
+}
+
+:root[data-colors="ocean"][data-mode="dark"] {
+	--bg: #0f1b2b; --page: #0a1320; --panel: #152438; --line: #24374f; --stripe: #132135;
+	--text: #dce8f6; --dim: #8ea4bf; --accent: #57a8ff; --accent-text: #06182c; --select: #1c3b61; --fill: #57a8ff;
+}
+
+:root[data-colors="forest"] {
+	--bg: #fcfdfa; --page: #e5ede0; --panel: #eef3ea; --line: #d4ddcd; --stripe: #f3f7f0;
+	--text: #1b2a1a; --dim: #556550; --accent: #2a722d; --accent-text: #ffffff; --select: #dbeed3; --fill: #2f7d32;
+}
+
+:root[data-colors="forest"][data-mode="dark"] {
+	--bg: #121a12; --page: #0d130d; --panel: #19241a; --line: #2a3a2b; --stripe: #162017;
+	--text: #dfe8da; --dim: #92a58f; --accent: #7cc77f; --accent-text: #0b1c0c; --select: #223f24; --fill: #5aa95e;
+}
+
+:root[data-colors="amber"] {
+	--bg: #fffcf5; --page: #f2e8d2; --panel: #f8f0df; --line: #e4d6b8; --stripe: #fbf6ea;
+	--text: #33270f; --dim: #6f5e3b; --accent: #8c5300; --accent-text: #ffffff; --select: #f6e3b4; --fill: #b97309;
+}
+
+:root[data-colors="amber"][data-mode="dark"] {
+	--bg: #1b1610; --page: #14100b; --panel: #252016; --line: #3b3120; --stripe: #211b13;
+	--text: #f0e6d2; --dim: #ab9a78; --accent: #f2ae3d; --accent-text: #241700; --select: #4a3712; --fill: #d18f26;
+}
+
+:root[data-colors="rose"] {
+	--bg: #fffbfc; --page: #f5e2e8; --panel: #faedf1; --line: #ead0d9; --stripe: #fcf3f6;
+	--text: #33141f; --dim: #75505c; --accent: #b3245a; --accent-text: #ffffff; --select: #f8d6e2; --fill: #b3245a;
+}
+
+:root[data-colors="rose"][data-mode="dark"] {
+	--bg: #1d1218; --page: #150c11; --panel: #281a22; --line: #412a36; --stripe: #23161e;
+	--text: #f3e0e7; --dim: #b08c9b; --accent: #f2749f; --accent-text: #2a0713; --select: #532338; --fill: #d9557f;
+}
+
+:root[data-colors="violet"] {
+	--bg: #fdfcff; --page: #e9e4f7; --panel: #f1eefb; --line: #dbd4ee; --stripe: #f6f4fd;
+	--text: #221a3a; --dim: #5f567e; --accent: #6a3fc4; --accent-text: #ffffff; --select: #e4daf9; --fill: #6a3fc4;
+}
+
+:root[data-colors="violet"][data-mode="dark"] {
+	--bg: #161322; --page: #100e1a; --panel: #1f1b30; --line: #332d4d; --stripe: #1b1729;
+	--text: #e7e2f7; --dim: #9d94be; --accent: #b095ff; --accent-text: #170c36; --select: #362a63; --fill: #9374ec;
+}
+
+:root[data-colors="graphite"] {
+	--bg: #fcfcfc; --page: #e6e6e6; --panel: #efefef; --line: #d6d6d6; --stripe: #f5f5f5;
+	--text: #1c1c1c; --dim: #5a5a5a; --accent: #3d3d3d; --accent-text: #ffffff; --select: #dedede; --fill: #5a5a5a;
+}
+
+:root[data-colors="graphite"][data-mode="dark"] {
+	--bg: #161616; --page: #0f0f0f; --panel: #202020; --line: #343434; --stripe: #1c1c1c;
+	--text: #e6e6e6; --dim: #9c9c9c; --accent: #d0d0d0; --accent-text: #111111; --select: #3a3a3a; --fill: #a8a8a8;
+}
+
+/* High contrast also sets the colors that carry meaning, which the other schemes leave to the style. */
+:root[data-colors="contrast"] {
+	--bg: #ffffff; --page: #ffffff; --panel: #ffffff; --line: #000000; --stripe: #f0f0f0;
+	--text: #000000; --dim: #262626; --accent: #0030b8; --accent-text: #ffffff; --select: #cfe0ff; --fill: #0030b8;
+	--op: #8a2b00; --self: #00561c; --error: #a00000; --mention: #ffe45c;
+}
+
+:root[data-colors="contrast"][data-mode="dark"] {
+	--bg: #000000; --page: #000000; --panel: #000000; --line: #ffffff; --stripe: #161616;
+	--text: #ffffff; --dim: #e0e0e0; --accent: #ffd500; --accent-text: #000000; --select: #333377; --fill: #ffd500;
+	--op: #ffb066; --self: #6dff9c; --error: #ff8f8f; --mention: #4a3b00;
+}
+
+/* ---- The Appearance page ---- */
+
+.choices.colors {
+	flex-direction: row;
+	flex-wrap: wrap;
+	column-gap: 18px;
+}
+
+.choices input {
+	flex: none;
+	margin: 0;
+}
+
+.choices .check .detail {
+	margin-left: 4px;
+}
+
+.sample {
+	flex: none;
+	margin: 0;
+	overflow: visible;
+}
+
+.swatch {
+	flex: none;
+	width: 14px;
+	height: 14px;
+	border: 1px solid var(--dim);
+	border-radius: 50%;
+}
+
+.swatch.own { background: linear-gradient(135deg, var(--bg) 50%, var(--text) 50%); }
+.swatch.ocean { background: #1f7fe0; }
+.swatch.forest { background: #3d9440; }
+.swatch.amber { background: #d98c14; }
+.swatch.rose { background: #d6437a; }
+.swatch.violet { background: #8058dc; }
+.swatch.graphite { background: #777777; }
+.swatch.contrast { background: linear-gradient(135deg, #000000 50%, #ffd500 50%); }

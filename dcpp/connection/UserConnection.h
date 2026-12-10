@@ -102,7 +102,11 @@ public:
 		FLAG_MCN_NORMAL = FLAG_MCN_SMALL << 1,
 		FLAG_SUPPORTS_ZSTD_GET = FLAG_MCN_NORMAL << 1,
 		FLAG_SUPPORTS_PFT1 = FLAG_SUPPORTS_ZSTD_GET << 1,
-		FLAG_PRIVATE_TRANSFER = FLAG_SUPPORTS_PFT1 << 1
+		FLAG_PRIVATE_TRANSFER = FLAG_SUPPORTS_PFT1 << 1,
+
+		// A download connection with nothing to download: waiting in STATE_IDLE, or closing for want of work.
+		// Unlike the state, which is STATE_UNCONNECTED by then, it is still set when Failed is fired.
+		FLAG_IDLE = FLAG_PRIVATE_TRANSFER << 1
 	};
 
 	enum States {

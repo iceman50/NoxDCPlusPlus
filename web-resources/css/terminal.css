@@ -1,0 +1,193 @@
+/* Copyright (C) 2026 iceman50 */
+
+/* Terminal: monospace and quiet, like an IRC client. Nicks in a column of their own. */
+:root[data-style="terminal"] {
+	--bg: #faf7ee;
+	--panel: #f1ede0;
+	--line: #d8d2bf;
+	--text: #29261d;
+	--dim: #6c654f;
+	--accent: #1b6e48;
+	--accent-text: #faf7ee;
+	--select: #e4e0cb;
+	--op: #9a5800;
+	--self: #1d5f99;
+	--error: #a8261b;
+	--mention: #f8e6a0;
+}
+
+:root[data-style="terminal"][data-mode="dark"] {
+	--bg: #0c100d;
+	--panel: #111713;
+	--line: #233027;
+	--text: #c8d6ca;
+	--dim: #6d8474;
+	--accent: #5ed492;
+	--accent-text: #0c100d;
+	--select: #1a2a20;
+	--op: #e2bd72;
+	--self: #6cb6f0;
+	--error: #f2877c;
+	--mention: #3a3210;
+}
+
+:where([data-style="terminal"]) body,
+:where([data-style="terminal"]) input,
+:where([data-style="terminal"]) select,
+:where([data-style="terminal"]) textarea,
+:where([data-style="terminal"]) button,
+:where([data-style="terminal"]) .button {
+	font-family: "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace;
+}
+
+:where([data-style="terminal"]) body { font-size: 14px; }
+
+:where([data-style="terminal"]) input,
+:where([data-style="terminal"]) select,
+:where([data-style="terminal"]) textarea,
+:where([data-style="terminal"]) button,
+:where([data-style="terminal"]) .button {
+	font-size: 14px;
+	border-radius: 0;
+	padding: 4px 10px;
+}
+
+:where([data-style="terminal"]) button,
+:where([data-style="terminal"]) .button { background: transparent; }
+
+:where([data-style="terminal"]) button:hover:not(:disabled):not(.item),
+:where([data-style="terminal"]) .button:hover { border-color: var(--accent); }
+
+:where([data-style="terminal"]) button.primary,
+:where([data-style="terminal"]) .button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+
+:where([data-style="terminal"]) h2 { font-size: 14px; }
+
+:where([data-style="terminal"]) h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; }
+
+:where([data-style="terminal"]) .top { padding: 5px 12px; }
+
+:where([data-style="terminal"]) .brand { color: var(--accent); }
+
+:where([data-style="terminal"]) .brand::before { content: "$ "; color: var(--dim); }
+
+:where([data-style="terminal"]) nav { background: var(--bg); padding: 8px 0; gap: 0; }
+
+:where([data-style="terminal"]) nav a { border-radius: 0; padding: 5px 12px; color: var(--dim); }
+
+:where([data-style="terminal"]) nav a::before { content: "  "; white-space: pre; }
+
+:where([data-style="terminal"]) nav a { justify-content: flex-start; }
+
+:where([data-style="terminal"]) nav a .badge { margin-left: auto; }
+
+:where([data-style="terminal"]) nav a.selected { background: var(--select); color: var(--accent); }
+
+:where([data-style="terminal"]) nav a.selected::before { content: "> "; }
+
+:where([data-style="terminal"]) .badge,
+:where([data-style="terminal"]) .dot,
+:where([data-style="terminal"]) .card,
+:where([data-style="terminal"]) fieldset,
+:where([data-style="terminal"]) .picker,
+:where([data-style="terminal"]) #toast { border-radius: 0; }
+
+:where([data-style="terminal"]) .badge { padding: 0 5px; }
+
+:where([data-style="terminal"]) .item { padding: 5px 12px; border-bottom: 0; }
+
+:where([data-style="terminal"]) .dot.connected { background: #3fae6a; }
+
+@media (min-width: 721px) {
+	:where([data-style="terminal"]) .shell { grid-template-columns: 140px minmax(0, 1fr); }
+
+	:where([data-style="terminal"]) .split { grid-template-columns: 235px minmax(0, 1fr); }
+
+	:where([data-style="terminal"]) .hub-body.with-users { grid-template-columns: minmax(0, 1fr) 220px; }
+}
+
+:where([data-style="terminal"]) .item.selected { background: var(--select); color: var(--accent); }
+
+:where([data-style="terminal"]) .pane-header { padding: 5px 12px; }
+
+:where([data-style="terminal"]) .pane-title h2 { color: var(--accent); }
+
+:where([data-style="terminal"]) .messages { padding: 8px 12px; }
+
+:where([data-style="terminal"]) .message {
+	display: grid;
+	grid-template-columns: 7.5ch 13ch minmax(0, 1fr);
+	column-gap: 1ch;
+	padding: 0;
+	border-radius: 0;
+	white-space: normal;
+}
+
+:where([data-style="terminal"]) .message time { margin: 0; font-size: 12px; line-height: 1.65; }
+
+:where([data-style="terminal"]) .message .nick {
+	margin: 0;
+	text-align: right;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: 400;
+}
+
+:where([data-style="terminal"]) .message > .text {
+	grid-column: 3;
+	border-left: 1px solid var(--line);
+	padding-left: 1ch;
+	white-space: pre-wrap;
+}
+
+:where([data-style="terminal"]) .message > .text.action .nick::before { content: "* "; }
+
+:where([data-style="terminal"]) .message > .text.action .nick { display: inline-block; vertical-align: bottom; }
+
+:where([data-style="terminal"]) .composer { padding: 6px 12px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+
+:where([data-style="terminal"]) .composer textarea { background: var(--panel); }
+
+:where([data-style="terminal"]) .result,
+:where([data-style="terminal"]) .bundle { padding: 7px 0; border-bottom: 1px dashed var(--line); }
+
+:where([data-style="terminal"]) .bar { height: 10px; background: none; border-radius: 0; max-width: 640px; border: 1px solid var(--line); padding: 1px; }
+
+:where([data-style="terminal"]) .bar-fill { background: repeating-linear-gradient(90deg, var(--accent) 0 6px, transparent 6px 8px); }
+
+:where([data-style="terminal"]) .bundle[data-completed] .bar-fill { background: var(--dim); }
+
+:where([data-style="terminal"]) .bundle.upload .bar-fill { background: repeating-linear-gradient(90deg, var(--op) 0 6px, transparent 6px 8px); }
+
+@media (max-width: 720px) {
+	:where([data-style="terminal"]) input,
+	:where([data-style="terminal"]) select,
+	:where([data-style="terminal"]) textarea { font-size: 16px; }
+
+	:where([data-style="terminal"]) .top { padding-left: 8px; padding-right: 8px; }
+
+	:where([data-style="terminal"]) .brand { font-size: 12px; }
+
+	:where([data-style="terminal"]) .brand::before { content: none; }
+
+	:where([data-style="terminal"]) .top button { font-size: 12px; padding: 4px 7px; }
+
+	:where([data-style="terminal"]) nav { padding: 4px 4px max(4px, env(safe-area-inset-bottom)); }
+
+	:where([data-style="terminal"]) nav a { justify-content: center; font-size: 12px; padding: 8px 2px; }
+
+	:where([data-style="terminal"]) nav a::before,
+	:where([data-style="terminal"]) nav a.selected::before { content: none; }
+
+	:where([data-style="terminal"]) nav a .badge { margin-left: 4px; }
+
+	/* No room for columns: time and nick, then the text. */
+	:where([data-style="terminal"]) .message { display: block; padding: 2px 0; }
+
+	:where([data-style="terminal"]) .message time { margin-right: 1ch; }
+
+	:where([data-style="terminal"]) .message .nick { margin-right: 1ch; font-weight: 700; }
+
+	:where([data-style="terminal"]) .message > .text { border: 0; padding: 0; }
+}

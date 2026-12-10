@@ -6,6 +6,16 @@ const TOKEN = 'dcpp.token';
 const REFRESH = 'dcpp.refresh';
 const REQUEST_TIMEOUT = 45000;
 
+// How much the pages show. The server's settings replace these when a page is loaded (see store.js).
+export const limits = {
+	web_ui_chat_messages: 500,
+	web_ui_search_results: 200,
+	web_ui_queue_entries: 500,
+	web_ui_folder_entries: 2000,
+	web_ui_users_loaded: 5000,
+	web_ui_users_shown: 500
+};
+
 export class ApiError extends Error {
 	constructor(code, message, field) {
 		super(message);

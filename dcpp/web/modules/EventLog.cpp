@@ -71,11 +71,12 @@ void EventLog::add(const LogMessagePtr& message, bool read, bool notify) {
 	m.label = message->getArea();
 	m.read = read;
 
+	const auto keep = limit ? limit() : maxMessages;
 	{
 		std::lock_guard<std::mutex> l(mutex);
 		m.id = nextId++;
 		messages.push_back(m);
-		while(messages.size() > maxMessages) {
+		while(messages.size() > keep) {
 			messages.pop_front();
 		}
 	}

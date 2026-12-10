@@ -104,6 +104,8 @@ private:
 	State st = State::Headers;
 	HttpRequest req;
 	string head;
+	/** Whether the request line in head has ended, so the request line limit no longer applies. */
+	bool requestLineEnded = false;
 	int errStatus = 0;
 	string errText;
 

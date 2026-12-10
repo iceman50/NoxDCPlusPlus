@@ -51,7 +51,15 @@ public:
 			running = true;
 		}
 
-		module.addAsyncTask([this] { drain(); });
+		if(!module.addAsyncTask([this] { drain(); })) {
+			// Nothing will run the queue (the server is stopping, or swamped). It is not run here: this is
+			// called from core callbacks, often under the core's locks. What waits is dropped, so the next
+			// post starts afresh instead of finding the strand "running" for good.
+			std::deque<std::function<void ()>> dropped;
+			std::lock_guard<std::mutex> l(mutex);
+			dropped.swap(queue);
+			running = false;
+		}
 	}
 
 private:

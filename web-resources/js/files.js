@@ -1,10 +1,9 @@
 // Copyright (C) 2026 iceman50
 // Users' file lists: opening them, going through the folders and downloading from them.
 
-import { api, ApiError } from './api.js';
+import { api, ApiError, limits } from './api.js';
 import { h, replace, formatBytes, attempt, toast, throttle } from './dom.js';
 
-const MAX_ITEMS = 2000;
 const LIST_EVENTS = ['filelist_created', 'filelist_updated', 'filelist_removed'];
 const DUPES = { share_full: 'Shared', share_partial: 'Partly shared', queue_full: 'Queued', share_queue: 'Shared and queued' };
 
@@ -124,7 +123,7 @@ function listPane(id) {
 					!own && api.can('download') ? h('button', { type: 'button', onclick: download(item, folder) }, 'Download') : null);
 			}),
 			sorted.length ? null : h('p', { class: 'empty' }, 'This folder is empty.'),
-			data.items.length >= MAX_ITEMS ? h('p', { class: 'empty' }, `Only ${MAX_ITEMS} entries of this folder are shown.`) : null);
+			data.items.length >= limits.web_ui_folder_entries ? h('p', { class: 'empty' }, `Only ${data.items.length} entries of this folder are shown.`) : null);
 	};
 
 	const refresh = throttle(async () => {
@@ -148,7 +147,7 @@ function listPane(id) {
 		].filter(Boolean).join(' · ');
 
 		try {
-			const data = await api.get(`filelists/${id}/items/0/${MAX_ITEMS}`);
+			const data = await api.get(`filelists/${id}/items/0/${limits.web_ui_folder_entries}`);
 			if(!closed) {
 				render(data);
 			}

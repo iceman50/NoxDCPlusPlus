@@ -184,6 +184,7 @@ const string SettingsManager::settingTags[] =
 	"AllowPrivatePeers",
 	"SkipCloneSources",
 	"WebServerEnabled",
+	"ThemedFileDialogs",
 	"SENTRY",
 	// Int64
 	"TotalUpload", "TotalDownload", "SharingSkiplistMinSize", "SharingSkiplistMaxSize", "GeoIPLastSuccess", "GeoIPLastAttempt",
@@ -339,6 +340,7 @@ SettingsManager::SettingsManager() {
 	setDefault(ALLOW_PRIVATE_PEERS, false);
 	setDefault(SKIP_CLONE_SOURCES, false);
 	setDefault(WEB_SERVER_ENABLED, false);
+	setDefault(THEMED_FILE_DIALOGS, false);
 	setDefault(ENABLE_RTF_TEMP_SHARES, true);
 	setDefault(RTF_DROPPED_IMAGES_INLINE, true);
 	setDefault(LOG_DIRECTORY, Util::getPath(Util::PATH_USER_LOCAL) + "Logs" PATH_SEPARATOR_STR);

@@ -15,10 +15,13 @@
 #include <dcpp/user/UserMatchManager.h>
 #include <dcpp/util/StatsTemplate.h>
 #include <win32/resource.h>
+#include <dcpp/web/WebServerSettings.h>
+#include <dcpp/web/api/WebUser.h>
 #define private public
 #define protected public
 #include <win32/frames/experimental/ExperimentalFrame.h>
 #include <win32/frames/experimental/ExperimentalTabs.h>
+#include <win32/frames/experimental/WebServerTab.h>
 #undef protected
 #undef private
 #include <win32/dialog/ParamDlg.h>
@@ -51,12 +54,14 @@
 #include <dwt/widgets/Table.h>
 #include <dwt/widgets/Tree.h>
 #include <dwt/widgets/Window.h>
+#include <dwt/util/win32/FileDialog.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <functional>
 #include <map>
 #include <stdexcept>
+#include <thread>
 
 const UINT SingleInstance::WMU_WHERE_ARE_YOU = WM_APP + 190;
 
@@ -355,7 +360,7 @@ void layout(dwt::Window* window, dwt::Application& app) {
 		placed[tabOf(child)].push_back(rect);
 		++groups;
 	}
-	check(groups == 30, "The Experimental groups were not all found");
+	check(groups == 33, "The Experimental groups were not all found");
 	for(const auto& tab: placed) {
 		bool sideBySide = false;
 		for(const auto& a: tab.second) {
@@ -543,6 +548,25 @@ void changesApplyAtOnce(dwt::Window* window, dwt::Application& app, const string
 			check(!appearance.isNativeDark() && IsWindowEnabled(borders), "Dialog borders stayed unavailable");
 			settings->set(SettingsManager::THEME_MODE, mode);
 			AppAppearance::refreshTheme();
+		}
+	}
+
+	// DC++'s look for file dialogs is an option only where Windows draws its own dark; it applies to the next dialog.
+	{
+		auto themed = findCaption(frame->handle(), L"Draw file dialogs in the theme's colors (Save As, Open, Browse)");
+		check(themed != nullptr, "The file dialog option is missing");
+		showTab(frame, themed);
+		check((IsWindowEnabled(themed) != FALSE) == dwt::Appearance::supportsNativeDark(),
+			"The file dialog option can be chosen where Windows can't draw its dialogs dark, or not where it can");
+		check(!settings->get(SettingsManager::THEMED_FILE_DIALOGS) && !dwt::util::win32::getThemedFileDialogs(),
+			"File dialogs did not start as Windows draws them");
+		if(dwt::Appearance::supportsNativeDark()) {
+			click(themed);
+			check(settings->get(SettingsManager::THEMED_FILE_DIALOGS), "Clicking the file dialog option did not set it");
+			check(dwt::util::win32::getThemedFileDialogs(), "The file dialog option did not apply at once");
+			click(themed);
+			check(!settings->get(SettingsManager::THEMED_FILE_DIALOGS), "Clicking the file dialog option again did not clear it");
+			check(!dwt::util::win32::getThemedFileDialogs(), "The file dialog option did not apply at once");
 		}
 	}
 
@@ -943,6 +967,74 @@ void settingsOpensTheWindow(dwt::Window* window) {
 	DestroyWindow(dialog.handle());
 }
 
+/** The Web server tab gives and takes an account's permissions as they are checked, and keeps an
+ * administrator. */
+void webAccountPermissions(dwt::Window* window, dwt::Application& app, const string& directory) {
+	using dcpp::web::Access;
+	auto& users = dcpp::web::WebServerManager::getInstance()->getUserManager();
+	auto boss = std::make_shared<dcpp::web::WebUser>("boss", true);
+	auto guest = std::make_shared<dcpp::web::WebUser>("guest");
+	users.addUser(boss);
+	users.addUser(guest);
+
+	auto frame = open(window, app, 1600, 900);
+	// A tab is built when it is first shown.
+	for(auto page: frame->pages) {
+		if(dynamic_cast<WebServerTab*>(page)) {
+			frame->tabs->setActive(page);
+		}
+	}
+	idle(app);
+	auto add = findCaption(frame->handle(), L"&Add account...");
+	check(add != nullptr, "The Web server tab cannot add accounts");
+	auto tab = static_cast<WebServerTab*>(tabOf(add));
+	auto list = tab->permissions;
+
+	// The rows follow the web interface's Accounts page: 0 is Administrator, 7 Search.
+	check(list->size() == static_cast<size_t>(Access::LAST), "Not every permission is listed");
+	check(tab->selectedAccount() == "boss" && list->isChecked(0), "The first account's permissions are not shown");
+	tab->updateAccounts("guest");
+	check(!list->isChecked(0) && !list->isChecked(7), "Another account's permissions are not shown");
+	if(GetEnvironmentVariableW(L"DCPP_EXPERIMENTAL_SNAPSHOTS", nullptr, 0)) {
+		list->setChecked(7, true);
+		idle(app);
+		snapshot(frame->handle(), directory + "web-accounts.bmp");
+		list->setChecked(7, false);
+	}
+
+	list->setChecked(7, true);
+	check(guest->hasPermission(Access::SEARCH) && !guest->isAdmin(), "Checking a permission did not give it");
+	list->setSelected(3);
+	check(guest->countPermissions() == 1, "Selecting a row changed the permissions");
+	list->setChecked(7, false);
+	check(!guest->hasPermission(Access::SEARCH), "Unchecking a permission did not take it");
+
+	// A change made elsewhere, such as in the web interface, appears by itself.
+	guest->setPermissions({ "search" });
+	check(waitFor(app, [list] { return list->isChecked(7); }), "A change made elsewhere did not appear");
+	check(guest->countPermissions() == 1, "Showing a change made elsewhere changed the permissions");
+
+	// The only administrator stays one: the check comes back, and a message says why.
+	tab->updateAccounts("boss");
+	std::thread answer([] {
+		for(int i = 0; i < 1000; ++i) {
+			if(auto box = FindWindowW(L"#32770", L"Web server")) {
+				PostMessageW(box, WM_COMMAND, IDOK, 0);
+				return;
+			}
+			Sleep(5);
+		}
+	});
+	list->setChecked(0, false);
+	const bool restored = waitFor(app, [list] { return list->isChecked(0); });
+	answer.join();
+	check(restored && boss->isAdmin(), "The last administrator lost the permission");
+
+	close(frame, app);
+	users.removeUser("guest");
+	users.removeUser("boss");
+}
+
 }
 
 int dwtMain(dwt::Application& app) {
@@ -986,6 +1078,7 @@ int dwtMain(dwt::Application& app) {
 		movedOptionsApplyAtOnce(window, app);
 		chatReportsEditor(window, app, directory);
 		settingsOpensTheWindow(window);
+		webAccountPermissions(window, app, directory);
 		DestroyWindow(window->handle());
 
 		dcpp::web::WebServerManager::deleteInstance();

@@ -101,13 +101,20 @@ void FavoriteHubService::start() {
 		return;
 	}
 
-	for(auto entry: fm->getFavoriteHubs()) {
-		addItem(entry);
+	// Follow the changes before the first read, so none falls between the two. This runs off the core thread
+	// (where the windows change the favorites), so the list is read under its lock. A favorite that the core
+	// thread is removing at this moment can still be read: dropRemoved takes it out there, after the removal.
+	fm->addListener(this);
+	server->getHubService().addListener(this);
+	{
+		auto lock = fm->lock();
+		for(auto entry: fm->getFavoriteHubs()) {
+			addItem(entry);
+		}
 	}
 
 	updateConnectStates();
-	fm->addListener(this);
-	server->getHubService().addListener(this);
+	server->runOnCore([this] { dropRemoved(); });
 }
 
 void FavoriteHubService::stop() {
@@ -152,9 +159,61 @@ uint32_t FavoriteHubService::findIdByUrl(const std::string& url) const {
 }
 
 FavoriteHubEntryPtr FavoriteHubService::findEntry(uint32_t id) const {
-	std::lock_guard<std::mutex> l(mutex);
-	auto i = entries.find(id);
-	return i == entries.end() ? nullptr : i->second;
+	FavoriteHubEntryPtr entry = nullptr;
+	{
+		std::lock_guard<std::mutex> l(mutex);
+		auto i = entries.find(id);
+		if(i == entries.end()) {
+			return nullptr;
+		}
+		entry = i->second;
+	}
+
+	// An entry the favorites don't have was deleted (see start): its pointer must not be used.
+	auto fm = FavoriteManager::getInstance();
+	if(!fm) {
+		return nullptr;
+	}
+	auto lock = fm->lock();
+	const auto& stored = fm->getFavoriteHubs();
+	return std::find(stored.begin(), stored.end(), entry) != stored.end() ? entry : nullptr;
+}
+
+void FavoriteHubService::dropRemoved() {
+	auto fm = FavoriteManager::getInstance();
+	if(!fm) {
+		return;
+	}
+
+	FavoriteHubEntryList stored;
+	{
+		auto lock = fm->lock();
+		stored = fm->getFavoriteHubs();
+	}
+
+	std::vector<FavoriteHubItem::Ptr> removed;
+	{
+		std::lock_guard<std::mutex> l(mutex);
+		for(auto i = entries.begin(); i != entries.end();) {
+			if(std::find(stored.begin(), stored.end(), i->second) != stored.end()) {
+				++i;
+				continue;
+			}
+
+			const auto id = i->first;
+			i = entries.erase(i);
+			auto it = std::find_if(items.begin(), items.end(), [id](const FavoriteHubItem::Ptr& p) { return p->getToken() == id; });
+			if(it != items.end()) {
+				removed.push_back(*it);
+				items.erase(it);
+			}
+		}
+	}
+
+	for(const auto& item: removed) {
+		fire(FavoriteHubServiceListener::Removed(), item);
+		server->getHubService().favoriteChanged(item->getData()->keys);
+	}
 }
 
 FavoriteHubItem::Ptr FavoriteHubService::addItem(const FavoriteHubEntryPtr entry) {

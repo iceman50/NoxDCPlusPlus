@@ -29,6 +29,7 @@ class DistBuildTest(unittest.TestCase):
         self.write("ThirdPartyLicenses.txt", "Fixture notices")
         self.write("Themes/sample.xml", "theme")
         self.write("Emoticons/sample.dcemo", "emoticon")
+        self.write("web-resources/js/sample.js", "web interface")
         for name in ("Dark", "Neon-Circuit", "Aurora", "Copper", "Paper"):
             self.write("IconPacks/" + name + ".dcico", name)
         for mode in ("debug", "release"):
@@ -115,6 +116,8 @@ $global:LASTEXITCODE = 0
                 self.assertIn("Themes/sample.xml", package.namelist())
                 self.assertIn("Emoticons/sample.dcemo", package.namelist())
                 self.assertIn("IconPacks/Dark.dcico", package.namelist())
+                self.assertIn("web-resources/js/sample.js",
+                              [name.replace("\\", "/") for name in package.namelist()])
                 self.assertIn("dcppboot.xml", package.namelist())
                 help_files = {"DCPlusPlus.chm", "cshelp.rtf", "locale/de/help/cshelp.rtf"}
                 if backend == "SCons":

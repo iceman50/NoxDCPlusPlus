@@ -28,6 +28,7 @@
 
 #include <atomic>
 #include <ctime>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -200,6 +201,8 @@ public:
 
 	/** The next files that arrive under this folder belong to one bundle (a directory bundle made through the API). */
 	void addBundleRoot(const std::string& folder);
+	/** Ask for the number of finished files to keep listed. Set before the service is started. */
+	void setRetainedLimit(std::function<size_t ()> f) { retainedLimit = std::move(f); }
 
 	/** Forget a finished file that only this service remembers. False when it isn't one. */
 	bool forgetRetained(const QueueFile::Ptr& file);
@@ -298,6 +301,7 @@ private:
 	std::set<uint32_t> runningFiles;
 	/** Finished files only this service remembers, oldest first. */
 	std::vector<uint32_t> retained;
+	std::function<size_t ()> retainedLimit;
 	int64_t queuedBytes = 0;
 };
 

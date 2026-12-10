@@ -321,7 +321,7 @@ int ShareApi::handleSearch(ApiRequest& request) {
 
 	// Searching the share takes its time; do it where the request can wait.
 	auto complete = request.defer();
-	addAsyncTask([sm, params, maxResults, basePath, complete] {
+	const bool queued = addAsyncTask([sm, params, maxResults, basePath, complete] {
 		auto ret = json::array();
 		try {
 			for(const auto& r: sm->search(params, maxResults)) {
@@ -354,6 +354,9 @@ int ShareApi::handleSearch(ApiRequest& request) {
 
 		complete(status::ok, ret, json());
 	});
+	if(!queued) {
+		complete(status::service_unavailable, json(), ApiRequest::toResponseErrorStr("The server is too busy; try again"));
+	}
 	return status::deferred;
 }
 

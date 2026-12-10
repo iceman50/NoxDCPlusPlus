@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -70,16 +71,27 @@ public:
 
 	// ---- For the connection thread ----
 
+	/**
+	 * What wakes the connection's thread when a frame is queued. It is called with this object's lock held
+	 * (so markClosed() is the last moment it can run): it must be quick and must not call back in here.
+	 */
 	void setWake(std::function<void ()> wake);
 	/** Take all queued frames. closeQueued is set when a close frame is among them. */
 	void takeOutgoing(string& frames, bool& closeQueued);
 	bool hasOutgoing() const;
-	/** Queue a control frame the thread itself needs to send (pong), ahead of nothing in particular. */
-	void queueRaw(const string& frame);
+	/** Queue a ping of the server's own. Nothing is queued once the socket is closing. */
+	void queuePing();
+	/**
+	 * Queue the answer to a ping. While an answer waits to be written it is replaced, not added to: only the
+	 * newest ping needs one (RFC 6455, 5.5.3), so a peer that pings and doesn't read can't grow the queue.
+	 */
+	void queuePong(const string& payload);
+	/** The socket is gone: nothing is queued or woken from here on. */
 	void markClosed();
 
 private:
-	void push(string frame, bool isClose);
+	/** Needs the lock. */
+	void enqueue(string frame);
 
 	const uint64_t connId;
 	const string remoteIp;
@@ -89,6 +101,9 @@ private:
 	mutable std::mutex mutex;
 	std::deque<string> queue;
 	size_t queuedBytes = 0;
+	/** Where in the queue the answer to a ping waits (queue.size() or more: none). */
+	size_t pendingPong = std::numeric_limits<size_t>::max();
+	/** False once a close frame is queued or the socket is gone. */
 	bool open = true;
 	bool closeFrameQueued = false;
 	std::function<void ()> wakeF;

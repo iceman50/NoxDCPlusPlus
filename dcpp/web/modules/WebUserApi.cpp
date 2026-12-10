@@ -73,20 +73,6 @@ int WebUserApi::handleGetUser(ApiRequest& request) {
 	return status::ok;
 }
 
-// Whether the account that is changed (or removed) was the last administrator and no longer is.
-bool WebUserApi::wouldLeaveNoAdmin(WebUserManager& um, const WebUserPtr& changed, bool stillAdmin) {
-	if(stillAdmin || !changed->isAdmin()) {
-		return false;
-	}
-
-	for(const auto& u: um.getUsers()) {
-		if(u != changed && u->isAdmin()) {
-			return false;
-		}
-	}
-	return true;
-}
-
 int WebUserApi::handleAddUser(ApiRequest& request) {
 	const auto& body = request.getRequestBody();
 
@@ -134,7 +120,7 @@ int WebUserApi::handleUpdateUser(ApiRequest& request) {
 		permissions = JsonUtil::parseValue<std::vector<std::string>>("permissions", permissionsJson, true);
 
 		const bool admin = std::find(permissions.begin(), permissions.end(), accessToString(Access::ADMIN)) != permissions.end();
-		if(wouldLeaveNoAdmin(um, user, admin)) {
+		if(um.wouldLeaveNoAdmin(user, admin)) {
 			JsonUtil::throwError("permissions", JsonException::ERROR_INVALID, "The last administrator account can't lose the administrator permission");
 		}
 	}
@@ -166,7 +152,7 @@ int WebUserApi::handleRemoveUser(ApiRequest& request) {
 		return status::not_found;
 	}
 
-	if(wouldLeaveNoAdmin(um, user, false)) {
+	if(um.wouldLeaveNoAdmin(user, false)) {
 		request.setResponseErrorStr("The last administrator account can't be removed");
 		return status::bad_request;
 	}

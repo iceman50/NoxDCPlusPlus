@@ -482,6 +482,10 @@ void SearchService::stop() {
 		sm->removeListener(this);
 	}
 
+	// The worker pool stops with the server and may drop the task that would run these; the queue would
+	// wait for it until the next start.
+	resultTasks->clear();
+
 	std::lock_guard<std::mutex> l(mutex);
 	pending.clear();
 	instances.clear();
