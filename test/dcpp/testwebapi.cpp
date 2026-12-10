@@ -2291,6 +2291,31 @@ TEST_F(webhubs, favorite_hubs_are_listed_edited_and_follow_their_hub) {
 	const string path = "favorite_hubs/" + std::to_string(id);
 	EXPECT_EQ(200, s.call("GET", path)["code"]);
 	EXPECT_EQ(404, s.call("GET", "favorite_hubs/99999")["code"]);
+
+	// A hub without a share profile of its own shares its group's, and says so.
+	{
+		auto fm = FavoriteManager::getInstance();
+		EXPECT_EQ("", s.call("GET", path)["data"]["share_profile"]["str"]);
+		fm->editFavorite(fm->getFavoriteHubEntry("dchub://127.0.0.1:1"), [](FavoriteHubEntry& e) { e.setGroup("Friends"); });
+		s.event("favorite_hub_updated");
+		FavHubGroupSettings friends;
+		friends.setShareDirectories({});
+		fm->setFavHubGroups(FavHubGroups { { "Friends", friends } });
+		auto grouped = s.event("favorite_hub_updated");
+		ASSERT_FALSE(grouped.is_null());
+		EXPECT_EQ("Group: Friends", grouped["data"]["share_profile"]["str"]);
+		EXPECT_EQ("Group: Friends", s.call("GET", path)["data"]["share_profile"]["str"]);
+		fm->editFavorite(fm->getFavoriteHubEntry("dchub://127.0.0.1:1"), [](FavoriteHubEntry& e) { e.setShareDirectories({}); });
+		s.event("favorite_hub_updated");
+		EXPECT_EQ("Custom", s.call("GET", path)["data"]["share_profile"]["str"]);
+		fm->editFavorite(fm->getFavoriteHubEntry("dchub://127.0.0.1:1"), [](FavoriteHubEntry& e) {
+			e.clearShareProfile();
+			e.setGroup("");
+		});
+		s.event("favorite_hub_updated");
+		fm->setFavHubGroups(FavHubGroups());
+		EXPECT_EQ("", s.call("GET", path)["data"]["share_profile"]["str"]);
+	}
 	auto list = s.call("GET", "favorite_hubs/0/50");
 	ASSERT_EQ(1u, list["data"].size());
 	EXPECT_EQ(id, list["data"][0]["id"]);
@@ -2873,6 +2898,20 @@ TEST_F(webhubs, share_roots_profiles_and_lookups) {
 		EXPECT_EQ(customId, root["data"]["profiles"][1]["id"]);
 		EXPECT_EQ(200, s.call("PATCH", "share_roots/" + id, { { "profiles", json::array({ 0, customId }) } })["code"]);
 		EXPECT_EQ(422, s.call("PATCH", "share_roots/" + id, { { "profiles", json::array({ customId + 1 }) } })["code"]);
+		// Out of the default profile, the folder is out of the default share, which hubs without a
+		// share profile get.
+		auto out = s.call("PATCH", "share_roots/" + id, { { "profiles", json::array({ customId }) } });
+		ASSERT_EQ(200, out["code"]) << out.dump();
+		ASSERT_EQ(1u, out["data"]["profiles"].size());
+		EXPECT_EQ(customId, out["data"]["profiles"][0]["id"]);
+		EXPECT_FALSE(ShareManager::getInstance()->isDefaultShare(rootReal));
+		EXPECT_EQ(0, s.call("GET", "share_profiles/0")["data"]["size"]);
+		EXPECT_EQ(0u, ShareManager::getInstance()->getSharedFiles("dchub://no-profile.example.invalid:411"));
+		auto in = s.call("PATCH", "share_roots/" + id, { { "profiles", json::array({ 0, customId }) } });
+		ASSERT_EQ(200, in["code"]) << in.dump();
+		EXPECT_EQ(2u, in["data"]["profiles"].size());
+		EXPECT_TRUE(ShareManager::getInstance()->isDefaultShare(rootReal));
+		EXPECT_EQ(19, s.call("GET", "share_profiles/0")["data"]["size"]);
 		EXPECT_EQ(all["data"][1], s.call("GET", "share_profiles")["data"][1]);
 
 		FavoriteManager::getInstance()->removeFavorite(FavoriteManager::getInstance()->getFavoriteHubEntry("dchub://profile.example.invalid:411"));

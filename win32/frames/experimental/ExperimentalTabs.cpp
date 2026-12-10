@@ -516,6 +516,40 @@ void ChatSharingTab::build() {
 	}
 
 	{
+		// Users whose chat is ignored get none of the share.
+		auto group = addGroup(LEFT, T_("Ignored users"), IDH_SETTINGS_EXPERIMENTAL_IGNORED_USERS);
+		auto cur = group->addChild(Grid::Seed(3, 1));
+		cur->column(0).mode = GridInfo::FILL;
+
+		cur->addChild(Label::Seed(T_("Ignored users get no search results and no files. Their file list has one file:")))->
+			setHelpId(IDH_SETTINGS_EXPERIMENTAL_IGNORED_USERS);
+
+		auto text = cur->addChild(ControlSeeds::Dialog::textBox);
+		text->setHelpId(IDH_SETTINGS_EXPERIMENTAL_IGNORED_LIST_TEXT);
+		text->setAccessibleName(T_("Name of the file in the file list of ignored users"));
+		text->setCue(Text::toT(SettingsManager::getInstance()->getDefault(SettingsManager::IGNORED_USERS_LIST_TEXT)));
+		live.addText(text, SettingsManager::IGNORED_USERS_LIST_TEXT, [] {
+			return Text::toT(SETTING(IGNORED_USERS_LIST_TEXT));
+		}, [](const tstring& entered) {
+			auto value = Text::fromT(entered);
+			Util::trim(value);
+			auto settings = SettingsManager::getInstance();
+			if(value.empty()) {
+				// An empty field brings back the default text.
+				if(settings->isDefault(SettingsManager::IGNORED_USERS_LIST_TEXT)) return false;
+				settings->unset(SettingsManager::IGNORED_USERS_LIST_TEXT);
+				return true;
+			}
+			if(value == SETTING(IGNORED_USERS_LIST_TEXT)) return false;
+			settings->set(SettingsManager::IGNORED_USERS_LIST_TEXT, value);
+			return true;
+		});
+
+		addCheck(cur, T_("Refuse their connections instead (no file list at all)"),
+			SettingsManager::IGNORED_USERS_BLOCK_CONNECTIONS, IDH_SETTINGS_EXPERIMENTAL_IGNORED_BLOCK);
+	}
+
+	{
 		auto group = addGroup(RIGHT, T_("Active temporary shares"), IDH_SETTINGS_EXPERIMENTAL_TEMP_SHARES, true);
 		auto cur = group->addChild(Grid::Seed(3, 1));
 		cur->column(0).mode = GridInfo::FILL;

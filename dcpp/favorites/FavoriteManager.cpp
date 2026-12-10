@@ -476,6 +476,7 @@ void FavoriteManager::save() {
 			xml.addTag("Group");
 			xml.addChildAttrib("Name", i.first);
 			i.second.save(xml);
+			i.second.saveShareProfile(xml);
 		}
 
 		for(auto& i: favoriteHubs) {
@@ -488,12 +489,7 @@ void FavoriteManager::save() {
 			xml.addChildAttrib("Encoding", i->getEncoding());
 			xml.addChildAttrib("Group", i->getGroup());
 			i->save(xml);
-			if(i->hasShareProfile()) {
-				xml.addChildAttrib("ShareProfile", true);
-				for(const auto& path: i->getShareDirectories()) {
-					xml.addChildTag("ShareDirectory", path);
-				}
-			}
+			i->saveShareProfile(xml);
 			if(!i->getFailoverServers().empty()) {
 				xml.stepIn();
 				xml.addTag("Failovers");
@@ -604,8 +600,9 @@ void FavoriteManager::load(SimpleXML& aXml) {
 			string name = aXml.getChildAttrib("Name");
 			if(name.empty())
 				continue;
-			HubSettings settings;
+			FavHubGroupSettings settings;
 			settings.load(aXml);
+			settings.loadShareProfile(aXml);
 			favHubGroups[name] = std::move(settings);
 		}
 
@@ -635,15 +632,7 @@ void FavoriteManager::load(SimpleXML& aXml) {
 			}
 			aXml.stepOut();
 			e->load(aXml);
-			if(aXml.getBoolChildAttrib("ShareProfile")) {
-				std::set<string> directories;
-				for(const auto& path: aXml.getChildDataList("ShareDirectory")) {
-					if(!path.empty()) {
-						directories.insert(path);
-					}
-				}
-				e->setShareDirectories(directories);
-			}
+			e->loadShareProfile(aXml);
 			Lock l(cs);
 			favoriteHubs.push_back(e);
 			rebuildServerKeys();
@@ -731,6 +720,19 @@ FavoriteHubEntryPtr FavoriteManager::getFavoriteHubEntry(const string& aServer) 
 	return NULL;
 }
 
+const ShareProfileSettings* FavoriteManager::getShareProfile(const FavoriteHubEntry& hub) const {
+	if(hub.hasShareProfile()) {
+		return &hub;
+	}
+	if(!hub.getGroup().empty()) {
+		auto group = favHubGroups.find(hub.getGroup());
+		if(group != favHubGroups.end() && group->second.hasShareProfile()) {
+			return &group->second;
+		}
+	}
+	return nullptr;
+}
+
 bool FavoriteManager::getHubShareDirectories(const string& aServer, std::set<string>& directories) const {
 	Lock l(cs);
 	// Matching more addresses can only restrict sharing, so a share profile is
@@ -738,47 +740,81 @@ bool FavoriteManager::getHubShareDirectories(const string& aServer, std::set<str
 	// the favorite's failover servers. The profile is kept as is, including an
 	// explicitly empty one.
 	for(auto hub: favoriteHubs) {
-		if(hub->hasServer(aServer) && hub->hasShareProfile()) {
-			directories = hub->getShareDirectories();
-			return true;
+		if(hub->hasServer(aServer)) {
+			if(auto profile = getShareProfile(*hub)) {
+				directories = profile->getShareDirectories();
+				return true;
+			}
 		}
 	}
 	const auto key = Util::hubUrlKey(aServer);
 	for(const auto& server: serverKeys) {
-		if(server.key == key && server.hub->hasShareProfile()) {
-			directories = server.hub->getShareDirectories();
-			return true;
+		if(server.key == key) {
+			if(auto profile = getShareProfile(*server.hub)) {
+				directories = profile->getShareDirectories();
+				return true;
+			}
 		}
 	}
 	for(const auto& previous: previousServers) {
-		if((previous.key == key || Util::stricmp(previous.url, aServer) == 0) && previous.hub->hasShareProfile()) {
-			directories = previous.hub->getShareDirectories();
-			return true;
+		if(previous.key == key || Util::stricmp(previous.url, aServer) == 0) {
+			if(auto profile = getShareProfile(*previous.hub)) {
+				directories = profile->getShareDirectories();
+				return true;
+			}
 		}
 	}
 	directories.clear();
 	return false;
 }
 
+bool FavoriteManager::getEffectiveShareProfile(const FavoriteHubEntry& entry, std::set<string>& directories) const {
+	Lock l(cs);
+	if(auto profile = getShareProfile(entry)) {
+		directories = profile->getShareDirectories();
+		return true;
+	}
+	directories.clear();
+	return false;
+}
+
+namespace {
+
+/** Whether a share profile has every one of these folders (never for none). */
+bool hasAllDirectories(const ShareProfileSettings& profile, const StringList& directories) {
+	if(!profile.hasShareProfile() || directories.empty()) {
+		return false;
+	}
+	const auto& allowed = profile.getShareDirectories();
+	return std::all_of(directories.begin(), directories.end(), [&allowed](const string& directory) {
+		return std::any_of(allowed.begin(), allowed.end(), [&directory](const string& path) {
+			return Util::stricmp(path, directory) == 0;
+		});
+	});
+}
+
+}
+
 FavoriteHubEntryList FavoriteManager::getShareProfilesWith(const StringList& directories) const {
 	FavoriteHubEntryList result;
-	if(directories.empty()) {
-		return result;
-	}
 	Lock l(cs);
 	for(auto hub: favoriteHubs) {
-		if(!hub->hasShareProfile()) {
-			continue;
-		}
-		const auto& allowed = hub->getShareDirectories();
-		if(std::all_of(directories.begin(), directories.end(), [&allowed](const string& directory) {
-			return std::any_of(allowed.begin(), allowed.end(), [&directory](const string& path) {
-				return Util::stricmp(path, directory) == 0;
-			});
-		})) {
+		if(hasAllDirectories(*hub, directories)) {
 			result.push_back(hub);
 		}
 	}
+	return result;
+}
+
+StringList FavoriteManager::getGroupShareProfilesWith(const StringList& directories) const {
+	StringList result;
+	Lock l(cs);
+	for(const auto& group: favHubGroups) {
+		if(hasAllDirectories(group.second, directories)) {
+			result.push_back(group.first);
+		}
+	}
+	std::sort(result.begin(), result.end(), [](const string& a, const string& b) { return Util::stricmp(a, b) < 0; });
 	return result;
 }
 
@@ -786,11 +822,12 @@ std::vector<std::pair<std::set<string>, StringList>> FavoriteManager::getSharePr
 	std::vector<std::pair<std::set<string>, StringList>> result;
 	Lock l(cs);
 	for(auto hub: favoriteHubs) {
-		if(!hub->hasShareProfile()) {
+		auto profile = getShareProfile(*hub);
+		if(!profile) {
 			continue;
 		}
 
-		const auto& directories = hub->getShareDirectories();
+		const auto& directories = profile->getShareDirectories();
 		auto i = std::find_if(result.begin(), result.end(), [&directories](const std::pair<std::set<string>, StringList>& p) {
 			return p.first == directories;
 		});
@@ -816,7 +853,22 @@ void FavoriteManager::addShareDirectory(FavoriteHubEntry* entry, const string& d
 	save();
 }
 
+void FavoriteManager::addGroupShareDirectory(const string& group, const string& directory) {
+	{
+		Lock l(cs);
+		auto i = favHubGroups.find(group);
+		if(i == favHubGroups.end() || !i->second.hasShareProfile()) {
+			return;
+		}
+		auto directories = i->second.getShareDirectories();
+		directories.insert(directory);
+		i->second.setShareDirectories(directories);
+	}
+	save();
+}
+
 void FavoriteManager::mergeHubSettings(const FavoriteHubEntry& entry, HubSettings& settings) const {
+	Lock l(cs);
 	// apply group settings first.
 	const string& name = entry.getGroup();
 	if(!name.empty()) {
@@ -827,6 +879,64 @@ void FavoriteManager::mergeHubSettings(const FavoriteHubEntry& entry, HubSetting
 
 	// apply fav entry settings next.
 	settings.merge(entry);
+}
+
+void FavoriteManager::setFavHubGroups(const FavHubGroups& favHubGroups_) {
+	FavoriteHubEntryList changed;
+	{
+		// Network threads read the groups' share profiles.
+		Lock l(cs);
+		auto profileOf = [this](const FavoriteHubEntry& hub) {
+			auto profile = getShareProfile(hub);
+			return profile ? std::optional<std::set<string>>(profile->getShareDirectories()) : std::nullopt;
+		};
+		std::vector<std::optional<std::set<string>>> before;
+		before.reserve(favoriteHubs.size());
+		for(auto hub: favoriteHubs) {
+			before.push_back(profileOf(*hub));
+		}
+		favHubGroups = favHubGroups_;
+		for(size_t i = 0; i < favoriteHubs.size(); ++i) {
+			if(profileOf(*favoriteHubs[i]) != before[i]) {
+				changed.push_back(favoriteHubs[i]);
+			}
+		}
+	}
+
+	// Listeners show the share a hub has.
+	for(auto hub: changed) {
+		fire(FavoriteManagerListener::FavoriteUpdated(), hub);
+	}
+}
+
+void FavoriteManager::renameFavHubGroup(const string& oldName, const string& newName) {
+	if(oldName == newName) {
+		return;
+	}
+	FavoriteHubEntryList moved;
+	{
+		Lock l(cs);
+		auto i = favHubGroups.find(oldName);
+		// Renamed over another group, that group's hubs get the renamed group's settings.
+		const bool replaces = i != favHubGroups.end() && favHubGroups.find(newName) != favHubGroups.end();
+		if(i != favHubGroups.end()) {
+			auto settings = std::move(i->second);
+			favHubGroups.erase(i);
+			favHubGroups[newName] = std::move(settings);
+		}
+		for(auto hub: favoriteHubs) {
+			if(hub->getGroup() == oldName) {
+				hub->setGroup(newName);
+				moved.push_back(hub);
+			} else if(replaces && hub->getGroup() == newName) {
+				moved.push_back(hub);
+			}
+		}
+	}
+	for(auto hub: moved) {
+		fire(FavoriteManagerListener::FavoriteUpdated(), hub);
+	}
+	save();
 }
 
 FavoriteHubEntryList FavoriteManager::getFavoriteHubs(const string& group) const {

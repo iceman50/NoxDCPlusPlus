@@ -19,6 +19,7 @@
 #define DCPLUSPLUS_DCPP_SHARE_MANAGER_LISTENER_H
 
 #include <dcpp/forward.h>
+#include <dcpp/core/header/typedefs.h>
 
 namespace dcpp {
 
@@ -39,6 +40,8 @@ public:
 	typedef X<4> RefreshCompleted;
 	/** The temporary shares (the files shared for a chat) were added to, removed from or expired. */
 	typedef X<5> TempSharesChanged;
+	/** Shared folders were put in the default share or taken out of it. */
+	typedef X<6> DefaultShareChanged;
 
 	virtual void on(RootAdded, const string& /* realPath */) noexcept { }
 	virtual void on(RootRemoved, const string& /* realPath */) noexcept { }
@@ -46,6 +49,7 @@ public:
 	virtual void on(RefreshStarted, bool /* fullRefresh */) noexcept { }
 	virtual void on(RefreshCompleted) noexcept { }
 	virtual void on(TempSharesChanged) noexcept { }
+	virtual void on(DefaultShareChanged, const StringList& /* realPaths */) noexcept { }
 };
 
 }

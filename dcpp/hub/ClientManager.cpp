@@ -373,6 +373,23 @@ bool ClientManager::isOp(const UserPtr& user, const string& aHubUrl) const {
 	return false;
 }
 
+bool ClientManager::isIgnored(const UserPtr& user, const string& aHubUrl) const {
+	if(!user) {
+		return false;
+	}
+	Lock l(cs);
+	OnlinePairC p;
+	if(auto u = findOnlineUserHint(user->getCID(), aHubUrl, p)) {
+		return u->getIdentity().noChat();
+	}
+	for(auto i = p.first; i != p.second; ++i) {
+		if(i->second->getIdentity().noChat()) {
+			return true;
+		}
+	}
+	return false;
+}
+
 CID ClientManager::makeCid(const string& aNick, const string& aHubUrl) const noexcept {
 	string n = Text::toLower(aNick);
 	TigerHash th;
@@ -582,6 +599,11 @@ void ClientManager::on(NmdcSearch, Client* aClient, const string& aSeeker, int a
 	}
 
 	auto l = ShareManager::getInstance()->search(aString, aSearchType, aSize, aFileType, isPassive ? 5 : 10, aClient->getHubUrl());
+	// Ignored users get no search results. Finding the seeker takes a look at the hub's users,
+	// so only for a search that has results.
+	if(!l.empty() && static_cast<NmdcHub*>(aClient)->isIgnoredSeeker(aSeeker)) {
+		l.clear();
+	}
 	SearchManager::getInstance()->fire(SearchManagerListener::IncomingNmdcSearch(), aClient, aString, aSearchType, aSize, aFileType, l);
 //		dcdebug("Found %d items (%s)\n", l.size(), aString.c_str());
 	if(!l.empty()) {

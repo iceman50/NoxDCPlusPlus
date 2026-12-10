@@ -203,6 +203,39 @@ OnlineUser* NmdcHub::findUser(const string& aNick) {
 	return i == users.end() ? NULL : i->second;
 }
 
+bool NmdcHub::isIgnoredSeeker(const string& seeker) const {
+	Lock l(cs);
+	if(seeker.compare(0, 4, "Hub:") == 0) {
+		auto i = users.find(seeker.substr(4));
+		return i != users.end() && i->second->getIdentity().noChat();
+	}
+
+	auto ip = parseIpPort(seeker).first;
+	if(ip.size() > 2 && ip.front() == '[' && ip.back() == ']') {
+		ip = ip.substr(1, ip.size() - 2);
+	}
+	if(ip.empty()) {
+		return false;
+	}
+	auto at = [&ip](const Identity& identity) { return identity.getIp4() == ip || identity.getIp6() == ip; };
+	bool found = false;
+	for(const auto& user: users) {
+		if(user.second->getIdentity().noChat() && at(user.second->getIdentity())) {
+			found = true;
+		}
+	}
+	if(!found) {
+		return false;
+	}
+	// Users behind one address can't be told apart: answer if any of them isn't ignored.
+	for(const auto& user: users) {
+		if(!user.second->getIdentity().noChat() && at(user.second->getIdentity())) {
+			return false;
+		}
+	}
+	return true;
+}
+
 void NmdcHub::putUser(const string& aNick) {
 	OnlineUser* ou = NULL;
 	{
@@ -615,7 +648,7 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 		}
 
 		OnlineUser* u = findUser(param.substr(0, j));
-		if(u == NULL)
+		if(u == NULL || ConnectionManager::refusesIgnored(*u))
 			return;
 
 		if(ClientManager::getInstance()->isActive()) {

@@ -533,8 +533,12 @@ void SearchManager::respond(const AdcCommand& cmd, const OnlineUser& user) {
 	if(user.getUser() == ClientManager::getInstance()->getMe())
 		return;
 
-	auto results = ShareManager::getInstance()->search(cmd.getParameters(), user.getIdentity().isUdpActive() ? 10 : 5,
-		user.getClient().getHubUrl());
+	// Ignored users get no search results.
+	SearchResultList results;
+	if(!user.getIdentity().noChat()) {
+		results = ShareManager::getInstance()->search(cmd.getParameters(), user.getIdentity().isUdpActive() ? 10 : 5,
+			user.getClient().getHubUrl());
+	}
 	fire(SearchManagerListener::IncomingAdcSearch(), &user.getClient(), user, cmd.getParameters(), results);
 	if(results.empty())
 		return;

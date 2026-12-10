@@ -39,6 +39,15 @@ json serializeTribool(const tribool& value) {
 	return indeterminate(value) ? json() : json(static_cast<bool>(value));
 }
 
+/** This client has a set of shared folders per favorite hub or group instead of numbered share
+ * profiles: the hub's own ("Custom"), its group's, or none (the default share). */
+std::string shareProfileText(const FavoriteHubItem::Data& d) {
+	if(d.hasShareProfile) {
+		return "Custom";
+	}
+	return d.shareProfileGroup.empty() ? std::string() : "Group: " + d.shareProfileGroup;
+}
+
 std::string connectStateText(int state) {
 	switch(state) {
 	case 2: return "Connected";
@@ -116,8 +125,7 @@ json FavoriteHubUtils::serializeProperty(const FavoriteHubItem::Ptr& item, int p
 	const auto d = item->getData();
 	switch(property) {
 	case PROP_SHARE_PROFILE:
-		// This client has a set of shared folders per favorite instead of numbered share profiles.
-		return { { "id", nullptr }, { "str", d->hasShareProfile ? "Custom" : "" } };
+		return { { "id", nullptr }, { "str", shareProfileText(*d) } };
 	case PROP_CONNECT_STATE: {
 		const auto s = item->getConnectState();
 		return { { "id", s.state }, { "str", connectStateText(s.state) }, { "current_hub_id", s.hubId } };
@@ -145,7 +153,7 @@ std::string FavoriteHubUtils::getStringInfo(const FavoriteHubItem::Ptr& item, in
 	case PROP_NMDC_ENCODING: return d->encoding;
 	case PROP_IP4: return d->ip4;
 	case PROP_IP6: return d->ip6;
-	case PROP_SHARE_PROFILE: return d->hasShareProfile ? "Custom" : "";
+	case PROP_SHARE_PROFILE: return shareProfileText(*d);
 	default: return std::string();
 	}
 }

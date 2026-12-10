@@ -1193,7 +1193,20 @@ void ConnectionManager::addDownloadConnection(UserConnection* uc) {
 	}
 }
 
+bool ConnectionManager::refusesIgnored(const OnlineUser& user) {
+	return SETTING(IGNORED_USERS_BLOCK_CONNECTIONS) && user.getIdentity().noChat() &&
+		QueueManager::getInstance()->hasDownload(user.getUser()) == QueueItem::PAUSED;
+}
+
 void ConnectionManager::addNewConnection(UserConnection* uc, ConnectionType type) {
+	// With the Experimental option, ignored users can't download from us at all.
+	if(type == CONNECTION_TYPE_UPLOAD && SETTING(IGNORED_USERS_BLOCK_CONNECTIONS) &&
+		ClientManager::getInstance()->isIgnored(uc->getUser(), uc->getHubUrl()))
+	{
+		putConnection(uc);
+		return;
+	}
+
 	Lock admissionLock(pmAdmissionCS, std::defer_lock);
 	if(type == CONNECTION_TYPE_PM) admissionLock.lock();
 	bool addConn = false;
@@ -1661,6 +1674,26 @@ void ConnectionManager::disconnectUploads(const string& hubUrl) {
 			Util::hubUrlKey(connection->getHubUrl()) == key))
 		{
 			connection->disconnect(true);
+		}
+	}
+}
+
+void ConnectionManager::disconnectUploads(const std::function<bool (const string& hubUrl)>& matches) {
+	StringList hubs;
+	{
+		Lock l(cs);
+		for(auto connection: userConnections) {
+			if(connection->isSet(UserConnection::FLAG_UPLOAD) &&
+				std::find(hubs.begin(), hubs.end(), connection->getHubUrl()) == hubs.end())
+			{
+				hubs.push_back(connection->getHubUrl());
+			}
+		}
+	}
+
+	for(const auto& hub: hubs) {
+		if(matches(hub)) {
+			disconnectUploads(hub);
 		}
 	}
 }

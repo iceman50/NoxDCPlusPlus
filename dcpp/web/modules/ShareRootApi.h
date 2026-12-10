@@ -126,6 +126,7 @@ private:
 	void onTimer();
 
 	void on(ShareManagerListener::RootAdded, const std::string& path) noexcept override;
+	void on(ShareManagerListener::DefaultShareChanged, const StringList& paths) noexcept override;
 	void on(ShareManagerListener::RootRemoved, const std::string& path) noexcept override;
 	void on(ShareManagerListener::RootScanned, const std::string& path) noexcept override;
 	void on(ShareManagerListener::RefreshStarted, bool full) noexcept override;

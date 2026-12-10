@@ -104,6 +104,21 @@ shared until they are removed or DC++ exits. Default: 0.</dd>
 they were shared (a hub, or a private chat with a user), their TTH and their location on disk. <b>Remove
 selected</b> and <b>Clear all</b> stop sharing them; <b>Refresh</b> checks again whether the files are still
 there. Files shared in chats are kept for this session only.</dd>
+  <dt id="ignoredusers">Ignored users</dt>
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_IGNORED_USERS">Users whose chat you ignore (with Ignore chat in a user's
+menu or the /ignore command, or a user matching definition that ignores chat messages; see
+<placeholder><a href="settings_user_matching.html">User matching</a></placeholder>) get
+nothing from your share on the hubs where they are ignored: no search results, no files and no file information. When they
+ask for your file list, they get one that holds a single empty file whose name says why. Searches from active NMDC users
+name only an address, so a search from an address that ignored and other users share is still answered.</dd>
+  <dt>Name of the file in their file list</dt>
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_IGNORED_LIST_TEXT">The name of that one file, which is what they read in your
+file list. Slashes and control characters become spaces. Leave the field empty for the default: "File and filelist
+transfers are disabled for you".</dd>
+  <dt>Refuse their connections instead (no file list at all)</dt>
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_IGNORED_BLOCK">Don't connect to ignored users at all when they ask for a
+connection, and close the connections they make to download from you, so they don't even get that file list. Your
+own downloads from them still connect. Default: off.</dd>
 </dl>
 
 <h2>Chat reports</h2>

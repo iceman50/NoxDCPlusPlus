@@ -19,8 +19,10 @@
 #include "stdinc.h"
 #include <dcpp/web/modules/ShareRootApi.h>
 
+#include <dcpp/connection/ConnectionManager.h>
 #include <dcpp/core/io/File.h>
 #include <dcpp/hash/HashManager.h>
+#include <dcpp/hub/ClientManager.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/share/ShareManager.h>
 #include <dcpp/util/Util.h>
@@ -34,6 +36,7 @@
 
 #include <algorithm>
 #include <ctime>
+#include <optional>
 
 namespace dcpp {
 namespace web {
@@ -79,6 +82,34 @@ void checkProfiles(const json& body) {
 void saveSettings() {
 	if(auto sm = SettingsManager::getInstance()) {
 		sm->save();
+	}
+}
+
+/** Whether a request puts the folder in the default profile (the default share); unset when it
+ * doesn't list profiles. The others are the favorite hubs' and aren't changed here. */
+std::optional<bool> defaultProfile(const json& body) {
+	auto i = body.find("profiles");
+	if(i == body.end() || !i->is_array()) {
+		return std::nullopt;
+	}
+	return std::any_of(i->begin(), i->end(), [](const json& p) {
+		return p.is_number_integer() && p.get<int>() == ShareProfileApi::DEFAULT_PROFILE;
+	});
+}
+
+/** Hubs without a share profile share the folders in the default share: tell them the new size,
+ * and stop the uploads that started from folders that left it. */
+void defaultShareChanged(bool removed) {
+	if(removed) {
+		if(auto cm = ConnectionManager::getInstance()) {
+			cm->disconnectUploads([](const std::string& hubUrl) {
+				auto sm = ShareManager::getInstance();
+				return sm && !sm->hasCustomShare(hubUrl);
+			});
+		}
+	}
+	if(auto cm = ClientManager::getInstance()) {
+		cm->infoUpdated();
 	}
 }
 
@@ -387,8 +418,9 @@ int ShareRootApi::handleAddRoot(ApiRequest& request) {
 	}
 
 	checkProfiles(body);
+	const auto inDefault = defaultProfile(body);
 
-	return answerFromCore(request, [this, keep = request.getSession(), path, name]() -> json {
+	return answerFromCore(request, [this, keep = request.getSession(), path, name, inDefault]() -> json {
 		auto sm = ShareManager::getInstance();
 		if(!sm) {
 			throw RequestException(status::service_unavailable, "The share isn't available");
@@ -399,7 +431,7 @@ int ShareRootApi::handleAddRoot(ApiRequest& request) {
 		}
 
 		try {
-			sm->addDirectory(path, name);
+			sm->addDirectory(path, name, inDefault);
 		} catch(const ShareException& e) {
 			JsonUtil::throwError("path", JsonException::ERROR_INVALID, e.getError());
 		}
@@ -418,6 +450,7 @@ int ShareRootApi::handleUpdateRoot(ApiRequest& request) {
 	auto item = getRoot(request);
 	const auto& body = request.getRequestBody();
 	checkProfiles(body);
+	const auto inDefault = defaultProfile(body);
 
 	std::optional<std::string> name;
 	if(body.is_object()) {
@@ -430,7 +463,7 @@ int ShareRootApi::handleUpdateRoot(ApiRequest& request) {
 		}
 	}
 
-	return answerFromCore(request, [this, keep = request.getSession(), item, name]() -> json {
+	return answerFromCore(request, [this, keep = request.getSession(), item, name, inDefault]() -> json {
 		auto sm = ShareManager::getInstance();
 		if(!sm) {
 			throw RequestException(status::service_unavailable, "The share isn't available");
@@ -444,6 +477,19 @@ int ShareRootApi::handleUpdateRoot(ApiRequest& request) {
 				JsonUtil::throwError("virtual_name", JsonException::ERROR_INVALID, e.getError());
 			}
 			saveSettings();
+		}
+
+		if(inDefault && *inDefault != sm->isDefaultShare(item->getPath())) {
+			// Every folder of the virtual name joins or leaves the default share with this one.
+			for(const auto& d: sm->getDirectories()) {
+				if(Util::stricmp(d.second, item->getPath()) == 0) {
+					if(!sm->setDefaultShare(d.first, *inDefault).empty()) {
+						saveSettings();
+						defaultShareChanged(!*inDefault);
+					}
+					break;
+				}
+			}
 		}
 
 		auto current = findRoot(item->getPath());
@@ -462,6 +508,17 @@ int ShareRootApi::handleRemoveRoot(ApiRequest& request) {
 			saveSettings();
 		}
 		return json();
+	});
+}
+
+void ShareRootApi::on(ShareManagerListener::DefaultShareChanged, const StringList& paths) noexcept {
+	strand.post([this, paths] {
+		for(const auto& path: paths) {
+			if(auto item = findRoot(path)) {
+				maybeSend("share_root_updated", [&] { return serialize(item); });
+				view.onItemUpdated(item, { ShareRootUtils::PROP_PROFILES });
+			}
+		}
 	});
 }
 

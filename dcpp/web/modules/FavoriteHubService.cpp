@@ -27,6 +27,7 @@
 #include <dcpp/web/api/Json.h>
 
 #include <algorithm>
+#include <set>
 
 namespace dcpp {
 namespace web {
@@ -55,6 +56,10 @@ FavoriteHubItem::Data FavoriteHubItem::readData(const FavoriteHubEntry& entry) {
 	d.favShowJoins = entry.get(HubSettings::FavShowJoins);
 	d.logMain = entry.get(HubSettings::LogMainChat);
 	d.hasShareProfile = entry.hasShareProfile();
+	std::set<std::string> directories;
+	if(!d.hasShareProfile && FavoriteManager::getInstance()->getEffectiveShareProfile(entry, directories)) {
+		d.shareProfileGroup = entry.getGroup();
+	}
 	d.keys.push_back(Util::hubUrlKey(entry.getServer()));
 	for(const auto& f: entry.getFailoverServers()) {
 		d.keys.push_back(Util::hubUrlKey(f));

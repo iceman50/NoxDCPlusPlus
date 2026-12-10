@@ -95,11 +95,12 @@ std::vector<ShareProfileApi::Custom> ShareProfileApi::getCustomProfiles() {
 }
 
 json ShareProfileApi::serializeProfile() {
+	// The default profile is the default share: the folders hubs without a share profile share.
 	int64_t size = 0;
 	size_t files = 0;
 	if(auto sm = ShareManager::getInstance()) {
-		size = sm->getShareSize();
-		files = sm->getSharedFiles();
+		size = sm->getDefaultShareSize();
+		files = sm->getDefaultSharedFiles();
 	}
 
 	return {
@@ -145,7 +146,10 @@ json ShareProfileApi::serializeProfileSimple(const std::string& hubUrl) {
 }
 
 json ShareProfileApi::serializeRootProfiles(const std::string& realPath) {
-	auto ret = json::array({ serializeProfileSimple() });
+	auto ret = json::array();
+	if(auto sm = ShareManager::getInstance(); sm && sm->isDefaultShare(realPath)) {
+		ret.push_back(serializeProfileSimple());
+	}
 	for(const auto& c: getCustomProfiles()) {
 		if(std::any_of(c.directories.begin(), c.directories.end(), [&](const std::string& d) { return Util::stricmp(d, realPath) == 0; })) {
 			ret.push_back({ { "id", c.id }, { "str", c.name } });
@@ -165,7 +169,8 @@ bool ShareProfileApi::isProfile(int id) {
 
 bool ShareProfileApi::isRootInProfile(const std::string& realPath, int id) {
 	if(id == DEFAULT_PROFILE) {
-		return true;
+		auto sm = ShareManager::getInstance();
+		return sm && sm->isDefaultShare(realPath);
 	}
 
 	for(const auto& c: getCustomProfiles()) {

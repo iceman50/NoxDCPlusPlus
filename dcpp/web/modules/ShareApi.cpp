@@ -130,6 +130,15 @@ ShareApi::~ShareApi() {
 	}
 }
 
+namespace {
+
+bool isInDefaultShare(const std::string& realPath) {
+	auto sm = ShareManager::getInstance();
+	return sm && sm->isInDefaultShare(realPath);
+}
+
+}
+
 json ShareApi::serializeItem(const ShareManager::ShareItemInfo& item) {
 	return {
 		{ "id", FavoriteDirectoryApi::makeId(item.realPath) },
@@ -140,7 +149,7 @@ json ShareApi::serializeItem(const ShareManager::ShareItemInfo& item) {
 		{ "tth", item.tth ? item.tth->toBase32() : std::string() },
 		{ "time", static_cast<int64_t>(item.lastWrite) },
 		{ "type", item.directory ? FileTypeUtils::serializeFolderType(item.files, item.directories) : FileTypeUtils::serializeFileType(item.name) },
-		{ "profiles", json::array({ ShareProfileApi::DEFAULT_PROFILE }) }
+		{ "profiles", isInDefaultShare(item.realPath) ? json::array({ ShareProfileApi::DEFAULT_PROFILE }) : json::array() }
 	};
 }
 

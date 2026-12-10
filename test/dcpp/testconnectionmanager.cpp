@@ -9,6 +9,7 @@
 
 #include "testbase.h"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <thread>
@@ -913,4 +914,66 @@ TEST_F(ConnectionManagerTest, nmdc_flood_records_keep_full_ticks_after_49_days_o
 	EXPECT_EQ(1U, hub.flooders.size());
 	hub.clearFlooders(late + 120001);
 	EXPECT_TRUE(hub.flooders.empty());
+}
+
+TEST_F(ConnectionManagerTest, ignored_users_connections_are_refused_only_with_the_option) {
+	auto settings = SettingsManager::getInstance();
+	auto ignored = user(1), other = user(2), source = user(3);
+	// We download from this ignored user.
+	queueFile(source, "dchub://one.example");
+	auto& ignoredOnline = online(ignored, "dchub://one.example");
+	ignoredOnline.getIdentity().setNoChat(true);
+	auto& otherOnline = online(other, "dchub://one.example");
+	auto& sourceOnline = online(source, "dchub://one.example");
+	sourceOnline.getIdentity().setNoChat(true);
+
+	// Without the option, ignored users connect (and get the list with the notice).
+	EXPECT_FALSE(ConnectionManager::refusesIgnored(ignoredOnline));
+	auto first = peer(ignored, "first", false, true);
+	manager->addNewConnection(first, CONNECTION_TYPE_UPLOAD);
+	EXPECT_TRUE(first->isSet(UserConnection::FLAG_ASSOCIATED));
+	EXPECT_EQ(1, connected);
+
+	settings->set(SettingsManager::IGNORED_USERS_BLOCK_CONNECTIONS, true);
+	// Their requests to connect are refused, unless we download from them.
+	EXPECT_TRUE(ConnectionManager::refusesIgnored(ignoredOnline));
+	EXPECT_FALSE(ConnectionManager::refusesIgnored(otherOnline));
+	EXPECT_FALSE(ConnectionManager::refusesIgnored(sourceOnline));
+	// A connection that could only serve their downloads is closed.
+	auto blocked = peer(ignored, "second", false, true);
+	manager->addNewConnection(blocked, CONNECTION_TYPE_UPLOAD);
+	EXPECT_FALSE(blocked->isSet(UserConnection::FLAG_ASSOCIATED));
+	EXPECT_EQ(1, connected);
+	EXPECT_EQ(manager->userConnections.end(),
+		std::find(manager->userConnections.begin(), manager->userConnections.end(), blocked));
+	auto fromSource = peer(source, "third", false, true);
+	manager->addNewConnection(fromSource, CONNECTION_TYPE_UPLOAD);
+	EXPECT_FALSE(fromSource->isSet(UserConnection::FLAG_ASSOCIATED));
+	// Others are served as before.
+	auto allowed = peer(other, "fourth", false, true);
+	manager->addNewConnection(allowed, CONNECTION_TYPE_UPLOAD);
+	EXPECT_TRUE(allowed->isSet(UserConnection::FLAG_ASSOCIATED));
+	EXPECT_EQ(2, connected);
+	settings->set(SettingsManager::IGNORED_USERS_BLOCK_CONNECTIONS, false);
+}
+
+TEST_F(ConnectionManagerTest, uploads_are_closed_on_the_hubs_a_predicate_picks) {
+	auto alice = user(1), bob = user(2);
+	auto onOne = peer(alice, "one", false, true);
+	manager->addNewConnection(onOne, CONNECTION_TYPE_UPLOAD);
+	auto onTwo = peer(bob, "two", false, true);
+	onTwo->setHubUrl("adc://two.example");
+	manager->addNewConnection(onTwo, CONNECTION_TYPE_UPLOAD);
+	auto download = peer(bob, "download", false, false);
+	download->setHubUrl("adc://three.example");
+	ASSERT_EQ(2, connected);
+
+	StringList asked;
+	manager->disconnectUploads([&asked](const string& hubUrl) {
+		asked.push_back(hubUrl);
+		return hubUrl == "adc://two.example";
+	});
+	// Only hubs with uploads are asked about, each once.
+	std::sort(asked.begin(), asked.end());
+	EXPECT_EQ((StringList { "adc://two.example", "dchub://one.example" }), asked);
 }

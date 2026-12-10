@@ -558,7 +558,7 @@ void AdcHub::handle(AdcCommand::CTM, AdcCommand& c) noexcept {
 		return;
 
 	OnlineUser* u = findUser(c.getFrom());
-	if(!u || u->getUser() == ClientManager::getInstance()->getMe())
+	if(!u || u->getUser() == ClientManager::getInstance()->getMe() || ConnectionManager::refusesIgnored(*u))
 		return;
 
 	const string& protocol = c.getParam(0);
@@ -584,7 +584,7 @@ void AdcHub::handle(AdcCommand::RCM, AdcCommand& c) noexcept {
 	}
 
 	OnlineUser* u = findUser(c.getFrom());
-	if(!u || u->getUser() == ClientManager::getInstance()->getMe())
+	if(!u || u->getUser() == ClientManager::getInstance()->getMe() || ConnectionManager::refusesIgnored(*u))
 		return;
 
 	const string& protocol = c.getParam(0);

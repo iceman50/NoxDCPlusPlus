@@ -93,7 +93,9 @@ public:
 		SOUND_MAIN_CHAT, SOUND_PM, SOUND_PM_WINDOW, SOUND_FINISHED_DL, SOUND_FINISHED_FL, LAST_SHARED_FOLDER,
 		SHARING_SKIPLIST_EXTENSIONS, SHARING_SKIPLIST_REGEX, SHARING_SKIPLIST_PATHS, WHITELIST_OPEN_URIS,
 		ACFRAME_ORDER, ACFRAME_WIDTHS, MAXMIND_ACCOUNT_ID, MAXMIND_LICENSE_KEY, GEOIP_DOWNLOAD_URL,
-		NMDC_ENCODING, LOCK_PASSWORD,
+		NMDC_ENCODING, LOCK_PASSWORD, LAST_DOWNLOAD_TO_FOLDER,
+		/** The name of the one file in the file list ignored users get instead of ours. */
+		IGNORED_USERS_LIST_TEXT,
 		STR_LAST };
 
 	enum IntSetting { INT_FIRST = STR_LAST + 1,
@@ -221,6 +223,10 @@ public:
 		WEB_SERVER_ENABLED,
 		/** Draw Save As, Open and Browse dialogs in the theme's colors even where Windows can draw them dark. */
 		THEMED_FILE_DIALOGS,
+		/** A toolbar layout saved before the Experimental button existed has been given that button. */
+		TOOLBAR_EXPERIMENTAL_ADDED,
+		/** Refuse ignored users' connections instead of sending them a file list that only says why. */
+		IGNORED_USERS_BLOCK_CONNECTIONS,
 		BOOL_LAST };
 
 	enum Int64Setting { INT64_FIRST = BOOL_LAST + 1,

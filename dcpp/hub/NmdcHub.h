@@ -86,6 +86,10 @@ private:
 
 	unordered_map<string, OnlineUser*, noCaseStringHash, noCaseStringEq> users;
 
+	/** Whether a search's seeker is ignored: the user of a passive search ("Hub:nick"), or for an
+	 * active one, which names only an address, every user of the hub at that IP (if any is). */
+	bool isIgnoredSeeker(const string& seeker) const;
+
 	int supportFlags;
 
 	uint64_t lastUpdate;

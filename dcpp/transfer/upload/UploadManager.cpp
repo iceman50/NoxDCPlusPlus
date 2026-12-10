@@ -72,6 +72,14 @@ bool UploadManager::prepareFile(UserConnection& aSource, const string& aType, co
 	// Private-chat attachments are served only to their recipient.
 	const auto requester = aSource.getUser() ? aSource.getUser()->getCID() : CID();
 
+	// Ignored users get none of the share: a file list whose one file says so, or with the
+	// Experimental option no connection at all.
+	const bool ignored = aSource.getUser() && ClientManager::getInstance()->isIgnored(aSource.getUser(), aSource.getHubUrl());
+	if(ignored && SETTING(IGNORED_USERS_BLOCK_CONNECTIONS)) {
+		aSource.disconnect(true);
+		return false;
+	}
+
 	bool miniSlot;
 
 	string sourceFile;
@@ -90,7 +98,11 @@ bool UploadManager::prepareFile(UserConnection& aSource, const string& aType, co
 			}
 
 			if(aFile == Transfer::USER_LIST_NAME_BZ || aFile == Transfer::USER_LIST_NAME) {
-				if(aFile == Transfer::USER_LIST_NAME) {
+				if(ignored) {
+					preparedList = std::make_unique<MemoryInputStream>(
+						ShareManager::generateIgnoredListData(aFile == Transfer::USER_LIST_NAME_BZ));
+					sourceFile = _("File list");
+				} else if(aFile == Transfer::USER_LIST_NAME) {
 					sourceFile = _("File list");
 				} else {
 					// The full list, or the one for this hub's share profile; both are generated
@@ -100,6 +112,9 @@ bool UploadManager::prepareFile(UserConnection& aSource, const string& aType, co
 				type = Transfer::TYPE_FULL_LIST;
 				miniSlot = true;
 			} else {
+				if(ignored) {
+					throw ShareException(UserConnection::FILE_NOT_AVAILABLE);
+				}
 				auto info = ShareManager::getInstance()->resolveFile(aFile, aSource.getHubUrl(), requester);
 				sourceFile = move(info.realPath);
 				expectedFileSize = info.size;
@@ -120,6 +135,9 @@ bool UploadManager::prepareFile(UserConnection& aSource, const string& aType, co
 			if(aStartPos != 0 || aBytes != -1) {
 				aSource.fileNotAvail("Invalid tree range");
 				return false;
+			}
+			if(ignored) {
+				throw ShareException(UserConnection::FILE_NOT_AVAILABLE);
 			}
 			sourceFile = ShareManager::getInstance()->toReal(aFile, aSource.getHubUrl(), requester);
 			type = Transfer::TYPE_TREE;
@@ -418,8 +436,10 @@ bool UploadManager::prepareFile(UserConnection& aSource, const string& aType, co
 
 		case Transfer::TYPE_PARTIAL_LIST:
 			{
-				// Partial file list
-				MemoryInputStream* mis = ShareManager::getInstance()->generatePartialList(aFile, listRecursive, aSource.getHubUrl());
+				// Partial file list. An ignored user's list has only its root, with the one file.
+				MemoryInputStream* mis = !ignored ?
+					ShareManager::getInstance()->generatePartialList(aFile, listRecursive, aSource.getHubUrl()) :
+					aFile == "/" ? new MemoryInputStream(ShareManager::generateIgnoredListData(false)) : nullptr;
 				if(!mis) {
 					aSource.fileNotAvail();
 					return false;
@@ -927,7 +947,10 @@ void UploadManager::on(AdcCommand::GFI, UserConnection* aSource, const AdcComman
 	const string& type = c.getParam(0);
 	const string& ident = c.getParam(1);
 
-	if(aSource->getHubUrl().empty()) {
+	if(aSource->getHubUrl().empty() ||
+		(aSource->getUser() && ClientManager::getInstance()->isIgnored(aSource->getUser(), aSource->getHubUrl())))
+	{
+		// Ignored users don't learn about the share either.
 		aSource->fileNotAvail();
 	} else if(type == Transfer::names[Transfer::TYPE_FILE]) {
 		try {

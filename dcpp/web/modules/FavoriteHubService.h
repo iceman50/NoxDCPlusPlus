@@ -61,6 +61,8 @@ public:
 		tribool favShowJoins = indeterminate;
 		tribool logMain = indeterminate;
 		bool hasShareProfile = false;
+		/** Without a share profile of its own, the group whose profile the hub shares, if any. */
+		std::string shareProfileGroup;
 		/** The canonical forms (Util::hubUrlKey) of the address and the failover addresses. */
 		std::vector<std::string> keys;
 	};

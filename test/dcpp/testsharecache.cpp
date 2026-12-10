@@ -26,9 +26,13 @@
 #include <dcpp/hash/HashManager.h>
 #include <dcpp/transfer/upload/UploadManager.h>
 #include <dcpp/queue/QueueManager.h>
+#include <dcpp/hub/NmdcHub.h>
 #undef private
 
 #include <dcpp/hub/ClientManager.h>
+#include <dcpp/plugins/PluginManager.h>
+#include <dcpp/core/io/compress/BZUtils.h>
+#include <dcpp/core/io/stream/FilteredFile.h>
 #include <dcpp/message/RichText.h>
 #include <dcpp/user/CID.h>
 #include <dcpp/favorites/FavoriteManager.h>
@@ -2568,4 +2572,594 @@ TEST_F(ShareCacheTest, searches_uploads_lists_hashes_and_refreshes_run_together)
 	for(const auto& f: stable) {
 		EXPECT_TRUE(sm->tthIndex.count(f.tth)) << f.path;
 	}
+}
+
+namespace {
+
+class DefaultShareProbe : public ShareManagerListener {
+public:
+	void on(DefaultShareChanged, const StringList& realPaths) noexcept override {
+		auto paths = realPaths;
+		std::sort(paths.begin(), paths.end());
+		changes.push_back(paths);
+	}
+	vector<StringList> changes;
+};
+
+StringList sortedPaths(StringList paths) {
+	std::sort(paths.begin(), paths.end());
+	return paths;
+}
+
+string readAll(InputStream& stream) {
+	string data;
+	char buffer[4096];
+	for(;;) {
+		size_t n = sizeof(buffer);
+		const auto produced = stream.read(buffer, n);
+		if(!produced) break;
+		data.append(buffer, produced);
+	}
+	return data;
+}
+
+string bunzip(const string& data) {
+	MemoryInputStream input(data);
+	FilteredInputStream<UnBZFilter, false> stream(&input);
+	return readAll(stream);
+}
+
+/** The file list an ignored user gets: one empty file at its root, named by the setting. */
+void expectNoticeList(const string& xml, const string& name) {
+	SimpleXML parsed;
+	ASSERT_NO_THROW(parsed.fromXML(xml));
+	ASSERT_TRUE(parsed.findChild("FileListing"));
+	parsed.stepIn();
+	ASSERT_TRUE(parsed.findChild("File"));
+	EXPECT_EQ(name, parsed.getChildAttrib("Name"));
+	EXPECT_EQ("0", parsed.getChildAttrib("Size"));
+	TigerTree empty;
+	empty.finalize();
+	EXPECT_EQ(empty.getRoot().toBase32(), parsed.getChildAttrib("TTH"));
+	EXPECT_FALSE(parsed.findChild("File"));
+	parsed.resetCurrentChild();
+	EXPECT_FALSE(parsed.findChild("Directory"));
+}
+
+class IgnoreTestHub : public NmdcHub {
+public:
+	explicit IgnoreTestHub(const string& url) : NmdcHub(url) { }
+};
+
+/** Users come online and go offline through the plugin hooks; declared before a hub, the plugin
+ * manager outlives it. */
+struct ScopedPluginManager {
+	ScopedPluginManager() { PluginManager::newInstance(); }
+	~ScopedPluginManager() { PluginManager::deleteInstance(); }
+};
+
+} // namespace
+
+TEST_F(ShareCacheTest, folders_out_of_the_default_share_reach_only_hubs_whose_profile_has_them) {
+	// Hubs with no share profile, of their own or of their group, share the default share: the
+	// folders whose check box is set on the Sharing page.
+	auto sm = ShareManager::getInstance();
+	const auto first = cacheFile(sharePath + "first.bin", "in the default share");
+	const auto second = cacheFile(secondSharePath + "second.bin", "only on the hub whose profile has it");
+	sm->addDirectory(sharePath, "First");
+	sm->addDirectory(secondSharePath, "Second");
+	ASSERT_TRUE(waitForShareScans());
+
+	const string plain = "adc://plain.example.invalid";
+	FavoriteHubEntry profiled;
+	profiled.setServer("adc://profiled.example.invalid");
+	profiled.setShareDirectories({ secondSharePath });
+	FavoriteManager::getInstance()->addFavorite(profiled);
+
+	EXPECT_TRUE(sm->isDefaultShare(sharePath));
+	EXPECT_TRUE(sm->isDefaultShare(secondSharePath));
+	EXPECT_EQ(2u, sm->getSharedFiles(plain));
+	EXPECT_EQ(sm->getShareSize(), sm->getDefaultShareSize());
+	EXPECT_NE(string::npos, sm->generateFileListData(plain, false).find("second.bin"));
+
+	DefaultShareProbe probe;
+	sm->addListener(&probe);
+	EXPECT_EQ(StringList { secondSharePath }, sm->setDefaultShare("SECOND", false));
+	EXPECT_TRUE(sm->setDefaultShare("Second", false).empty());
+	EXPECT_TRUE(sm->setDefaultShare("Missing", false).empty());
+	sm->removeListener(&probe);
+	ASSERT_EQ(1u, probe.changes.size());
+	EXPECT_EQ(StringList { secondSharePath }, probe.changes.front());
+
+	EXPECT_TRUE(sm->isDefaultShare(sharePath));
+	EXPECT_FALSE(sm->isDefaultShare(secondSharePath));
+	EXPECT_FALSE(sm->isDefaultShare(configPath));
+	EXPECT_TRUE(sm->isInDefaultShare(first.path));
+	EXPECT_FALSE(sm->isInDefaultShare(second.path));
+	EXPECT_FALSE(sm->isInDefaultShare(secondSharePath.substr(0, secondSharePath.size() - 1)));
+	EXPECT_FALSE(sm->isInDefaultShare(configPath + "elsewhere.bin"));
+
+	// Hubs without a profile lose the folder: totals, searches, files and the file list. The list
+	// they had before the change is not served again.
+	EXPECT_EQ(1u, sm->getSharedFiles(plain));
+	EXPECT_EQ(first.size, sm->getShareSizeForHub(plain));
+	EXPECT_EQ(first.size, sm->getDefaultShareSize());
+	EXPECT_EQ(1u, sm->getDefaultSharedFiles());
+	EXPECT_EQ(first.size + second.size, sm->getShareSize());
+	EXPECT_EQ(1u, sm->search(StringList { "TR" + first.tth.toBase32() }, 10, plain).size());
+	EXPECT_TRUE(sm->search(StringList { "TR" + second.tth.toBase32() }, 10, plain).empty());
+	EXPECT_TRUE(sm->search("second", SearchManager::SIZE_DONTCARE, 0, SearchManager::TYPE_ANY, 10, plain).empty());
+	EXPECT_THROW(sm->resolveFile("TTH/" + second.tth.toBase32(), plain), ShareException);
+	EXPECT_THROW(sm->resolveFile("/Second/second.bin", plain), ShareException);
+	const auto list = sm->generateFileListData(plain, false);
+	EXPECT_NE(string::npos, list.find("first.bin"));
+	EXPECT_EQ(string::npos, list.find("second.bin"));
+	EXPECT_EQ(string::npos, list.find("Second"));
+
+	// A hub whose profile has the folder still shares it.
+	EXPECT_EQ(1u, sm->getSharedFiles(profiled.getServer()));
+	EXPECT_EQ(second.size, sm->getShareSizeForHub(profiled.getServer()));
+	try {
+		EXPECT_EQ(second.path, sm->resolveFile("TTH/" + second.tth.toBase32(), profiled.getServer()).realPath);
+	} catch(const ShareException& e) {
+		ADD_FAILURE() << e.getError();
+	}
+
+	// Checked again, it is back for every hub.
+	EXPECT_EQ(StringList { secondSharePath }, sm->setDefaultShare("Second", true));
+	EXPECT_TRUE(sm->isInDefaultShare(second.path));
+	EXPECT_EQ(2u, sm->getSharedFiles(plain));
+	EXPECT_EQ(sm->getShareSize(), sm->getDefaultShareSize());
+	EXPECT_NE(string::npos, sm->generateFileListData(plain, false).find("second.bin"));
+}
+
+TEST_F(ShareCacheTest, the_folders_of_a_virtual_name_are_in_or_out_of_the_default_share_together) {
+	// A virtual folder is shared only with all of its folders, so it is in or out as a whole.
+	auto sm = ShareManager::getInstance();
+	const string thirdPath = configPath + "Third" PATH_SEPARATOR_STR;
+	std::filesystem::create_directories(thirdPath);
+	cacheFile(sharePath + "first.bin", "first merged folder");
+	cacheFile(secondSharePath + "second.bin", "second merged folder");
+	cacheFile(thirdPath + "third.bin", "third folder");
+	sm->addDirectory(sharePath, "Merged");
+	sm->addDirectory(secondSharePath, "Merged");
+	ASSERT_TRUE(waitForShareScans());
+	const auto both = sortedPaths({ sharePath, secondSharePath });
+
+	EXPECT_EQ(both, sortedPaths(sm->setDefaultShare("merged", false)));
+	EXPECT_FALSE(sm->isDefaultShare(sharePath));
+	EXPECT_FALSE(sm->isDefaultShare(secondSharePath));
+	EXPECT_EQ(0u, sm->getSharedFiles("adc://plain.example.invalid"));
+	EXPECT_EQ(both, sortedPaths(sm->setDefaultShare("Merged", true)));
+	EXPECT_EQ(2u, sm->getSharedFiles("adc://plain.example.invalid"));
+
+	// A folder joining a name out of the default share is out as well...
+	sm->setDefaultShare("Merged", false);
+	DefaultShareProbe probe;
+	sm->addListener(&probe);
+	sm->addDirectory(thirdPath, "Merged");
+	EXPECT_FALSE(sm->isDefaultShare(thirdPath));
+	EXPECT_TRUE(probe.changes.empty());
+	sm->removeDirectory(thirdPath);
+	ASSERT_TRUE(waitForShareScans());
+
+	// ...and a folder added out of it takes the name it joins out with it.
+	sm->setDefaultShare("Merged", true);
+	probe.changes.clear();
+	sm->addDirectory(thirdPath, "Merged", false);
+	EXPECT_FALSE(sm->isDefaultShare(sharePath));
+	EXPECT_FALSE(sm->isDefaultShare(secondSharePath));
+	EXPECT_FALSE(sm->isDefaultShare(thirdPath));
+	ASSERT_EQ(1u, probe.changes.size());
+	EXPECT_EQ(both, probe.changes.front());
+	sm->removeListener(&probe);
+	ASSERT_TRUE(waitForShareScans());
+	EXPECT_EQ(0u, sm->getSharedFiles("adc://plain.example.invalid"));
+
+	// Renaming keeps a folder's state.
+	sm->renameDirectory(thirdPath, "Alone");
+	ASSERT_TRUE(waitForShareScans());
+	EXPECT_FALSE(sm->isDefaultShare(thirdPath));
+	EXPECT_EQ(0u, sm->getSharedFiles("adc://plain.example.invalid"));
+	sm->setDefaultShare("Alone", true);
+	sm->renameDirectory(thirdPath, "Elsewhere");
+	ASSERT_TRUE(waitForShareScans());
+	EXPECT_TRUE(sm->isDefaultShare(thirdPath));
+	EXPECT_EQ(1u, sm->getSharedFiles("adc://plain.example.invalid"));
+	// Renamed into a name that is out, the folder goes out with it.
+	sm->renameDirectory(thirdPath, "Merged");
+	ASSERT_TRUE(waitForShareScans());
+	EXPECT_FALSE(sm->isDefaultShare(thirdPath));
+
+	// A removed folder is forgotten: shared again, it is in the default share.
+	sm->removeDirectory(thirdPath);
+	ASSERT_TRUE(waitForShareScans());
+	EXPECT_EQ(0u, sm->notDefaultShare.count(thirdPath));
+	sm->addDirectory(thirdPath, "Third");
+	ASSERT_TRUE(waitForShareScans());
+	EXPECT_TRUE(sm->isDefaultShare(thirdPath));
+	EXPECT_FALSE(sm->isDefaultShare(sharePath));
+	EXPECT_EQ(1u, sm->getSharedFiles("adc://plain.example.invalid"));
+}
+
+TEST_F(ShareCacheTest, the_default_share_is_saved_with_the_shared_folders) {
+	auto sm = ShareManager::getInstance();
+	sm->addDirectory(sharePath, "In");
+	sm->addDirectory(secondSharePath, "Out", false);
+	ASSERT_TRUE(waitForShareScans());
+
+	SimpleXML saved;
+	saved.addTag("DCPlusPlus");
+	saved.stepIn();
+	sm->save(saved);
+	saved.stepOut();
+	const auto xml = saved.toXML();
+	// Only folders out of the default share say so, so that older versions read the file as before.
+	EXPECT_NE(string::npos, xml.find("DefaultShare=\"0\""));
+	EXPECT_EQ(xml.find("DefaultShare="), xml.rfind("DefaultShare="));
+
+	auto reload = [&](const string& data) {
+		clearLoadedShare();
+		sm->shares.clear();
+		sm->notDefaultShare.clear();
+		SimpleXML loaded;
+		loaded.fromXML(data);
+		ASSERT_TRUE(loaded.findChild("DCPlusPlus"));
+		loaded.stepIn();
+		sm->load(loaded);
+	};
+	reload(xml);
+	ASSERT_EQ(2u, sm->shares.size());
+	EXPECT_TRUE(sm->isDefaultShare(sharePath));
+	EXPECT_FALSE(sm->isDefaultShare(secondSharePath));
+	EXPECT_FALSE(sm->getDefaultShareAccess().unrestricted);
+	EXPECT_EQ(std::set<string> { sharePath }, sm->getDefaultShareAccess().directories);
+
+	// Settings from an older version share every folder by default.
+	string tmp, secondTmp;
+	const auto first = SimpleXML::escape(sharePath, tmp, false);
+	const auto second = SimpleXML::escape(secondSharePath, secondTmp, false);
+	const string oldSettings = "<DCPlusPlus><Share>"
+		"<Directory Virtual=\"In\">" + first + "</Directory>"
+		"<Directory Virtual=\"Out\">" + second + "</Directory>"
+		"</Share></DCPlusPlus>";
+	reload(oldSettings);
+	EXPECT_TRUE(sm->isDefaultShare(sharePath));
+	EXPECT_TRUE(sm->isDefaultShare(secondSharePath));
+	EXPECT_TRUE(sm->getDefaultShareAccess().unrestricted);
+
+	// One folder of a virtual name out of the default share takes the name out when loaded.
+	const string merged = "<DCPlusPlus><Share>"
+		"<Directory Virtual=\"Merged\">" + first + "</Directory>"
+		"<Directory Virtual=\"merged\" DefaultShare=\"0\">" + second + "</Directory>"
+		"</Share></DCPlusPlus>";
+	reload(merged);
+	EXPECT_FALSE(sm->isDefaultShare(sharePath));
+	EXPECT_FALSE(sm->isDefaultShare(secondSharePath));
+	EXPECT_TRUE(sm->getDefaultShareAccess().directories.empty());
+	EXPECT_FALSE(sm->getDefaultShareAccess().unrestricted);
+}
+
+TEST_F(ShareCacheTest, a_hub_without_a_share_profile_of_its_own_uses_its_groups) {
+	auto sm = ShareManager::getInstance();
+	auto fm = FavoriteManager::getInstance();
+	const auto first = cacheFile(sharePath + "first.bin", "first folder");
+	const auto second = cacheFile(secondSharePath + "second.bin", "second folder for the group");
+	sm->addDirectory(sharePath, "First");
+	sm->addDirectory(secondSharePath, "Second");
+	ASSERT_TRUE(waitForShareScans());
+
+	FavHubGroupSettings restricted;
+	restricted.setShareDirectories({ secondSharePath });
+	fm->setFavHubGroups(FavHubGroups { { "Group", restricted }, { "Open", FavHubGroupSettings() } });
+
+	FavoriteHubEntry member, own, open, loner;
+	member.setServer("adc://member.example.invalid");
+	member.setGroup("Group");
+	member.setFailoverServers(StringList { "adcs://member-failover.example.invalid" });
+	own.setServer("adc://own.example.invalid");
+	own.setGroup("Group");
+	own.setShareDirectories({ sharePath });
+	open.setServer("adc://open.example.invalid");
+	open.setGroup("Open");
+	loner.setServer("adc://loner.example.invalid");
+	for(auto hub: { &member, &own, &open, &loner }) fm->addFavorite(*hub);
+
+	std::set<string> directories;
+	ASSERT_TRUE(fm->getHubShareDirectories(member.getServer(), directories));
+	EXPECT_EQ(std::set<string> { secondSharePath }, directories);
+	ASSERT_TRUE(fm->getHubShareDirectories("ADCS://member-failover.example.invalid/", directories));
+	EXPECT_EQ(std::set<string> { secondSharePath }, directories);
+	EXPECT_EQ(1u, sm->getSharedFiles(member.getServer()));
+	EXPECT_EQ(second.size, sm->getShareSizeForHub(member.getServer()));
+	EXPECT_THROW(sm->resolveFile("TTH/" + first.tth.toBase32(), member.getServer()), ShareException);
+	const auto memberEntry = fm->getFavoriteHubEntry(member.getServer());
+	ASSERT_NE(nullptr, memberEntry);
+	EXPECT_TRUE(fm->getEffectiveShareProfile(*memberEntry, directories));
+	EXPECT_EQ(std::set<string> { secondSharePath }, directories);
+	EXPECT_FALSE(memberEntry->hasShareProfile());
+
+	// The hub's own profile wins over the group's.
+	ASSERT_TRUE(fm->getHubShareDirectories(own.getServer(), directories));
+	EXPECT_EQ(std::set<string> { sharePath }, directories);
+	EXPECT_EQ(first.size, sm->getShareSizeForHub(own.getServer()));
+	// A group without a profile leaves its hubs on the default share, as hubs in no group.
+	EXPECT_FALSE(fm->getHubShareDirectories(open.getServer(), directories));
+	EXPECT_FALSE(fm->getHubShareDirectories(loner.getServer(), directories));
+	EXPECT_EQ(2u, sm->getSharedFiles(open.getServer()));
+	EXPECT_FALSE(fm->getEffectiveShareProfile(*fm->getFavoriteHubEntry(open.getServer()), directories));
+	EXPECT_TRUE(directories.empty());
+
+	// The summaries on the Sharing page count the hubs the group's profile applies to.
+	const auto summaries = fm->getShareProfileSummaries();
+	auto summary = std::find_if(summaries.begin(), summaries.end(), [this](const std::pair<std::set<string>, StringList>& s) {
+		return s.first == std::set<string> { secondSharePath };
+	});
+	ASSERT_NE(summaries.end(), summary);
+	EXPECT_EQ(1u, summary->second.size());
+
+	// Which groups share a folder, and adding one to a group's profile.
+	EXPECT_EQ(StringList { "Group" }, fm->getGroupShareProfilesWith({ secondSharePath }));
+	EXPECT_TRUE(fm->getGroupShareProfilesWith({ sharePath }).empty());
+	EXPECT_TRUE(fm->getGroupShareProfilesWith({}).empty());
+	fm->addGroupShareDirectory("Group", sharePath);
+	EXPECT_EQ(2u, sm->getSharedFiles(member.getServer()));
+	EXPECT_EQ(StringList { "Group" }, fm->getGroupShareProfilesWith({ sharePath, secondSharePath }));
+	// A group without a profile keeps sharing the default share; an unknown group is not created.
+	fm->addGroupShareDirectory("Open", sharePath);
+	EXPECT_FALSE(fm->getHubShareDirectories(open.getServer(), directories));
+	fm->addGroupShareDirectory("Missing", sharePath);
+	EXPECT_EQ(2u, fm->getFavHubGroups().size());
+
+	// Renaming the group moves its hubs along with its profile.
+	fm->renameFavHubGroup("Group", "Renamed");
+	EXPECT_EQ(1u, fm->getFavHubGroups().count("Renamed"));
+	EXPECT_EQ(0u, fm->getFavHubGroups().count("Group"));
+	EXPECT_EQ("Renamed", fm->getFavoriteHubEntry(member.getServer())->getGroup());
+	EXPECT_EQ("Renamed", fm->getFavoriteHubEntry(own.getServer())->getGroup());
+	EXPECT_EQ("Open", fm->getFavoriteHubEntry(open.getServer())->getGroup());
+	ASSERT_TRUE(fm->getHubShareDirectories(member.getServer(), directories));
+	EXPECT_EQ((std::set<string> { sharePath, secondSharePath }), directories);
+	// Renamed over another group, it replaces it.
+	fm->renameFavHubGroup("Renamed", "Open");
+	ASSERT_EQ(1u, fm->getFavHubGroups().size());
+	EXPECT_TRUE(fm->getHubShareDirectories(open.getServer(), directories));
+	EXPECT_EQ((std::set<string> { sharePath, secondSharePath }), directories);
+
+	// A group's profile cleared, its hubs are back on the default share.
+	auto groups = fm->getFavHubGroups();
+	groups["Open"].clearShareProfile();
+	fm->setFavHubGroups(groups);
+	EXPECT_FALSE(fm->getHubShareDirectories(member.getServer(), directories));
+	EXPECT_EQ(2u, sm->getSharedFiles(member.getServer()));
+}
+
+TEST_F(ShareCacheTest, group_share_profiles_are_saved_with_the_groups) {
+	auto fm = FavoriteManager::getInstance();
+	FavHubGroupSettings restricted, empty, open;
+	restricted.setShareDirectories({ sharePath, secondSharePath });
+	restricted.get(HubSettings::Nick) = "GroupNick";
+	empty.setShareDirectories({});
+	fm->setFavHubGroups(FavHubGroups { { "Restricted", restricted }, { "Empty", empty }, { "Open", open } });
+	FavoriteHubEntry hub;
+	hub.setServer("adc://saved.example.invalid");
+	hub.setGroup("Restricted");
+	fm->addFavorite(hub);
+	fm->save();
+
+	FavoriteManager::getInstance()->shutdown();
+	FavoriteManager::deleteInstance();
+	FavoriteManager::newInstance();
+	fm = FavoriteManager::getInstance();
+	fm->load();
+
+	const auto& groups = fm->getFavHubGroups();
+	ASSERT_EQ(3u, groups.size());
+	ASSERT_TRUE(groups.at("Restricted").hasShareProfile());
+	EXPECT_EQ((std::set<string> { sharePath, secondSharePath }), groups.at("Restricted").getShareDirectories());
+	EXPECT_EQ("GroupNick", groups.at("Restricted").get(HubSettings::Nick));
+	ASSERT_TRUE(groups.at("Empty").hasShareProfile());
+	EXPECT_TRUE(groups.at("Empty").getShareDirectories().empty());
+	EXPECT_FALSE(groups.at("Open").hasShareProfile());
+	std::set<string> directories;
+	ASSERT_TRUE(fm->getHubShareDirectories("adc://saved.example.invalid", directories));
+	EXPECT_EQ((std::set<string> { sharePath, secondSharePath }), directories);
+}
+
+TEST_F(ShareCacheTest, the_ignored_users_list_names_its_one_file_after_the_setting) {
+	auto settings = SettingsManager::getInstance();
+	const auto standard = settings->getDefault(SettingsManager::IGNORED_USERS_LIST_TEXT);
+	EXPECT_EQ("File and filelist transfers are disabled for you", standard);
+	EXPECT_EQ(standard, ShareManager::getIgnoredListFileName());
+
+	// A file name: no folders and no control characters.
+	settings->set(SettingsManager::IGNORED_USERS_LIST_TEXT, " Nothing\\here/for\tyou\r\n ");
+	EXPECT_EQ("Nothing here for you", ShareManager::getIgnoredListFileName());
+	settings->set(SettingsManager::IGNORED_USERS_LIST_TEXT, " / \\ ");
+	EXPECT_EQ(standard, ShareManager::getIgnoredListFileName());
+
+	const string name = "No <files> & \"lists\" for 'you' \xC3\xA9";
+	settings->set(SettingsManager::IGNORED_USERS_LIST_TEXT, name);
+	const auto xml = ShareManager::generateIgnoredListData(false);
+	EXPECT_EQ(0u, xml.find(SimpleXML::utf8Header));
+	expectNoticeList(xml, name);
+	expectNoticeList(bunzip(ShareManager::generateIgnoredListData(true)), name);
+}
+
+TEST_F(ShareCacheTest, ignored_users_get_only_the_notice_list_and_no_files) {
+	auto sm = ShareManager::getInstance();
+	auto um = UploadManager::getInstance();
+	const auto file = cacheFile(sharePath + "shared.bin", "a file ignored users may not have");
+	sm->addDirectory(sharePath, "Shared");
+	ASSERT_TRUE(waitForShareScans());
+
+	ScopedPluginManager plugins;
+	IgnoreTestHub hub("dchub://ignored.example.invalid");
+	auto& ignored = hub.getUser("Ignored");
+	ignored.getIdentity().setNoChat(true);
+	auto& other = hub.getUser("Other");
+	const auto notice = ShareManager::getIgnoredListFileName();
+	// Each request comes on a connection of its own, and the slots they take are not given back.
+	SettingsManager::getInstance()->set(SettingsManager::SLOTS, 100);
+
+	// Returns what the upload would send, or nothing when the request is refused.
+	auto request = [&](const OnlineUser& who, Transfer::Type type, const string& name) -> optional<string> {
+		UserConnection connection(false);
+		connection.setHubUrl(hub.getHubUrl());
+		connection.setUser(who.getUser());
+		connection.setFlag(UserConnection::FLAG_SUPPORTS_MINISLOTS);
+		if(!um->prepareFile(connection, Transfer::names[type], name, 0, -1)) {
+			return nullopt;
+		}
+		Upload* upload;
+		{
+			Lock l(um->cs);
+			upload = um->uploads.back();
+		}
+		auto data = readAll(*upload->getStream());
+		um->removeUpload(upload);
+		return data;
+	};
+
+	EXPECT_TRUE(ClientManager::getInstance()->isIgnored(ignored.getUser(), hub.getHubUrl()));
+	EXPECT_TRUE(ClientManager::getInstance()->isIgnored(ignored.getUser(), "dchub://elsewhere.example.invalid"));
+	EXPECT_FALSE(ClientManager::getInstance()->isIgnored(other.getUser(), hub.getHubUrl()));
+	EXPECT_FALSE(ClientManager::getInstance()->isIgnored(UserPtr(), hub.getHubUrl()));
+
+	// Others get the share...
+	const auto otherList = request(other, Transfer::TYPE_FULL_LIST, Transfer::USER_LIST_NAME_BZ);
+	ASSERT_TRUE(otherList);
+	EXPECT_NE(string::npos, bunzip(*otherList).find("shared.bin"));
+	const auto otherFile = request(other, Transfer::TYPE_FILE, "TTH/" + file.tth.toBase32());
+	ASSERT_TRUE(otherFile);
+	EXPECT_EQ("a file ignored users may not have", *otherFile);
+
+	// ...the ignored user only the list with the notice, compressed or not, whole or partial.
+	const auto compressed = request(ignored, Transfer::TYPE_FULL_LIST, Transfer::USER_LIST_NAME_BZ);
+	ASSERT_TRUE(compressed);
+	expectNoticeList(bunzip(*compressed), notice);
+	const auto plain = request(ignored, Transfer::TYPE_FULL_LIST, Transfer::USER_LIST_NAME);
+	ASSERT_TRUE(plain);
+	expectNoticeList(*plain, notice);
+	const auto partial = request(ignored, Transfer::TYPE_PARTIAL_LIST, "/");
+	ASSERT_TRUE(partial);
+	expectNoticeList(*partial, notice);
+	EXPECT_FALSE(request(ignored, Transfer::TYPE_PARTIAL_LIST, "/Shared/"));
+	EXPECT_FALSE(request(ignored, Transfer::TYPE_FILE, "TTH/" + file.tth.toBase32()));
+	EXPECT_FALSE(request(ignored, Transfer::TYPE_FILE, "/Shared/shared.bin"));
+	EXPECT_FALSE(request(ignored, Transfer::TYPE_TREE, "TTH/" + file.tth.toBase32()));
+
+	// With the Experimental option, the ignored user gets nothing at all.
+	SettingsManager::getInstance()->set(SettingsManager::IGNORED_USERS_BLOCK_CONNECTIONS, true);
+	EXPECT_FALSE(request(ignored, Transfer::TYPE_FULL_LIST, Transfer::USER_LIST_NAME_BZ));
+	EXPECT_FALSE(request(ignored, Transfer::TYPE_PARTIAL_LIST, "/"));
+	EXPECT_TRUE(request(other, Transfer::TYPE_FULL_LIST, Transfer::USER_LIST_NAME_BZ));
+
+	// No longer ignored, the user gets the share again.
+	SettingsManager::getInstance()->set(SettingsManager::IGNORED_USERS_BLOCK_CONNECTIONS, false);
+	ignored.getIdentity().setNoChat(false);
+	const auto unignored = request(ignored, Transfer::TYPE_FILE, "TTH/" + file.tth.toBase32());
+	ASSERT_TRUE(unignored);
+	EXPECT_EQ("a file ignored users may not have", *unignored);
+}
+
+TEST_F(ShareCacheTest, ignored_users_get_no_search_results) {
+	auto sm = ShareManager::getInstance();
+	const auto file = cacheFile(sharePath + "findable.bin", "a file ignored users may not find");
+	sm->addDirectory(sharePath, "Shared");
+	ASSERT_TRUE(waitForShareScans());
+
+	ScopedPluginManager plugins;
+	IgnoreTestHub hub("dchub://search.example.invalid");
+	auto& ignored = hub.getUser("Ignored");
+	ignored.getIdentity().setNoChat(true);
+	ignored.getIdentity().setIp4("10.0.0.5");
+	auto& other = hub.getUser("Other");
+	other.getIdentity().setIp4("10.0.0.6");
+
+	// ADC: the search is not answered, though the share has a match.
+	class Probe : public SearchManagerListener {
+	public:
+		void on(SR, const SearchResultPtr&) noexcept override { }
+		void on(IncomingAdcSearch, const Client*, const OnlineUser& user, const StringList&, const SearchResultList& results) noexcept override {
+			counts.emplace_back(user.getIdentity().getNick(), results.size());
+		}
+		vector<std::pair<string, size_t>> counts;
+	} probe;
+	const StringList params { "TR" + file.tth.toBase32() };
+	ASSERT_EQ(1u, sm->search(params, 5, hub.getHubUrl()).size());
+	AdcCommand search(AdcCommand::CMD_SCH, AdcCommand::TYPE_BROADCAST);
+	search.addParam(params.front());
+	SearchManager::getInstance()->addListener(&probe);
+	SearchManager::getInstance()->respond(search, ignored);
+	SearchManager::getInstance()->removeListener(&probe);
+	ASSERT_EQ(1u, probe.counts.size());
+	EXPECT_EQ("Ignored", probe.counts.front().first);
+	EXPECT_EQ(0u, probe.counts.front().second);
+
+	// NMDC: a passive seeker by nick, an active one by address.
+	EXPECT_TRUE(hub.isIgnoredSeeker("Hub:Ignored"));
+	EXPECT_TRUE(hub.isIgnoredSeeker("Hub:ignored"));
+	EXPECT_FALSE(hub.isIgnoredSeeker("Hub:Other"));
+	EXPECT_FALSE(hub.isIgnoredSeeker("Hub:Nobody"));
+	EXPECT_TRUE(hub.isIgnoredSeeker("10.0.0.5:412"));
+	EXPECT_TRUE(hub.isIgnoredSeeker("10.0.0.5"));
+	EXPECT_FALSE(hub.isIgnoredSeeker("10.0.0.6:412"));
+	EXPECT_FALSE(hub.isIgnoredSeeker("10.0.0.7:412"));
+	EXPECT_FALSE(hub.isIgnoredSeeker(":412"));
+	// Users behind one address can't be told apart, so it is answered if any of them isn't ignored.
+	auto& neighbor = hub.getUser("Neighbor");
+	neighbor.getIdentity().setIp4("10.0.0.5");
+	EXPECT_FALSE(hub.isIgnoredSeeker("10.0.0.5:412"));
+	neighbor.getIdentity().setNoChat(true);
+	EXPECT_TRUE(hub.isIgnoredSeeker("10.0.0.5:412"));
+	// IPv6 seekers are written in brackets.
+	ignored.getIdentity().setIp6("2001:db8::5");
+	EXPECT_TRUE(hub.isIgnoredSeeker("[2001:db8::5]:412"));
+	EXPECT_FALSE(hub.isIgnoredSeeker("[2001:db8::6]:412"));
+}
+
+TEST_F(ShareCacheTest, group_changes_report_the_hubs_whose_share_changed) {
+	// The web interface shows the share a favorite hub has; it learns of changes from these events.
+	auto fm = FavoriteManager::getInstance();
+	class Probe : public FavoriteManagerListener {
+	public:
+		void on(FavoriteUpdated, const FavoriteHubEntryPtr entry) noexcept override {
+			updated.push_back(entry->getServer());
+		}
+		StringList updated;
+	} probe;
+	FavHubGroupSettings restricted;
+	restricted.setShareDirectories({ sharePath });
+	fm->setFavHubGroups(FavHubGroups { { "Restricted", restricted }, { "Open", FavHubGroupSettings() } });
+	FavoriteHubEntry inGroup, own, open;
+	inGroup.setServer("adc://in-group.example.invalid");
+	inGroup.setGroup("Restricted");
+	own.setServer("adc://own.example.invalid");
+	own.setGroup("Restricted");
+	own.setShareDirectories({});
+	open.setServer("adc://open.example.invalid");
+	open.setGroup("Open");
+	for(auto hub: { &inGroup, &own, &open }) fm->addFavorite(*hub);
+
+	fm->addListener(&probe);
+	// A group's profile changed: of its hubs, those without a profile of their own.
+	restricted.setShareDirectories({ sharePath, secondSharePath });
+	fm->setFavHubGroups(FavHubGroups { { "Restricted", restricted }, { "Open", FavHubGroupSettings() } });
+	EXPECT_EQ(StringList { "adc://in-group.example.invalid" }, probe.updated);
+	probe.updated.clear();
+	const auto same = fm->getFavHubGroups();
+	fm->setFavHubGroups(same);
+	EXPECT_TRUE(probe.updated.empty());
+	// A renamed group: the hubs that moved with it.
+	fm->renameFavHubGroup("Restricted", "Renamed");
+	std::sort(probe.updated.begin(), probe.updated.end());
+	EXPECT_EQ((StringList { "adc://in-group.example.invalid", "adc://own.example.invalid" }), probe.updated);
+	probe.updated.clear();
+	// Renamed over another group, that group's hubs as well.
+	fm->renameFavHubGroup("Renamed", "Open");
+	std::sort(probe.updated.begin(), probe.updated.end());
+	EXPECT_EQ((StringList { "adc://in-group.example.invalid", "adc://open.example.invalid", "adc://own.example.invalid" }),
+		probe.updated);
+	fm->removeListener(&probe);
 }

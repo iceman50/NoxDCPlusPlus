@@ -108,7 +108,8 @@ private:
 	std::function<void ()> builtCallback;
 };
 
-/** Rich text chat and temporary shares, with the list of active temporary shares. */
+/** Rich text chat and temporary shares, with the list of active temporary shares, and what ignored
+ * users get of the share. */
 class ChatSharingTab : public ExperimentalTab {
 public:
 	ChatSharingTab(TabViewPtr parent, LiveSettings& live);

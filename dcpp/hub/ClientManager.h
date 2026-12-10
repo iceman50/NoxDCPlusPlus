@@ -117,6 +117,10 @@ public:
 	}
 
 	bool isOp(const UserPtr& aUser, const string& aHubUrl) const;
+	/** Whether the user is ignored (their chat is, by the user matching definitions) on the hub,
+	 * or on any hub the user is on when the hub doesn't know them. Ignored users get no search
+	 * results, and no file list or files. */
+	bool isIgnored(const UserPtr& aUser, const string& aHubUrl) const;
 	/** Whether both the hinted user's hub route and identity advertise RTF0. */
 	bool supportsRichText(const HintedUser& user) const;
 
