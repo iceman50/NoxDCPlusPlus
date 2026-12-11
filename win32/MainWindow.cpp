@@ -304,6 +304,14 @@ lockedStatus(false)
 	web::WebServerManager::getInstance()->setShutdownF([this] { callAsync([this] { close(true); }); });
 	// Hubs and the like belong to the windows, which use them on this thread; the web API changes them here too.
 	web::WebServerManager::getInstance()->setCoreExecutor([this](std::function<void ()> f) { callAsync(std::move(f)); });
+	// Hubs the web API opens get windows, as if they had been opened here.
+	{
+		web::WebServerManager::WindowHandlers windows;
+		windows.openHub = [this](const string& url) { return HubFrame::openInBackground(getTabView(), url); };
+		windows.closeHub = [](Client* client) { return HubFrame::closeWindow(client); };
+		windows.redirectHub = [](Client* client, const string& url) { return HubFrame::redirectWindow(client, url); };
+		web::WebServerManager::getInstance()->setWindowHandlers(std::move(windows));
+	}
 	// The settings the web API changes are applied as the settings window applies them (this runs on this thread).
 	web::SettingApi::setCoreSettingsChanged([](unsigned effects) {
 		if(effects & web::CoreSettings::EFFECT_CONNECTIVITY) {
@@ -1331,6 +1339,7 @@ bool MainWindow::handleClosing() {
 			web::WebServerManager::getInstance()->setShutdownF(nullptr);
 			// Nothing may touch hubs while the windows go away.
 			web::WebServerManager::getInstance()->setCoreExecutor([](std::function<void ()>) { });
+			web::WebServerManager::getInstance()->setWindowHandlers({ });
 			web::SettingApi::setCoreSettingsChanged(nullptr);
 			geoUpdater.stop();
 			saveWindowSettings();

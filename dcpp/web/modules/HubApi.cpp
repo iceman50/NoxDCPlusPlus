@@ -601,13 +601,13 @@ int HubApi::handleConnect(ApiRequest& request) {
 
 int HubApi::handleDeleteHub(ApiRequest& request) {
 	auto child = getChild(request);
-	if(!child->getHub()->isWebOwned()) {
+	auto* server = session->getServer();
+	if(!child->getHub()->isWebOwned() && !server->getWindowHandlers().closeHub) {
 		request.setResponseErrorStr("The hub is open in a window of the client and can only be closed there");
 		return status::forbidden;
 	}
 
 	const auto id = child->getHub()->getId();
-	auto* server = session->getServer();
 	return answerFromCore(request, [server, id]() -> json {
 		if(!server->getHubService().close(id)) {
 			throw RequestException(status::not_found, "The hub was not found");

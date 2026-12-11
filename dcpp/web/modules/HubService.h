@@ -156,8 +156,10 @@ public:
 
 /**
  * Follows the client's hubs for the web API, the way a hub window does: through the hubs' own events.
- * Hubs opened through the API are owned by the API (it connects them, handles passwords and redirects, and
- * closes them); hubs the windows opened are only read and chatted in.
+ * With the client's windows (WebServerManager::WindowHandlers), a hub the API opens gets a window as if the user
+ * had opened it there, and the API closes and redirects hubs through their windows. Without them (tests, a
+ * headless run) hubs opened through the API are owned by the API: it connects them, handles passwords and
+ * redirects, and closes them.
  *
  * Actions that change a hub (connect, close, send) must run where the windows run theirs; see
  * WebServerManager::runOnCore. The functions here that say so expect to be called there.
@@ -188,9 +190,9 @@ public:
 
 	// ---- Actions, on the core thread ----
 
-	/** Open a hub for the API and connect it. @throws std::runtime_error when the address is no good */
+	/** Open a hub (in a window when the client has them) and connect it. @throws std::runtime_error when the address is no good */
 	HubEntry::Ptr connect(const std::string& url);
-	/** Close a hub the API opened. False when there is no such hub or the API didn't open it. */
+	/** Close a hub: its window, or one the API opened. False when there is no such hub or it can't be closed here. */
 	bool close(uint32_t id);
 	bool reconnect(uint32_t id);
 	bool sendPassword(uint32_t id, const std::string& password);
@@ -205,7 +207,7 @@ public:
 	};
 	/** False when there is no such hub. */
 	bool applySettings(uint32_t id, const SettingsUpdate& update);
-	/** Follow a redirect the hub sent: open the new address and close the old hub. Returns the new hub. */
+	/** Follow a redirect the hub sent: open the new address and close the old hub (its window does both). Returns the new hub. */
 	HubEntry::Ptr followRedirect(uint32_t id);
 
 	/** Write a line in the hub's chat (not sent to the hub). */

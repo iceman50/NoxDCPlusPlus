@@ -195,6 +195,30 @@ public:
 		}
 	}
 
+	/**
+	 * What the client's windows do for the web API, so that a hub opened through it gets a window as if the user
+	 * had opened it there. All of them are called on the core thread (runOnCore). Without them (tests, a headless
+	 * run) the API opens hubs of its own, with no window.
+	 */
+	struct WindowHandlers {
+		/** Open the hub in a window that doesn't take the focus, and connect it. False when no window opened. */
+		std::function<bool (const std::string& url)> openHub;
+		/** Close the window of the hub, without asking. False when no window has it. */
+		std::function<bool (Client* client)> closeHub;
+		/** Have the window of the hub follow a redirect to the address. False when no window has the hub. */
+		std::function<bool (Client* client, const std::string& url)> redirectHub;
+	};
+
+	void setWindowHandlers(WindowHandlers h) {
+		std::lock_guard<std::mutex> l(mutex);
+		windowHandlers = std::move(h);
+	}
+	/** A copy: the handlers can be replaced from another thread at any time. */
+	WindowHandlers getWindowHandlers() const {
+		std::lock_guard<std::mutex> l(mutex);
+		return windowHandlers;
+	}
+
 private:
 	friend class Singleton<WebServerManager>;
 	WebServerManager();
@@ -264,6 +288,7 @@ private:
 	std::atomic<int> maintenanceCounter { 0 };
 	std::function<void ()> shutdownF;
 	CoreExecutor coreExecutor;
+	WindowHandlers windowHandlers;
 
 	std::atomic<uint64_t> lastUserActivity { 0 };
 	mutable std::mutex mutex;

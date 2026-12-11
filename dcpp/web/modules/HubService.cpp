@@ -661,6 +661,21 @@ HubEntry::Ptr HubService::connect(const std::string& url) {
 		throw std::runtime_error("The client isn't ready");
 	}
 
+	// With the client's windows, the hub opens in one, as if the user had opened it there; the window owns it.
+	const auto windows = server->getWindowHandlers();
+	if(windows.openHub) {
+		if(!windows.openHub(url)) {
+			throw std::runtime_error("The hub could not be opened");
+		}
+
+		// The window made its client at once, which told us about it.
+		auto hub = findByUrl(url);
+		if(!hub) {
+			throw std::runtime_error("The web server is stopping");
+		}
+		return hub;
+	}
+
 	Client* c;
 	{
 		ApiCreationScope scope;
@@ -681,8 +696,13 @@ HubEntry::Ptr HubService::connect(const std::string& url) {
 bool HubService::close(uint32_t id) {
 	auto hub = find(id);
 	auto c = findClient(id);
-	if(!hub || !c || !hub->isWebOwned()) {
+	if(!hub || !c) {
 		return false;
+	}
+
+	if(!hub->isWebOwned()) {
+		const auto windows = server->getWindowHandlers();
+		return windows.closeHub && windows.closeHub(c);
 	}
 
 	c->disconnect(false);
@@ -763,7 +783,8 @@ HubEntry::Ptr HubService::followRedirect(uint32_t id) {
 		throw std::runtime_error("The hub was not found");
 	}
 
-	if(!hub->isWebOwned()) {
+	const auto windows = server->getWindowHandlers();
+	if(!hub->isWebOwned() && !windows.redirectHub) {
 		throw std::runtime_error("The hub is open in a window of the client; follow the redirect there");
 	}
 
@@ -776,6 +797,22 @@ HubEntry::Ptr HubService::followRedirect(uint32_t id) {
 	const auto open = findByUrl(s.redirectUrl);
 	if(open && open->getId() != id) {
 		throw std::runtime_error("The hub to redirect to is open already");
+	}
+
+	if(!hub->isWebOwned()) {
+		// The window follows it: it closes its hub and opens the new address in its place.
+		auto c = findClient(id);
+		if(!c || !windows.redirectHub(c, s.redirectUrl)) {
+			throw std::runtime_error("The hub was not found");
+		}
+
+		auto target = s.redirectUrl;
+		Util::sanitizeUrl(target);
+		auto fresh = findByUrl(target);
+		if(!fresh) {
+			throw std::runtime_error("The redirect could not be followed");
+		}
+		return fresh;
 	}
 
 	auto fresh = connect(s.redirectUrl);

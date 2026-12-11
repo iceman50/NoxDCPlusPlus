@@ -78,6 +78,15 @@ public:
 	static void openWindow(TabViewPtr parent, string url, bool activate = true, bool connect = true);
 	static void activateWindow(const string& url);
 
+	// For the web API, which opens hubs in windows as the user does (see WebServerManager::WindowHandlers).
+	/** Open the hub in a window that doesn't take the focus (its tab is marked), and connect it.
+	 * False for an empty address. */
+	static bool openInBackground(TabViewPtr parent, string url);
+	/** Close the window of the client without asking. False when no window has it. */
+	static bool closeWindow(Client* client);
+	/** Have the window of the client follow a redirect. False when no window has it. */
+	static bool redirectWindow(Client* client, const string& url);
+
 private:
 	typedef std::function<bool (HubFrame*)> ClosePred;
 	static void closeAll(ClosePred f = 0);

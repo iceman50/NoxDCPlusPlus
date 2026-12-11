@@ -1926,6 +1926,99 @@ TEST_F(webhubs, private_chats_start_with_a_message_and_can_be_opened_and_closed)
 	ClientManager::getInstance()->putClient(client);
 }
 
+namespace {
+
+// What the client's windows do for the API, written down instead of done.
+struct FakeWindows {
+	std::mutex mutex;
+	std::vector<string> openedHubs;
+	std::vector<Client*> closedHubs;
+	std::vector<std::pair<Client*, string>> redirects;
+
+	static WebServerManager::WindowHandlers handlers(const std::shared_ptr<FakeWindows>& w) {
+		WebServerManager::WindowHandlers h;
+		h.openHub = [w](const string& url) {
+			// A hub window makes the client (the API hears of it) and owns it.
+			auto c = ClientManager::getInstance()->getClient(url);
+			std::lock_guard<std::mutex> l(w->mutex);
+			w->openedHubs.push_back(url);
+			return c != nullptr;
+		};
+		h.closeHub = [w](Client* c) {
+			{
+				std::lock_guard<std::mutex> l(w->mutex);
+				w->closedHubs.push_back(c);
+			}
+			ClientManager::getInstance()->putClient(c);
+			return true;
+		};
+		h.redirectHub = [w](Client* c, const string& url) {
+			{
+				std::lock_guard<std::mutex> l(w->mutex);
+				w->redirects.emplace_back(c, url);
+			}
+			// As the window does: the old client goes, a new one comes in its place.
+			ClientManager::getInstance()->putClient(c);
+			ClientManager::getInstance()->getClient(url);
+			return true;
+		};
+		return h;
+	}
+};
+
+}
+
+TEST_F(webhubs, hubs_the_api_opens_get_windows_that_close_and_redirect_them) {
+	auto w = std::make_shared<FakeWindows>();
+	manager().setWindowHandlers(FakeWindows::handlers(w));
+	startServer();
+	WsClient s;
+	ASSERT_TRUE(s.open(port));
+	ASSERT_EQ(200, s.call("POST", "sessions/authorize", { { "username", "admin" }, { "password", "secret-password" } })["code"]);
+	for(auto name: { "hub_created", "hub_removed" }) {
+		ASSERT_EQ(204, s.call("POST", string("hubs/listeners/") + name)["code"]);
+	}
+
+	auto created = s.call("POST", "hubs", { { "hub_url", "dchub://127.0.0.1:1" } });
+	ASSERT_EQ(200, created["code"]) << created.dump();
+	const int id = created["data"]["id"];
+	EXPECT_EQ("dchub://127.0.0.1:1", created["data"]["hub_url"]);
+	ASSERT_EQ(1u, w->openedHubs.size());
+	EXPECT_EQ("dchub://127.0.0.1:1", w->openedHubs[0]);
+	ASSERT_FALSE(s.event("hub_created").is_null());
+
+	// Found by its address, and opening it again is a conflict.
+	auto found = s.call("POST", "hubs/find_by_url", { { "hub_url", "dchub://127.0.0.1:1" } });
+	ASSERT_EQ(200, found["code"]);
+	EXPECT_EQ(id, found["data"]["id"]);
+	EXPECT_EQ(409, s.call("POST", "hubs", { { "hub_url", "dchub://127.0.0.1:1" } })["code"]);
+
+	// The hub asks to move: the window follows, and the API has the new hub instead.
+	auto* client = ClientManager::getInstance()->getClient("dchub://127.0.0.1:3");
+	auto movingEvent = s.event("hub_created");
+	ASSERT_FALSE(movingEvent.is_null());
+	const int moving = movingEvent["data"]["id"];
+	const string movingPath = "hubs/" + std::to_string(moving);
+	EXPECT_EQ(400, s.call("POST", movingPath + "/redirect")["code"]);
+	client->emulateCommand("$ForceMove dchub://127.0.0.1:4");
+	EXPECT_TRUE(waitUntil([&] { return s.call("GET", movingPath)["data"]["connect_state"]["id"].get<string>() == "redirect"; }));
+	EXPECT_EQ(204, s.call("POST", movingPath + "/redirect")["code"]);
+	ASSERT_EQ(1u, w->redirects.size());
+	EXPECT_EQ(client, w->redirects[0].first);
+	EXPECT_EQ("dchub://127.0.0.1:4", w->redirects[0].second);
+	EXPECT_TRUE(waitUntil([&] { return s.call("GET", movingPath)["code"].get<int>() == 404; }));
+	auto moved = s.call("POST", "hubs/find_by_url", { { "hub_url", "dchub://127.0.0.1:4" } });
+	ASSERT_EQ(200, moved["code"]);
+
+	// Closing a hub closes its window, whoever opened it.
+	EXPECT_EQ(204, s.call("DELETE", "hubs/" + std::to_string(id))["code"]);
+	EXPECT_EQ(204, s.call("DELETE", "hubs/" + std::to_string(moved["data"]["id"].get<int>()))["code"]);
+	EXPECT_EQ(2u, w->closedHubs.size());
+	EXPECT_TRUE(waitUntil([&] { return s.call("GET", "hubs")["data"].empty(); }));
+
+	manager().setWindowHandlers({ });
+}
+
 TEST_F(webhubs, connectivity_status_and_the_users_module) {
 	addUser("viewer", "viewer-password", { "hubs_view" });
 	startServer();

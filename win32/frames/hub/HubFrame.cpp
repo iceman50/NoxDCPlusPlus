@@ -126,6 +126,42 @@ void HubFrame::openWindow(TabViewPtr parent, string url, bool activate, bool con
 	}
 }
 
+bool HubFrame::openInBackground(TabViewPtr parent, string url) {
+	Util::sanitizeUrl(url);
+	if(url.empty()) {
+		return false;
+	}
+
+	auto i = find_if(frames.begin(), frames.end(), [&url](HubFrame* frame) {
+		return hubHintsEqual(frame->url, url);
+	});
+
+	auto frame = i != frames.end() ? *i : new HubFrame(parent, move(url), true);
+	frame->setDirty(SettingsManager::BOLD_HUB);
+	return true;
+}
+
+bool HubFrame::closeWindow(Client* client) {
+	auto i = find_if(frames.begin(), frames.end(), [client](HubFrame* frame) { return frame->client == client; });
+	if(i == frames.end()) {
+		return false;
+	}
+
+	(*i)->confirmClose = false;
+	(*i)->close(true);
+	return true;
+}
+
+bool HubFrame::redirectWindow(Client* client, const string& url) {
+	auto i = find_if(frames.begin(), frames.end(), [client](HubFrame* frame) { return frame->client == client; });
+	if(i == frames.end()) {
+		return false;
+	}
+
+	(*i)->redirect(string(url));
+	return true;
+}
+
 void HubFrame::activateWindow(const string& url) {
 	auto i = find_if(frames.begin(), frames.end(), [&url](HubFrame* frame) {
 		return hubHintsEqual(frame->url, url);
