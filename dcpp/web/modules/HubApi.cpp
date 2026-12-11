@@ -29,6 +29,7 @@
 #include <dcpp/util/Util.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <set>
 
@@ -55,14 +56,17 @@ json badRequestOnError(F f) {
 
 const std::vector<std::string> statusTypes = { "system", "private", "server", "spam", "history" };
 
-bool hasHubScheme(const std::string& url) {
+/** An address the client can connect to: with a hub scheme, or with none (an NMDC hub, as the client's windows
+ * and favorites have it). */
+bool isHubAddress(const std::string& url) {
 	static const char* const schemes[] = { "adc://", "adcs://", "dchub://", "nmdcs://" };
 	for(auto s: schemes) {
-		if(Util::strnicmp(url.c_str(), s, strlen(s)) == 0 && url.size() > strlen(s)) {
-			return true;
+		if(Util::strnicmp(url.c_str(), s, strlen(s)) == 0) {
+			return url.size() > strlen(s);
 		}
 	}
-	return false;
+	return !url.empty() && url.find("://") == std::string::npos &&
+		std::none_of(url.begin(), url.end(), [](unsigned char c) { return std::isspace(c) != 0; });
 }
 
 /** The hubs a request names by address; all the hubs that are up when it names none. */
@@ -560,9 +564,10 @@ int HubApi::handleForward(ApiRequest& request) {
 }
 
 int HubApi::handleConnect(ApiRequest& request) {
-	const auto url = JsonUtil::getField<std::string>("hub_url", request.getRequestBody(), false);
-	if(!hasHubScheme(url)) {
-		JsonUtil::throwError("hub_url", JsonException::ERROR_INVALID, "The address must start with adc://, adcs://, dchub:// or nmdcs://");
+	auto url = JsonUtil::getField<std::string>("hub_url", request.getRequestBody(), false);
+	Util::sanitizeUrl(url);
+	if(!isHubAddress(url)) {
+		JsonUtil::throwError("hub_url", JsonException::ERROR_INVALID, "The address must start with adc://, adcs://, dchub:// or nmdcs://, or have no scheme for an NMDC hub");
 	}
 
 	if(getService().findByUrl(url)) {
@@ -617,7 +622,8 @@ int HubApi::handleDeleteHub(ApiRequest& request) {
 }
 
 int HubApi::handleFindByUrl(ApiRequest& request) {
-	const auto url = JsonUtil::getField<std::string>("hub_url", request.getRequestBody(), false);
+	auto url = JsonUtil::getField<std::string>("hub_url", request.getRequestBody(), false);
+	Util::sanitizeUrl(url);
 	auto hub = getService().findByUrl(url);
 	if(!hub) {
 		request.setResponseErrorStr("Hub " + url + " was not found");

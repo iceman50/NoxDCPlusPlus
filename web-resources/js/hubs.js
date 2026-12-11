@@ -3,7 +3,7 @@
 
 import { api, limits } from './api.js';
 import { h, replace, formatBytes, attempt, throttle } from './dom.js';
-import { store, watch, unreadOf } from './store.js';
+import { store, watch, changed, unreadOf } from './store.js';
 import { chatView } from './chat.js';
 import { openPrivateChat } from './messages.js';
 import { openFileList } from './files.js';
@@ -11,6 +11,29 @@ import { openFileList } from './files.js';
 const USER_EVENTS = ['hub_user_connected', 'hub_user_updated', 'hub_user_disconnected'];
 
 const hubName = hub => hub.identity?.name || hub.hub_url;
+
+// Connects to the hub, or finds it open already (here or in a window of the client), and shows it.
+export async function openHub(url) {
+	url = url.trim();
+	let hub = [...store.hubs.values()].find(open => open.hub_url.toLowerCase() === url.toLowerCase());
+	if(!hub) {
+		try {
+			hub = await api.post('hubs', { hub_url: url });
+		} catch(e) {
+			if(e.code !== 409) {
+				throw e;
+			}
+			hub = await api.post('hubs/find_by_url', { hub_url: url });
+		}
+
+		// Its "created" event can come after this answer; the page shows it now.
+		if(!store.hubs.has(hub.id)) {
+			store.hubs.set(hub.id, hub);
+			changed('hubs', hub.id);
+		}
+	}
+	location.hash = `#/hubs/${hub.id}`;
+}
 
 function hubList(selected) {
 	const items = h('div', { class: 'items' });
@@ -31,12 +54,6 @@ function hubList(selected) {
 }
 
 function connectPane() {
-	const connect = async url => {
-		const existing = [...store.hubs.values()].find(hub => hub.hub_url === url);
-		const hub = existing || await api.post('hubs', { hub_url: url });
-		location.hash = `#/hubs/${hub.id}`;
-	};
-
 	const address = h('input', { type: 'text', inputmode: 'url', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false',
 		placeholder: 'adcs://hub.example.org:1511', 'aria-label': 'Hub address', required: true });
 	const favorites = h('div', { class: 'items' });
@@ -44,7 +61,7 @@ function connectPane() {
 	if(api.can('favorite_hubs_view')) {
 		api.get('favorite_hubs/0/500').then(hubs => replace(favorites,
 			hubs.length ? h('h3', {}, 'Favorite hubs') : null,
-			hubs.map(hub => h('button', { class: 'item', type: 'button', onclick: attempt(() => connect(hub.hub_url)) },
+			hubs.map(hub => h('button', { class: 'item', type: 'button', onclick: attempt(() => openHub(hub.hub_url)) },
 				h('span', { class: 'name' }, hub.name || hub.hub_url),
 				h('span', { class: 'detail' }, hub.hub_url))))).catch(() => {});
 	}
@@ -54,7 +71,7 @@ function connectPane() {
 		h('h2', {}, 'Connect to a hub'),
 		h('form', { class: 'row', onsubmit: attempt(async e => {
 			e.preventDefault();
-			await connect(address.value.trim());
+			await openHub(address.value);
 		}) }, address, h('button', { class: 'primary' }, 'Connect')),
 		favorites);
 }
@@ -168,8 +185,18 @@ function hubPane(hub) {
 		usersButton.setAttribute('aria-pressed', String(!!users));
 	} }, 'Users');
 
+	const favoriteButton = api.can('hubs_edit') && api.can('favorite_hubs_edit') ?
+		h('button', { type: 'button', onclick: attempt(async () => {
+			await api.post(`hubs/${hub.id}/favorite`);
+			hub.favorite_hub = hub.favorite_hub ?? 0;
+			render();
+		}) }, 'Add to favorites') : null;
+
 	const render = () => {
 		title.textContent = hubName(hub);
+		if(favoriteButton) {
+			favoriteButton.hidden = hub.favorite_hub != null;
+		}
 		detail.textContent = [
 			hub.connect_state?.str,
 			hub.counts ? `${hub.counts.user_count} users, ${formatBytes(hub.counts.share_size)}` : null,
@@ -212,6 +239,7 @@ function hubPane(hub) {
 			h('div', { class: 'pane-title' }, title, detail),
 			usersButton,
 			api.can('hubs_edit') ? [
+				favoriteButton,
 				h('button', { type: 'button', onclick: attempt(() => api.post(`hubs/${hub.id}/reconnect`)) }, 'Reconnect'),
 				h('button', { type: 'button', onclick: attempt(async () => {
 					if(confirm(`Disconnect from ${hubName(hub)}?`)) {
@@ -251,7 +279,10 @@ export function hubsView(container, arg) {
 
 		list.render();
 		if(changedId === id) {
-			if(!store.hubs.has(id)) {
+			if(!pane && store.hubs.has(id)) {
+				// The hub this page was opened for has come: show it.
+				window.dispatchEvent(new HashChangeEvent('hashchange'));
+			} else if(!store.hubs.has(id)) {
 				location.hash = '#/hubs';
 			} else {
 				pane?.render();

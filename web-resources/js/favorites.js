@@ -3,11 +3,12 @@
 
 import { api } from './api.js';
 import { h, replace, field, attempt, toast, throttle } from './dom.js';
+import { openHub } from './hubs.js';
 
 const EVENTS = ['favorite_hub_created', 'favorite_hub_updated', 'favorite_hub_removed'];
 
 const FIELDS = [
-	['name', 'Name'],
+	['name', 'Name (empty: the address)'],
 	['hub_url', 'Address'],
 	['hub_description', 'Description'],
 	['nick', 'Nick (empty: the usual one)'],
@@ -26,6 +27,10 @@ function editor(hub, done) {
 		const body = {};
 		for(const [key, input] of inputs) {
 			body[key] = input.value.trim();
+		}
+		// A favorite needs a name; left empty, it is the address.
+		if(!body.name) {
+			body.name = body.hub_url;
 		}
 		// Left empty, the saved password stays.
 		if(password.value) {
@@ -59,12 +64,7 @@ export function favoritesView(container) {
 		form.scrollIntoView({ block: 'nearest' });
 	};
 
-	const connect = hub => attempt(async () => {
-		const opened = await api.get('hubs');
-		const existing = opened.find(o => o.hub_url === hub.hub_url);
-		const target = existing || await api.post('hubs', { hub_url: hub.hub_url });
-		location.hash = `#/hubs/${target.id}`;
-	});
+	const connect = hub => attempt(() => openHub(hub.hub_url));
 
 	const row = hub => h('div', { class: 'bundle' },
 		h('div', { class: 'info' },

@@ -1979,19 +1979,26 @@ TEST_F(webhubs, hubs_the_api_opens_get_windows_that_close_and_redirect_them) {
 		ASSERT_EQ(204, s.call("POST", string("hubs/listeners/") + name)["code"]);
 	}
 
-	auto created = s.call("POST", "hubs", { { "hub_url", "dchub://127.0.0.1:1" } });
+	// Other schemes and broken addresses are refused; one with no scheme is an NMDC hub, as the client has them.
+	EXPECT_EQ(422, s.call("POST", "hubs", { { "hub_url", "http://example.com" } })["code"]);
+	EXPECT_EQ(422, s.call("POST", "hubs", { { "hub_url", "adc://" } })["code"]);
+	EXPECT_EQ(422, s.call("POST", "hubs", { { "hub_url", "two words" } })["code"]);
+	EXPECT_EQ(422, s.call("POST", "hubs", { { "hub_url", "  " } })["code"]);
+	EXPECT_TRUE(w->openedHubs.empty());
+
+	auto created = s.call("POST", "hubs", { { "hub_url", " 127.0.0.1:1 " } });
 	ASSERT_EQ(200, created["code"]) << created.dump();
 	const int id = created["data"]["id"];
-	EXPECT_EQ("dchub://127.0.0.1:1", created["data"]["hub_url"]);
+	EXPECT_EQ("127.0.0.1:1", created["data"]["hub_url"]);
 	ASSERT_EQ(1u, w->openedHubs.size());
-	EXPECT_EQ("dchub://127.0.0.1:1", w->openedHubs[0]);
+	EXPECT_EQ("127.0.0.1:1", w->openedHubs[0]);
 	ASSERT_FALSE(s.event("hub_created").is_null());
 
-	// Found by its address, and opening it again is a conflict.
-	auto found = s.call("POST", "hubs/find_by_url", { { "hub_url", "dchub://127.0.0.1:1" } });
+	// Found by its address, spaces or not, and opening it again is a conflict.
+	auto found = s.call("POST", "hubs/find_by_url", { { "hub_url", "127.0.0.1:1 " } });
 	ASSERT_EQ(200, found["code"]);
 	EXPECT_EQ(id, found["data"]["id"]);
-	EXPECT_EQ(409, s.call("POST", "hubs", { { "hub_url", "dchub://127.0.0.1:1" } })["code"]);
+	EXPECT_EQ(409, s.call("POST", "hubs", { { "hub_url", "127.0.0.1:1" } })["code"]);
 
 	// The hub asks to move: the window follows, and the API has the new hub instead.
 	auto* client = ClientManager::getInstance()->getClient("dchub://127.0.0.1:3");
