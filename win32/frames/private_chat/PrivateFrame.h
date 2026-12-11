@@ -20,6 +20,7 @@
 #define DCPLUSPLUS_WIN32_PRIVATE_FRAME_H
 
 #include <atomic>
+#include <functional>
 #include <dcpp/user/HintedUser.h>
 #include <unordered_map>
 #include <dcpp/util/Util.h>
@@ -86,6 +87,20 @@ public:
 	static void handlePMI(const HintedUser& user, const string& connectionToken, const AdcCommand& cmd);
 	static void closeAll(bool offline);
 	static void refreshRichTextSettings();
+
+	// For the web API, whose private chats go with these windows (see WebServerManager::WindowHandlers).
+	/** Open a window for the user that doesn't take the focus (its tab is marked), or move an open one to the
+	 * hub of the hint. */
+	static void openInBackground(TabViewPtr parent, const HintedUser& user);
+	static void closeWindow(const UserPtr& user);
+	/** Send a message as if it had been typed in the user's window. False when no window has the user, or when
+	 * the message could neither be sent nor queued. */
+	static bool sendFromWindow(const HintedUser& user, const string& message, bool thirdPerson);
+	/** The users of the open windows, with their hubs. */
+	static vector<HintedUser> getOpenChats();
+	/** Told (on the user interface thread) when a window opens or moves to another hub (true), or closes
+	 * (false); set by the main window. */
+	static std::function<void (const HintedUser& user, bool open)> windowListener;
 
 	WindowParams getWindowParams() const;
 	static void parseWindowParams(TabViewPtr parent, const WindowParams& params);

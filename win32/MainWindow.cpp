@@ -304,14 +304,28 @@ lockedStatus(false)
 	web::WebServerManager::getInstance()->setShutdownF([this] { callAsync([this] { close(true); }); });
 	// Hubs and the like belong to the windows, which use them on this thread; the web API changes them here too.
 	web::WebServerManager::getInstance()->setCoreExecutor([this](std::function<void ()> f) { callAsync(std::move(f)); });
-	// Hubs the web API opens get windows, as if they had been opened here.
+	// Hubs and private chats the web API opens get windows, as if they had been opened here, and the web API's
+	// chats follow the private chat windows.
 	{
 		web::WebServerManager::WindowHandlers windows;
 		windows.openHub = [this](const string& url) { return HubFrame::openInBackground(getTabView(), url); };
 		windows.closeHub = [](Client* client) { return HubFrame::closeWindow(client); };
 		windows.redirectHub = [](Client* client, const string& url) { return HubFrame::redirectWindow(client, url); };
+		windows.openPrivateChat = [this](const HintedUser& user) { PrivateFrame::openInBackground(getTabView(), user); };
+		windows.closePrivateChat = [](const UserPtr& user) { PrivateFrame::closeWindow(user); };
+		windows.sendPrivateMessage = [](const HintedUser& user, const string& text, bool thirdPerson) {
+			return PrivateFrame::sendFromWindow(user, text, thirdPerson);
+		};
+		windows.privateChats = [] { return PrivateFrame::getOpenChats(); };
 		web::WebServerManager::getInstance()->setWindowHandlers(std::move(windows));
 	}
+	PrivateFrame::windowListener = [](const HintedUser& user, bool open) {
+		if(open) {
+			web::WebServerManager::getInstance()->privateChatWindowOpened(user);
+		} else {
+			web::WebServerManager::getInstance()->privateChatWindowClosed(user.user);
+		}
+	};
 	// The settings the web API changes are applied as the settings window applies them (this runs on this thread).
 	web::SettingApi::setCoreSettingsChanged([](unsigned effects) {
 		if(effects & web::CoreSettings::EFFECT_CONNECTIVITY) {
@@ -1340,6 +1354,8 @@ bool MainWindow::handleClosing() {
 			// Nothing may touch hubs while the windows go away.
 			web::WebServerManager::getInstance()->setCoreExecutor([](std::function<void ()>) { });
 			web::WebServerManager::getInstance()->setWindowHandlers({ });
+			// The chats of the web API stay when the windows close for the exit.
+			PrivateFrame::windowListener = nullptr;
 			web::SettingApi::setCoreSettingsChanged(nullptr);
 			geoUpdater.stop();
 			saveWindowSettings();
@@ -2484,6 +2500,9 @@ void MainWindow::handleWhatsThis() {
 void MainWindow::on(PrivateChatManagerListener::PrivateMessage, const ChatMessage& message, const HintedUser& user,
 	const string& connectionToken, bool fromBot) noexcept
 {
+	// The web API's chats have the messages of direct connections too.
+	web::WebServerManager::getInstance()->privateChatDirectMessage(message, user);
+
 	callAsync([this, message, user, connectionToken, fromBot] {
 		if(closing()) {
 			PrivateChatManager::getInstance()->releasePMConn(user.user, connectionToken, true);

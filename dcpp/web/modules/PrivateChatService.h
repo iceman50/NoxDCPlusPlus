@@ -19,6 +19,7 @@
 #define DCPLUSPLUS_DCPP_WEB_PRIVATE_CHAT_SERVICE_H
 
 #include <dcpp/core/Speaker.h>
+#include <dcpp/user/HintedUser.h>
 #include <dcpp/user/User.h>
 #include <dcpp/web/modules/HubService.h>
 
@@ -78,9 +79,11 @@ public:
 };
 
 /**
- * The private chats of the web API. A chat starts when somebody sends a private message, or when the API opens
- * one; it stays until the API closes it. (A client window that shows the same conversation is separate: both see
- * the messages.) Messages that come over a direct (CCPM) connection are not followed.
+ * The private chats of the web API. A chat starts when somebody sends a private message, when the API opens one,
+ * or when the client opens a private chat window; it stays until the API or that window closes it. With the
+ * client's windows (WebServerManager::WindowHandlers) the API's chats and the windows go together: opening or
+ * closing one opens or closes the other, and messages go out as the window sends them. Messages over a direct
+ * (CCPM) connection come in through directMessage, from the client that shows them.
  */
 class PrivateChatService : public Speaker<PrivateChatServiceListener>, private HubServiceListener {
 public:
@@ -96,14 +99,22 @@ public:
 	std::vector<PrivateChatEntry::Ptr> getChats() const;
 	PrivateChatEntry::Ptr find(const std::string& cid) const;
 
-	/** Open a chat with the user; null when there is one already. */
+	/** Open a chat with the user, or return the one there is (created says which); null when there are too many. */
 	PrivateChatEntry::Ptr open(const UserPtr& user, const std::string& hubUrl, bool* created = nullptr);
 	bool close(const std::string& cid);
 	/** Change the hub the messages go through. */
 	bool setHubUrl(const std::string& cid, const std::string& hubUrl);
 
+	/** The client opened a private chat window (or moved one to another hub): the API has the chat too. */
+	void windowOpened(const HintedUser& user);
+	/** A private message that came or went over a direct (CCPM) connection; any thread. */
+	void directMessage(const ChatMessage& message, const HintedUser& user);
+
 	/** Send a message to the user of the chat, on the core thread. @throws std::runtime_error with the reason */
 	void sendMessage(const std::string& cid, const std::string& text, bool thirdPerson);
+	/** Send a message to the user (on the core thread) as their private chat window does when one is open, else
+	 * through the hub. @throws std::runtime_error with the reason */
+	void sendMessage(const HintedUser& user, const std::string& text, bool thirdPerson);
 	void postCommand(const PrivateChatEntry::Ptr& chat, const json& command) { fire(PrivateChatServiceListener::ChatCommand(), chat, command); }
 	/** @param owner for a message to one session only (not kept in the chat): its owner id (see chatOwnerId) */
 	ChatEntryPtr addStatus(const PrivateChatEntry::Ptr& chat, const std::string& text, LogMessage::Severity severity,
@@ -114,6 +125,8 @@ private:
 	void on(HubServiceListener::UserAdded, const HubEntry::Ptr& hub, const HubUserPtr& user) noexcept override;
 	void on(HubServiceListener::UserRemoved, const HubEntry::Ptr& hub, const HubUserPtr& user) noexcept override;
 
+	/** A private message of the hub, or one over a direct connection the hub's user list describes. */
+	void handleMessage(const HubEntry::Ptr& hub, const ChatMessage& message);
 	void userChanged(const std::string& cid);
 
 	WebServerManager* const server;

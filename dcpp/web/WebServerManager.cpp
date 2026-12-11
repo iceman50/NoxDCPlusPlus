@@ -177,6 +177,24 @@ WebServerManager::~WebServerManager() {
 	userManager.removeListener(watcher.get());
 }
 
+void WebServerManager::privateChatWindowOpened(const HintedUser& user) {
+	if(running && user.user) {
+		privateChats.windowOpened(user);
+	}
+}
+
+void WebServerManager::privateChatWindowClosed(const UserPtr& user) {
+	if(running && user) {
+		privateChats.close(user->getCID().toBase32());
+	}
+}
+
+void WebServerManager::privateChatDirectMessage(const ChatMessage& message, const HintedUser& user) {
+	if(running) {
+		privateChats.directMessage(message, user);
+	}
+}
+
 // ---- Setup ---------------------------------------------------------------------------------------
 
 void WebServerManager::setConfigDir(const std::string& dir) {

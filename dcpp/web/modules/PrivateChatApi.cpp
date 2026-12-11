@@ -112,7 +112,16 @@ void PrivateChatSessionApi::onTextCommand(const json& command) {
 int PrivateChatSessionApi::handleUpdateChat(ApiRequest& request) {
 	const auto url = JsonUtil::getOptionalField<std::string>("hub_url", request.getRequestBody());
 	if(url) {
-		session->getServer()->getPrivateChatService().setHubUrl(chat->getId(), *url);
+		auto* server = session->getServer();
+		server->getPrivateChatService().setHubUrl(chat->getId(), *url);
+		// The chat's window moves to the hub too.
+		const HintedUser user(chat->getUser(), *url);
+		server->runOnCore([server, user] {
+			const auto windows = server->getWindowHandlers();
+			if(windows.openPrivateChat) {
+				windows.openPrivateChat(user);
+			}
+		});
 	}
 	return status::no_content;
 }
@@ -328,7 +337,18 @@ int PrivateChatApi::handleGetChat(ApiRequest& request) {
 }
 
 int PrivateChatApi::handleDeleteChat(ApiRequest& request) {
-	getService().close(getChild(request)->getChat()->getId());
+	const auto chat = getChild(request)->getChat();
+	getService().close(chat->getId());
+
+	// Its window closes too.
+	auto* server = session->getServer();
+	const auto user = chat->getUser();
+	server->runOnCore([server, user] {
+		const auto windows = server->getWindowHandlers();
+		if(windows.closePrivateChat) {
+			windows.closePrivateChat(user);
+		}
+	});
 	return status::no_content;
 }
 
@@ -355,6 +375,16 @@ int PrivateChatApi::handlePostChat(ApiRequest& request) {
 
 	addChild(chat);
 	request.setResponseBody(serializeChat(chat));
+
+	// The client shows the chat in a window, as if the user had opened it there.
+	auto* server = session->getServer();
+	const HintedUser user(input.user, input.hubUrl);
+	server->runOnCore([server, user] {
+		const auto windows = server->getWindowHandlers();
+		if(windows.openPrivateChat) {
+			windows.openPrivateChat(user);
+		}
+	});
 	return status::ok;
 }
 
@@ -364,12 +394,12 @@ int PrivateChatApi::handlePostMessage(ApiRequest& request) {
 	const auto text = JsonUtil::getField<std::string>("text", body, false);
 	const auto thirdPerson = JsonUtil::getOptionalFieldDefault<bool>("third_person", body, false);
 
-	const auto cid = input.user->getCID().toBase32();
 	const auto hubUrl = input.hubUrl;
 	auto* server = session->getServer();
 	fireOutgoingHook(*server, input.user, hubUrl, text, thirdPerson);
-	return answerFromCore(request, [server, cid, hubUrl, text, thirdPerson]() -> json {
-		server->getHubService().sendPrivateMessage(cid, hubUrl, text, thirdPerson);
+	const HintedUser user(input.user, hubUrl);
+	return answerFromCore(request, [server, user, text, thirdPerson]() -> json {
+		server->getPrivateChatService().sendMessage(user, text, thirdPerson);
 		return json();
 	});
 }

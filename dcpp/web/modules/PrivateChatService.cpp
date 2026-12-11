@@ -49,6 +49,16 @@ PrivateChatService::~PrivateChatService() {
 void PrivateChatService::start() {
 	if(!running.exchange(true)) {
 		server->getHubService().addListener(this);
+
+		// The private chat windows that are open already have their chats from the start.
+		server->runOnCore([this] {
+			const auto windows = server->getWindowHandlers();
+			if(running && windows.privateChats) {
+				for(const auto& user: windows.privateChats()) {
+					windowOpened(user);
+				}
+			}
+		});
 	}
 }
 
@@ -143,13 +153,36 @@ bool PrivateChatService::setHubUrl(const std::string& cid, const std::string& hu
 	return true;
 }
 
+void PrivateChatService::windowOpened(const HintedUser& user) {
+	if(!running || !user.user) {
+		return;
+	}
+
+	bool created = false;
+	auto chat = open(user.user, user.hint, &created);
+	if(chat && !created && !user.hint.empty() && !hubHintsEqual(chat->getHubUrl(), user.hint)) {
+		setHubUrl(chat->getId(), user.hint);
+	}
+}
+
 void PrivateChatService::sendMessage(const std::string& cid, const std::string& text, bool thirdPerson) {
 	auto chat = find(cid);
 	if(!chat) {
 		throw std::runtime_error("The chat was not found");
 	}
 
-	server->getHubService().sendPrivateMessage(cid, chat->getHubUrl(), text, thirdPerson);
+	sendMessage(HintedUser(chat->getUser(), chat->getHubUrl()), text, thirdPerson);
+}
+
+void PrivateChatService::sendMessage(const HintedUser& user, const std::string& text, bool thirdPerson) {
+	// The window sends it as if it was typed there: over its direct connection when it has one, and the
+	// message comes back to the chat as the window's own messages do.
+	const auto windows = server->getWindowHandlers();
+	if(windows.sendPrivateMessage && windows.sendPrivateMessage(user, text, thirdPerson)) {
+		return;
+	}
+
+	server->getHubService().sendPrivateMessage(user.user->getCID().toBase32(), user.hint, text, thirdPerson);
 }
 
 ChatEntryPtr PrivateChatService::addStatus(const PrivateChatEntry::Ptr& chat, const std::string& text,
@@ -161,6 +194,33 @@ ChatEntryPtr PrivateChatService::addStatus(const PrivateChatEntry::Ptr& chat, co
 }
 
 void PrivateChatService::on(HubServiceListener::PrivateMessage, const HubEntry::Ptr& hub, const ChatMessage& message) noexcept {
+	handleMessage(hub, message);
+}
+
+void PrivateChatService::directMessage(const ChatMessage& message, const HintedUser& user) {
+	if(!running || !user.user) {
+		return;
+	}
+
+	// The users of a chat are described as a hub lists them: the hub of the connection, or another one the
+	// user is on. With the user on none of the API's hubs, the message can't be shown.
+	auto& hubs = server->getHubService();
+	auto hub = user.hint.empty() ? nullptr : hubs.findByUrl(user.hint);
+	if(!hub) {
+		if(auto cm = ClientManager::getInstance()) {
+			for(const auto& url: cm->getHubUrls(user.user->getCID())) {
+				if((hub = hubs.findByUrl(url))) {
+					break;
+				}
+			}
+		}
+	}
+	if(hub) {
+		handleMessage(hub, message);
+	}
+}
+
+void PrivateChatService::handleMessage(const HubEntry::Ptr& hub, const ChatMessage& message) {
 	// The other party: who wrote it, or for what we wrote, who it went to.
 	const bool fromSelf = message.from == ClientManager::getInstance()->getMe();
 	const auto& other = fromSelf ? message.to : message.replyTo;

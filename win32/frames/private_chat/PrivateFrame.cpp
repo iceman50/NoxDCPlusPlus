@@ -60,6 +60,7 @@ const string& PrivateFrame::getId() const { return id; }
 
 PrivateFrame::FrameMap PrivateFrame::frames;
 CriticalSection PrivateFrame::framesMutex;
+std::function<void (const HintedUser&, bool)> PrivateFrame::windowListener;
 
 namespace {
 
@@ -127,6 +128,63 @@ void PrivateFrame::openWindow(TabViewPtr parent, const HintedUser& replyTo_, con
 		frame->activate();
 	if(!msg.empty())
 		frame->sendMessage(msg);
+}
+
+void PrivateFrame::openInBackground(TabViewPtr parent, const HintedUser& user) {
+	if(!user.user) {
+		return;
+	}
+
+	const auto existing = isOpen(user.user);
+	openWindow(parent, user, Util::emptyStringT, Util::emptyString, false);
+	if(!existing) {
+		PrivateFrame* frame = nullptr;
+		{
+			Lock l(framesMutex);
+			auto i = frames.find(user.user);
+			if(i != frames.end()) {
+				frame = i->second;
+			}
+		}
+		if(frame) {
+			frame->setDirty(SettingsManager::BOLD_PM);
+		}
+	}
+}
+
+void PrivateFrame::closeWindow(const UserPtr& user) {
+	PrivateFrame* frame = nullptr;
+	{
+		Lock l(framesMutex);
+		auto i = frames.find(user);
+		if(i != frames.end()) {
+			frame = i->second;
+		}
+	}
+	if(frame) {
+		frame->close(true);
+	}
+}
+
+bool PrivateFrame::sendFromWindow(const HintedUser& user, const string& message, bool thirdPerson) {
+	PrivateFrame* frame = nullptr;
+	{
+		Lock l(framesMutex);
+		auto i = frames.find(user.user);
+		if(i != frames.end()) {
+			frame = i->second;
+		}
+	}
+	return frame && frame->sendMessage(Text::toT(message), thirdPerson, false, true);
+}
+
+vector<HintedUser> PrivateFrame::getOpenChats() {
+	vector<HintedUser> ret;
+	Lock l(framesMutex);
+	for(const auto& i: frames) {
+		ret.push_back(i.second->replyTo.getUser());
+	}
+	return ret;
 }
 
 bool PrivateFrame::privateSendNotice(TabViewPtr parent, const HintedUser& peer, const tstring& text) {
@@ -479,6 +537,10 @@ lastMessageTime(time(NULL))
 		updateOnlineStatus(true);
 	});
 
+	if(windowListener) {
+		windowListener(replyTo.getUser(), true);
+	}
+
 	addRecent();
 }
 
@@ -563,6 +625,9 @@ bool PrivateFrame::preClosing() {
 	ClientManager::getInstance()->removeListener(this);
 	ConnectionManager::getInstance()->removeListener(this);
 
+	if(windowListener) {
+		windowListener(replyTo.getUser(), false);
+	}
 	return true;
 }
 
@@ -903,6 +968,10 @@ void PrivateFrame::changeHub(const string& hubHint) {
 		}
 	}
 	updateOnlineStatus(true);
+
+	if(windowListener) {
+		windowListener(replyTo.getUser(), true);
+	}
 }
 
 void PrivateFrame::adoptPMConnection(const string& connectionToken) {

@@ -20,6 +20,7 @@
 
 #include <dcpp/core/Singleton.h>
 #include <dcpp/core/timer/TimerManager.h>
+#include <dcpp/user/HintedUser.h>
 #include <dcpp/web/FileServer.h>
 #include <dcpp/web/WebServerSettings.h>
 #include <dcpp/web/api/ApiModule.h>
@@ -196,9 +197,9 @@ public:
 	}
 
 	/**
-	 * What the client's windows do for the web API, so that a hub opened through it gets a window as if the user
-	 * had opened it there. All of them are called on the core thread (runOnCore). Without them (tests, a headless
-	 * run) the API opens hubs of its own, with no window.
+	 * What the client's windows do for the web API, so that a hub or a private chat opened through it gets a
+	 * window as if the user had opened it there. All of them are called on the core thread (runOnCore). Without
+	 * them (tests, a headless run) the API opens hubs of its own, with no window, and its chats stay its own.
 	 */
 	struct WindowHandlers {
 		/** Open the hub in a window that doesn't take the focus, and connect it. False when no window opened. */
@@ -207,6 +208,15 @@ public:
 		std::function<bool (Client* client)> closeHub;
 		/** Have the window of the hub follow a redirect to the address. False when no window has the hub. */
 		std::function<bool (Client* client, const std::string& url)> redirectHub;
+		/** Open a private chat window that doesn't take the focus, or move an open one to the hub. */
+		std::function<void (const HintedUser& user)> openPrivateChat;
+		/** Close the private chat window of the user. */
+		std::function<void (const UserPtr& user)> closePrivateChat;
+		/** Send a message as the user's private chat window does (through a direct connection when it has
+		 * one). False when no window has the user. */
+		std::function<bool (const HintedUser& user, const std::string& text, bool thirdPerson)> sendPrivateMessage;
+		/** The users of the private chat windows that are open. */
+		std::function<std::vector<HintedUser> ()> privateChats;
 	};
 
 	void setWindowHandlers(WindowHandlers h) {
@@ -218,6 +228,13 @@ public:
 		std::lock_guard<std::mutex> l(mutex);
 		return windowHandlers;
 	}
+
+	/** A private chat window opened (on the core thread), so the API's chats have it as well. */
+	void privateChatWindowOpened(const HintedUser& user);
+	/** A private chat window closed (on the core thread), so the API's chat closes as well. */
+	void privateChatWindowClosed(const UserPtr& user);
+	/** A private message that came or went over a direct (CCPM) connection, as the client got it; any thread. */
+	void privateChatDirectMessage(const ChatMessage& message, const HintedUser& user);
 
 private:
 	friend class Singleton<WebServerManager>;

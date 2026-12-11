@@ -1934,6 +1934,10 @@ struct FakeWindows {
 	std::vector<string> openedHubs;
 	std::vector<Client*> closedHubs;
 	std::vector<std::pair<Client*, string>> redirects;
+	std::vector<HintedUser> openedChats;
+	std::vector<UserPtr> closedChats;
+	std::vector<std::pair<HintedUser, string>> sent;
+	std::vector<HintedUser> openChats;
 
 	static WebServerManager::WindowHandlers handlers(const std::shared_ptr<FakeWindows>& w) {
 		WebServerManager::WindowHandlers h;
@@ -1961,6 +1965,23 @@ struct FakeWindows {
 			ClientManager::getInstance()->putClient(c);
 			ClientManager::getInstance()->getClient(url);
 			return true;
+		};
+		h.openPrivateChat = [w](const HintedUser& user) {
+			std::lock_guard<std::mutex> l(w->mutex);
+			w->openedChats.push_back(user);
+		};
+		h.closePrivateChat = [w](const UserPtr& user) {
+			std::lock_guard<std::mutex> l(w->mutex);
+			w->closedChats.push_back(user);
+		};
+		h.sendPrivateMessage = [w](const HintedUser& user, const string& text, bool) {
+			std::lock_guard<std::mutex> l(w->mutex);
+			w->sent.emplace_back(user, text);
+			return true;
+		};
+		h.privateChats = [w] {
+			std::lock_guard<std::mutex> l(w->mutex);
+			return w->openChats;
 		};
 		return h;
 	}
@@ -2024,6 +2045,80 @@ TEST_F(webhubs, hubs_the_api_opens_get_windows_that_close_and_redirect_them) {
 	EXPECT_TRUE(waitUntil([&] { return s.call("GET", "hubs")["data"].empty(); }));
 
 	manager().setWindowHandlers({ });
+}
+
+TEST_F(webhubs, private_chats_go_with_the_windows_of_the_client) {
+	auto w = std::make_shared<FakeWindows>();
+	auto* client = ClientManager::getInstance()->getClient("dchub://127.0.0.1:1");
+	client->emulateCommand("$MyINFO $ALL alice a<DCPP V:1.0,M:A,H:1/0/0,S:3>$ $LAN(T3)\x01$$1$");
+	client->emulateCommand("$MyINFO $ALL bob b<DCPP V:1.0,M:A,H:1/0/0,S:3>$ $LAN(T3)\x01$$1$");
+	auto alice = ClientManager::getInstance()->findUser("alice", "dchub://127.0.0.1:1");
+	auto bob = ClientManager::getInstance()->findUser("bob", "dchub://127.0.0.1:1");
+	ASSERT_TRUE(alice && bob);
+	const auto aliceCid = alice->getCID().toBase32();
+	const auto bobCid = bob->getCID().toBase32();
+
+	// A window open before the server starts has its chat from the start.
+	w->openChats.emplace_back(bob, "dchub://127.0.0.1:1");
+	manager().setWindowHandlers(FakeWindows::handlers(w));
+	startServer();
+	WsClient s;
+	ASSERT_TRUE(s.open(port));
+	ASSERT_EQ(200, s.call("POST", "sessions/authorize", { { "username", "admin" }, { "password", "secret-password" } })["code"]);
+	for(auto name: { "private_chat_created", "private_chat_removed", "private_chat_message" }) {
+		ASSERT_EQ(204, s.call("POST", string("private_chat/listeners/") + name)["code"]);
+	}
+	EXPECT_EQ(200, s.call("GET", "private_chat/" + bobCid)["code"]);
+
+	// Opening a chat opens its window.
+	auto opened = s.call("POST", "private_chat", { { "user", { { "cid", aliceCid }, { "hub_url", "dchub://127.0.0.1:1" } } } });
+	ASSERT_EQ(200, opened["code"]) << opened.dump();
+	ASSERT_EQ(1u, w->openedChats.size());
+	EXPECT_EQ(alice, w->openedChats[0].user);
+	EXPECT_EQ("dchub://127.0.0.1:1", w->openedChats[0].hint);
+
+	// Messages go out as the window sends them (the hub isn't even connected).
+	const string path = "private_chat/" + aliceCid;
+	EXPECT_EQ(204, s.call("POST", path + "/chat_message", { { "text", "hi" } })["code"]);
+	EXPECT_EQ(204, s.call("POST", "private_chat/chat_message", { { "user", { { "cid", bobCid }, { "hub_url", "dchub://127.0.0.1:1" } } }, { "text", "yo" } })["code"]);
+	ASSERT_EQ(2u, w->sent.size());
+	EXPECT_EQ(alice, w->sent[0].first.user);
+	EXPECT_EQ("hi", w->sent[0].second);
+	EXPECT_EQ(bob, w->sent[1].first.user);
+
+	// Moving the chat to another hub moves the window; closing it closes the window.
+	EXPECT_EQ(204, s.call("PATCH", path, { { "hub_url", "dchub://127.0.0.1:2" } })["code"]);
+	ASSERT_EQ(2u, w->openedChats.size());
+	EXPECT_EQ("dchub://127.0.0.1:2", w->openedChats[1].hint);
+	EXPECT_EQ(204, s.call("DELETE", path)["code"]);
+	ASSERT_EQ(1u, w->closedChats.size());
+	EXPECT_EQ(alice, w->closedChats[0]);
+	ASSERT_FALSE(s.event("private_chat_removed").is_null());
+
+	// A window that opens or closes opens or closes the chat.
+	manager().privateChatWindowOpened(HintedUser(alice, "dchub://127.0.0.1:1"));
+	auto created = s.event("private_chat_created");
+	ASSERT_FALSE(created.is_null());
+	EXPECT_EQ(aliceCid, created["data"]["id"]);
+	manager().privateChatWindowClosed(alice);
+	auto removed = s.event("private_chat_removed");
+	ASSERT_FALSE(removed.is_null());
+	EXPECT_EQ(aliceCid, removed["data"]["id"]);
+	EXPECT_EQ(404, s.call("GET", path)["code"]);
+
+	// A message over a direct connection comes to the chat.
+	Identity sender(alice, 0);
+	sender.setNick("alice");
+	manager().privateChatDirectMessage(ChatMessage("direct hello", sender, ClientManager::getInstance()->getMe(), alice,
+		false, 0, false, "me"), HintedUser(alice, "dchub://127.0.0.1:1"));
+	auto message = s.event("private_chat_message");
+	ASSERT_FALSE(message.is_null());
+	EXPECT_EQ(aliceCid, message["id"]);
+	EXPECT_EQ("direct hello", message["data"]["text"]);
+	EXPECT_EQ("alice", message["data"]["from"]["nick"]);
+
+	manager().setWindowHandlers({ });
+	ClientManager::getInstance()->putClient(client);
 }
 
 TEST_F(webhubs, connectivity_status_and_the_users_module) {

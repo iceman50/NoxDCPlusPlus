@@ -407,9 +407,14 @@ own and download files and folders from them, show the running transfers, and ma
 favorite hubs, the most used settings and the web accounts. Choosing a user in a hub's user list lets you send a
 message, browse their files or ignore them. A hub's page can add the hub to the favorite hubs. A favorite hub's
 address needs no <untranslated>dchub://</untranslated> in front, as in DC++ (an address with no scheme is an NMDC hub).</p>
-<p><b>Hubs in both.</b> A hub opened in the web interface opens in a window of DC++ too, as if it had been opened
-there; the window doesn't take the focus, and its tab is marked. Closing a hub in the web interface closes its
-window, and following a redirect there moves the window to the new address.</p>
+<p><b>Hubs and private chats in both.</b> A hub or a private chat opened in the web interface opens in a window of
+DC++ too, as if it had been opened there; the window doesn't take the focus, and its tab is marked. Closing a hub in
+the web interface closes its window, and following a redirect there moves the window to the new address. A private
+chat goes with its window: opening or closing one opens or closes the other, the web interface has the private chat
+windows opened in DC++, with the messages of direct encrypted chats, and a message sent from the web interface goes
+out as one typed in the window does (through its direct encrypted connection when it has one). A private message
+that arrives opens a window only as DC++'s own settings say (<b>Open private messages in their own window</b> and
+the like in Settings > Windows); the web interface has the chat either way.</p>
 <p>An account sees only the pages its rights allow, apart from
 <b>Appearance</b>, which every account has: it chooses the style (Standard, Classic like the desktop program,
 Terminal or Soft), the colors and light or dark. That is kept in the browser, so each device can look its own
@@ -470,7 +475,8 @@ queue, search, file lists, viewed files, share, hashing, transfers, connectivity
 settings of the server and the web accounts. A few things the AirDC++ API offers are not here, mostly because this
 client has no such feature: running extensions (the list of extensions is always empty and none can be
 installed), share profiles made in the web interface (the profiles it shows are the default one and one for each
-set of folders a favorite hub shares; change them in the favorite hubs) and direct (CCPM) chat connections. Filtering
+set of folders a favorite hub shares; change them in the favorite hubs) and starting or ending direct (CCPM) chat
+connections (their messages are shown and sent; start them in the private chat window). Filtering
 a list by regular expression works without back-references, and looks at the first 1024 bytes of each text.
 Programs can take part in what the client does through <em>hooks</em>: a program that is connected
 over a WebSocket subscribes to a hook, and the client then asks it before it sends a chat message or a private
