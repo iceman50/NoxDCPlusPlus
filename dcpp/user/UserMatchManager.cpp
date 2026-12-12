@@ -314,6 +314,16 @@ void UserMatchManager::on(SettingsManagerListener::Load, SimpleXML& xml) noexcep
 
 			xml.stepOut();
 
+			// The matchers this program adds are named after it, and the themes give them their colors by name: give
+			// the ones that came from DC++ the names that this program gives them.
+			if(match.isSet(UserMatch::PREDEFINED)) {
+				for(const string base: { "Favorite users", "Operators" }) {
+					if(match.name == base + " (added by DC++)") {
+						match.name = base + " (added by " APPNAME ")";
+					}
+				}
+			}
+
 			newList.push_back(std::move(match));
 		}
 

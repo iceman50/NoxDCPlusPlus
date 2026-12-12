@@ -109,6 +109,8 @@ The portable package stores data beside NoxDCPlusPlus.exe. The installer keeps
 settings in %APPDATA%\NoxDC++ and runtime data in %LOCALAPPDATA%\NoxDC++.
 For an executable-only replacement, retain your existing noxboot.xml and
 supporting data. An explicit ConfigPath in noxboot.xml is honored.
+To bring settings over from DC++, accept the offer NoxDC++ makes at its first start,
+or start it with /import "<folder of DC++>".
 ''' , 'GeoLite2-NOTICE.txt': notice,
          'noxboot.xml': (root / 'noxboot.xml').read_text(encoding='utf-8')}
 boot = ET.fromstring(extra['noxboot.xml'])

@@ -251,6 +251,16 @@ void Util::migrate(const string& file) {
 	File::renameFile(old, file);
 }
 
+string Util::getLegacyProfilePath(bool local) {
+#ifdef _WIN32
+	const auto path = getKnownFolderPath(local ? localAppData : roamingAppData);
+	return path.empty() ? path : path + "\\DC++\\";
+#else
+	(void)local;
+	return string();
+#endif
+}
+
 void Util::loadBootConfig() {
 	// Load boot settings
 	try {

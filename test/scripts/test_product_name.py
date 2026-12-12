@@ -27,10 +27,17 @@ ALLOWED = {
     # The credit and the licenses.
     "COPYING.TXT": 1,
     "License.txt": 1,
-    "README.md": 9,
+    "README.md": 14,
     "dwt/License.txt": 1,
     "dwt/readme.txt": 1,
     "win32/dialog/AboutDlg.cpp": 1,
+    # Importing the settings of DC++.
+    "dcpp/user/UserMatchManager.cpp": 1,
+    "dcpp/util/Util.cpp": 1,
+    "help/faq_install.html": 10,
+    "help/faq_settings_files.html": 1,
+    "scripts/package-release.py": 2,
+    "win32/main.cpp": 9,
     # Other clients, the history of DC++ and its own pages.
     "help/faq_plusplus_tag.html": 5,
     "help/faq_slowdownload.html": 1,

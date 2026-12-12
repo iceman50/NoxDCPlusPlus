@@ -11,11 +11,14 @@
 
 #include <dcpp/connectivity/ConnectivityManager.h>
 #include <dcpp/core/io/File.h>
+#include <dcpp/core/timer/TimerManager.h>
+#include <dcpp/hub/ClientManager.h>
 #include <dcpp/user/CID.h>
 #include <dcpp/favorites/HubEntry.h>
 #include <dcpp/events/LogManager.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/transfer/private/PrivateTransferProtocol.h>
+#include <dcpp/user/UserMatchManager.h>
 #include <dcpp/util/Util.h>
 
 using namespace dcpp;
@@ -380,6 +383,31 @@ TEST_F(SettingsMigrationTest, brings_a_file_of_dcpp_up_to_date_and_keeps_its_ide
 	const auto saved = File(path, File::READ, File::OPEN).read();
 	EXPECT_NE(string::npos, saved.find("<NoxDCPlusPlus>"));
 	EXPECT_EQ(string::npos, saved.find("<DCPlusPlus>"));
+	File::deleteFile(path);
+}
+
+TEST_F(SettingsMigrationTest, gives_the_user_styles_of_dcpp_the_names_the_themes_use)
+{
+	const auto path = Util::getTempPath() + "dcpp-test-import-user-styles.xml";
+	File(path, File::WRITE, File::CREATE | File::TRUNCATE).write(
+		"<DCPlusPlus><Settings/><UserMatches>"
+		"<UserMatch Name=\"Operators (added by DC++)\" Predefined=\"1\" Ops=\"1\"/>"
+		"<UserMatch Name=\"Friends (added by DC++)\"/>"
+		"</UserMatches></DCPlusPlus>");
+	// Setting the list of user styles refreshes the users of the hubs.
+	TimerManager::newInstance();
+	ClientManager::newInstance();
+	UserMatchManager::newInstance();
+	SettingsManager::getInstance()->load(path);
+	const auto list = UserMatchManager::getInstance()->getList();
+	UserMatchManager::deleteInstance();
+	ClientManager::deleteInstance();
+	TimerManager::deleteInstance();
+
+	ASSERT_EQ(2u, list.size());
+	EXPECT_EQ("Operators (added by NoxDC++)", list[0].name);
+	// Only the styles the program added itself are renamed.
+	EXPECT_EQ("Friends (added by DC++)", list[1].name);
 	File::deleteFile(path);
 }
 

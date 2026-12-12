@@ -127,6 +127,10 @@ public:
 	/** Migrate from pre-localmode config location */
 	static void migrate(const string& file);
 
+	/** The folder that DC++ makes for its settings (or, with local = true, for its other data) in the profile of the user,
+	for importing from it; empty when there is none. Ends with a path separator. */
+	static string getLegacyProfilePath(bool local);
+
 	/** Path of file lists */
 	static string getListPath() { return getPath(PATH_FILE_LISTS); }
 	/** Path of hub lists */

@@ -29,5 +29,27 @@ If you didn't use the installer (you use the portable NoxDC++ version): you can 
 Just install the new version (or unpack the .zip) in the directory your old version was in. Your old settings, queue and favorites will still be used by the new version.
 </p>
 
+<h1 id="import">How do I bring my settings over from DC++?</h1>
+<p>
+NoxDC++ is based on DC++ and can copy its settings: the settings themselves, favorite hubs and users, the download
+queue, your certificate, the hashes of your shared files and the themes, emoticons and icon packs you added. Copying
+changes none of the files of DC++. Close DC++ before you copy.
+</p>
+<ul>
+  <li>When NoxDC++ starts for the first time, it looks for the settings of DC++ in its own program folder, and then
+  among those DC++ keeps in your user profile. When it finds them, it asks whether to copy them.</li>
+  <li>Otherwise, for example for a portable copy of DC++, start NoxDC++ with
+  <untranslated><code>/import "&lt;folder&gt;"</code></untranslated>, giving the folder that holds
+  <untranslated>DCPlusPlus.xml</untranslated>. If NoxDC++ already has settings it asks before replacing them, and keeps
+  each file it replaces with .bak added to its name.</li>
+  <li>When a portable NoxDC++ is unpacked into the folder of a portable DC++, it offers at its first start to use the settings
+  there. It adds <untranslated>NoxDCPlusPlus.xml</untranslated> for that, and from then on the two programs share the
+  other files in the folder (favorite hubs, download queue, certificate and file hashes), which NoxDC++ changes. To
+  leave those of DC++ alone, choose Cancel and give NoxDC++ a folder of its own.</li>
+</ul>
+<p>
+NoxDC++ keeps the identity that DC++ had (the CID), so that hubs see the same user. Don't use both on the same hub at
+the same time.
+</p>
 </body>
 </html>

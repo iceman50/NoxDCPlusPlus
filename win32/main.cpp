@@ -38,6 +38,7 @@
 #include <dcpp/connectivity/WindowsFirewall.h>
 #include <dcpp/core/localization/ResourceManager.h>
 #include <dcpp/core/version.h>
+#include <dcpp/settings/ProfileImport.h>
 
 #include <dwt/Application.h>
 
@@ -73,6 +74,147 @@ void term_handler() {
 	old_handler();
 }
 #endif
+
+namespace {
+
+// The folder given with /import "<folder>"; false when the switch isn't there. dwt's parser drops backslashes, so
+// the arguments are split the way Windows splits them.
+bool importArgument(tstring& folder) {
+	int count = 0;
+	auto args = ::CommandLineToArgvW(::GetCommandLineW(), &count);
+	if(!args) {
+		return false;
+	}
+
+	bool found = false;
+	for(int i = 1; i < count && !found; ++i) {
+		if(::lstrcmpiW(args[i], L"/import") == 0) {
+			found = true;
+			if(i + 1 < count) {
+				folder = args[i + 1];
+				// "C:\folder\" ends in an escaped quote rather than in the end of the argument.
+				if(!folder.empty() && folder.back() == L'"') {
+					folder.back() = L'\\';
+				}
+			}
+		}
+	}
+
+	::LocalFree(args);
+	return found;
+}
+
+int importMessage(const tstring& text, UINT flags) {
+	return ::MessageBox(nullptr, text.c_str(), _T(APPNAME), flags | MB_SETFOREGROUND);
+}
+
+tstring importList(const StringList& names) {
+	tstring ret;
+	for(const auto& name: names) {
+		ret += _T("\n") + Text::toT(name);
+	}
+	return ret;
+}
+
+// Settings of DC++ are offered at the first start, and /import "<folder>" brings them over on request. This runs
+// before anything reads or writes the profile of this program. False: the user wants the program closed.
+bool importProfile() {
+	tstring folder;
+	const bool requested = importArgument(folder);
+
+	const auto config = Util::getPath(Util::PATH_USER_CONFIG);
+	const auto local = Util::getPath(Util::PATH_USER_LOCAL);
+	const bool hasSettings = ProfileImport::hasSettings(config);
+	if(!requested && hasSettings) {
+		return true;
+	}
+
+	bindtextdomain(PACKAGE, LOCALEDIR);
+	bind_textdomain_codeset(PACKAGE, "UTF-8");
+	textdomain(PACKAGE);
+
+	// Settings of DC++ right here (this program was unpacked or installed over a portable DC++) go before those in
+	// AppData. The program folder is also the settings folder in the portable layout, but not with the installer's default.
+	const auto program = Util::getPath(Util::PATH_GLOBAL_CONFIG);
+	auto source = ProfileImport::describe(requested ? Text::fromT(folder) : config);
+	if(!requested && source.empty()) {
+		source = ProfileImport::describe(program);
+	}
+	if(!requested && source.empty()) {
+		source = ProfileImport::findDefault();
+	}
+	if(source.empty()) {
+		if(requested) {
+			importMessage(str(TF_("There are no DC++ settings in \"%1%\". Give the folder that holds DCPlusPlus.xml.") % folder),
+				MB_OK | MB_ICONWARNING);
+		}
+		return true;
+	}
+
+	// DC++ in the folder of this program: both work on the same favorite hubs, queue and hashes.
+	const bool shared = ProfileImport::sameFolder(source.config, config);
+	if(shared) {
+		while(ProfileImport::isRunning(source)) {
+			if(importMessage(T_("DC++ is running from the folder of NoxDC++. Close it and choose Retry, or choose Cancel to close NoxDC++."),
+				MB_RETRYCANCEL | MB_ICONWARNING) != IDRETRY)
+			{
+				return false;
+			}
+		}
+	}
+
+	ProfileImport::Options options;
+	// Themes and packages in the program folder are found there; a copy in the settings folder would double them.
+	options.packages = !ProfileImport::sameFolder(source.config, program);
+	if(!requested && shared) {
+		const auto answer = importMessage(str(TF_("The folder of NoxDC++ holds the settings of DC++:\n%1%\n\nUse them in NoxDC++?\n\n"
+			"Yes: DCPlusPlus.xml is copied to NoxDCPlusPlus.xml, and stays as it is.\n"
+			"No: NoxDC++ starts with new settings.\n"
+			"Cancel: NoxDC++ closes and nothing is changed.\n\n"
+			"With Yes or No, NoxDC++ takes over the other files here (favorite hubs, download queue, certificate, file hashes) "
+			"and changes them. To leave those of DC++ alone, choose Cancel, unpack NoxDC++ into a folder of its own and start "
+			"it there with /import.") % Text::toT(source.config)), MB_YESNOCANCEL | MB_ICONQUESTION);
+		if(answer != IDYES) {
+			return answer == IDNO;
+		}
+	} else if(!requested) {
+		if(importMessage(str(TF_("The settings of DC++ are in %1%.\n\nCopy them to NoxDC++? Settings, favorite hubs, "
+			"the download queue, your certificate and the hashes of your files are copied. Nothing in the folder of DC++ "
+			"is changed.\n\nDon't use DC++ and NoxDC++ on the same hub at the same time: they are the same user there.")
+			% Text::toT(source.config)), MB_YESNO | MB_ICONQUESTION) != IDYES)
+		{
+			return true;
+		}
+	} else if(hasSettings) {
+		if(importMessage(str(TF_("NoxDC++ already has settings in %1%.\n\nReplace them with those of DC++ from %2%? "
+			"Each file that is replaced is kept with .bak added to its name.")
+			% Text::toT(config) % Text::toT(source.config)), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
+		{
+			return true;
+		}
+		options.overwrite = true;
+	}
+
+	while(ProfileImport::isRunning(source)) {
+		if(importMessage(T_("DC++ is running. Close it and choose Retry to copy everything.\n\nCancel goes on without "
+			"the hashes of your files, which means that your share is hashed again."), MB_RETRYCANCEL | MB_ICONWARNING) != IDRETRY)
+		{
+			break;
+		}
+	}
+
+	const auto result = ProfileImport::import(source, config, local, options);
+	if(!result.failed.empty()) {
+		importMessage(T_("These could not be copied:") + importList(result.failed), MB_OK | MB_ICONWARNING);
+	} else if(requested) {
+		importMessage(str(TF_("Copied from %1%:") % Text::toT(source.config)) + importList(result.copied),
+			MB_OK | MB_ICONINFORMATION);
+	}
+	// Without its settings, a program in the folder of DC++ would go on to change DC++'s other files for nothing.
+	return result.settings || !shared;
+}
+
+} // namespace
 
 int dwtMain(dwt::Application& app) {
 #ifdef _DEBUG
@@ -118,6 +260,13 @@ int dwtMain(dwt::Application& app) {
 	SingleInstance dcapp(Text::toT(string("{NOXDCPLUSPLUS-F818801A-178D-46EC-9BFD-4078CFF4AA40}") + configPathHash).c_str());
 	if(dcapp.isRunning() && app.getCommandLine().getParams().size() > 1) {
 #endif
+		tstring folder;
+		if(importArgument(folder)) {
+			// The running program would ignore the switch; say why nothing was imported.
+			importMessage(T_("NoxDC++ is running. Close it, then start it with /import again."), MB_OK | MB_ICONWARNING);
+			return 1;
+		}
+
 		HWND hOther = NULL;
 		::EnumWindows(&searchOtherInstance, (LPARAM)&hOther);
 
@@ -146,6 +295,10 @@ int dwtMain(dwt::Application& app) {
 	}
 
 	try {
+		if(!importProfile()) {
+			return 0;
+		}
+
 		auto splash = new SplashWindow();
 
 		startup();
