@@ -17,9 +17,10 @@ NoxDC++ keeps its own settings and can run next to DC++:
 - A portable copy keeps its settings beside the executable.
 
 It can copy the settings of DC++: on its first start it offers the ones in the folder it is in, or else the ones DC++
-keeps in AppData, and `NoxDCPlusPlus.exe /import "<folder>"` takes them from any DC++ folder, such as a portable one.
-Settings, favorites, the download queue, your certificate and your file hashes come along; nothing in the DC++ folder is
-changed. NoxDC++ keeps the identity DC++ had, so don't use both on the same hub at the same time.
+keeps in AppData. `NoxDCPlusPlus.exe /import "<folder>"` takes them from any DC++ folder, such as a portable one, as
+does **File > Import DC++ settings** at any time. Settings, favorites, the download queue, your certificate and your
+file hashes come along; nothing in the DC++ folder is changed. NoxDC++ keeps the identity DC++ had, so don't use both
+on the same hub at the same time.
 
 Several new protocol features are off by default or opt-in. Most of the new limits and switches are under
 **Settings > Experimental**, and each option is documented in the help.

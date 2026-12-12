@@ -80,6 +80,8 @@ public:
 	virtual ~MainWindow();
 
 	void handleSettings();
+	/** File > Import DC++ settings: ask which ones, then close to import them at the next start. */
+	void handleImportSettings();
 	/** Open Settings on the page of this type. */
 	void openSettings(const std::type_info& page);
 

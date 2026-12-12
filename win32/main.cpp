@@ -78,8 +78,9 @@ void term_handler() {
 namespace {
 
 // The folder given with /import "<folder>"; false when the switch isn't there. dwt's parser drops backslashes, so
-// the arguments are split the way Windows splits them.
-bool importArgument(tstring& folder) {
+// the arguments are split the way Windows splits them. /replace beside it: the replacement of the settings this program
+// has already has been agreed to (File > Import DC++ settings).
+bool importArgument(tstring& folder, bool* replace = nullptr) {
 	int count = 0;
 	auto args = ::CommandLineToArgvW(::GetCommandLineW(), &count);
 	if(!args) {
@@ -87,8 +88,10 @@ bool importArgument(tstring& folder) {
 	}
 
 	bool found = false;
-	for(int i = 1; i < count && !found; ++i) {
-		if(::lstrcmpiW(args[i], L"/import") == 0) {
+	for(int i = 1; i < count; ++i) {
+		if(replace && ::lstrcmpiW(args[i], L"/replace") == 0) {
+			*replace = true;
+		} else if(!found && ::lstrcmpiW(args[i], L"/import") == 0) {
 			found = true;
 			if(i + 1 < count) {
 				folder = args[i + 1];
@@ -120,7 +123,8 @@ tstring importList(const StringList& names) {
 // before anything reads or writes the profile of this program. False: the user wants the program closed.
 bool importProfile() {
 	tstring folder;
-	const bool requested = importArgument(folder);
+	bool replace = false;
+	const bool requested = importArgument(folder, &replace);
 
 	const auto config = Util::getPath(Util::PATH_USER_CONFIG);
 	const auto local = Util::getPath(Util::PATH_USER_LOCAL);
@@ -186,7 +190,7 @@ bool importProfile() {
 			return true;
 		}
 	} else if(hasSettings) {
-		if(importMessage(str(TF_("NoxDC++ already has settings in %1%.\n\nReplace them with those of DC++ from %2%? "
+		if(!replace && importMessage(str(TF_("NoxDC++ already has settings in %1%.\n\nReplace them with those of DC++ from %2%? "
 			"Each file that is replaced is kept with .bak added to its name.")
 			% Text::toT(config) % Text::toT(source.config)), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
 		{
@@ -212,6 +216,28 @@ bool importProfile() {
 	}
 	// Without its settings, a program in the folder of DC++ would go on to change DC++'s other files for nothing.
 	return result.settings || !shared;
+}
+
+// Starts this program again to import from the folder, once this run has saved everything and closed.
+void restartToImport(const tstring& program, tstring folder) {
+	const auto shown = folder;
+	// A backslash before the closing quote would escape it.
+	if(!folder.empty() && folder.back() == _T('\\')) {
+		folder += _T('\\');
+	}
+	tstring command = _T("\"") + program + _T("\" /import \"") + folder + _T("\" /replace");
+
+	STARTUPINFO startup = { sizeof(startup) };
+	PROCESS_INFORMATION process = {};
+	if(::CreateProcess(program.c_str(), &command[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
+		// Its dialogs go in front, as those of this program did.
+		::AllowSetForegroundWindow(process.dwProcessId);
+		::CloseHandle(process.hThread);
+		::CloseHandle(process.hProcess);
+	} else {
+		importMessage(str(TF_("NoxDC++ could not be started again. To import the settings, start it with /import \"%1%\".") % shown),
+			MB_OK | MB_ICONWARNING);
+	}
 }
 
 } // namespace
@@ -355,6 +381,12 @@ int dwtMain(dwt::Application& app) {
 	UiServices::uninit();
 
 	shutdown();
+
+	if(!UiServices::importFolder.empty()) {
+		// The program that is started must not take this one for a running instance.
+		dcapp.release();
+		restartToImport(app.getModuleFileName(), UiServices::importFolder);
+	}
 
 	return 0;
 }

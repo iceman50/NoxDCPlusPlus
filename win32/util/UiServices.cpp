@@ -36,6 +36,7 @@ namespace UiServices {
 
 MainWindow* mainWindow = nullptr;
 tstring tth;
+tstring importFolder;
 void init() {
 	AppAppearance::init();
 	UiFonts::initDefault();

@@ -53,6 +53,7 @@
 #include <dcpp/core/classes/ScopedFunctor.h>
 #include <dcpp/core/crypto/PasswordHash.h>
 #include <dcpp/search/SearchManager.h>
+#include <dcpp/settings/ProfileImport.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/share/ShareManager.h>
 #include <dcpp/core/io/xml/SimpleXML.h>
@@ -75,6 +76,7 @@
 #include <dwt/widgets/Grid.h>
 #include <dwt/widgets/ComboBox.h>
 #include <dwt/widgets/Label.h>
+#include <dwt/widgets/LoadDialog.h>
 #include <dwt/widgets/MessageBox.h>
 #include <dwt/widgets/Notification.h>
 #include <dwt/widgets/Rebar.h>
@@ -441,6 +443,7 @@ void MainWindow::initMenu() {
 		file->appendSeparator();
 
 		file->appendItem(T_("Settings\tCtrl+F3"), [this] { handleSettings(); }, IconManager::menuIcon(IDI_SETTINGS));
+		file->appendItem(T_("Import DC++ settings..."), [this] { handleImportSettings(); });
 		file->appendSeparator();
 
 		file->appendItem(T_("GeoIP database update"), [this] { updateGeo(); });
@@ -1375,6 +1378,9 @@ bool MainWindow::handleClosing() {
 			DWORD id;
 			dcdebug("Starting stopper\n");
 			stopperThread = CreateThread(NULL, 0, &stopper, this, 0, &id);
+		} else {
+			// The program keeps running; a later exit must not import anything.
+			UiServices::importFolder.clear();
 		}
 		return false;
 	}
@@ -1841,6 +1847,44 @@ void MainWindow::handleActivate(bool active) {
 	if(w) {
 		w->setFocus();
 	}
+}
+
+void MainWindow::handleImportSettings() {
+	// Start where the settings of DC++ are likely to be: in the program folder, or in AppData.
+	auto source = ProfileImport::describe(Util::getPath(Util::PATH_GLOBAL_CONFIG));
+	if(source.empty()) {
+		source = ProfileImport::findDefault();
+	}
+
+	dwt::LoadDialog dialog(this);
+	dialog.setTitle(T_("Choose the DCPlusPlus.xml of DC++"));
+	dialog.addFilter(T_("Settings of DC++"), _T("DCPlusPlus.xml"));
+	if(!source.empty()) {
+		dialog.setInitialDirectory(Text::toT(source.config));
+	}
+	tstring file;
+	if(!dialog.open(file)) {
+		return;
+	}
+
+	const auto folder = Util::getFilePath(Text::fromT(file));
+	if(!ProfileImport::isProfile(folder)) {
+		dwt::MessageBox(this).show(str(TF_("There are no DC++ settings in \"%1%\". Give the folder that holds DCPlusPlus.xml.") %
+			Text::toT(folder)), Text::toT(appTitle), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
+		return;
+	}
+
+	if(dwt::MessageBox(this).show(str(TF_("Import the settings of DC++ from %1%?\n\n"
+		"NoxDC++ closes, copies them and starts again. The settings, favorite hubs, download queue, certificate and file "
+		"hashes of DC++ replace those of NoxDC++; each file that is replaced is kept with .bak added to its name.\n\n"
+		"Don't use DC++ and NoxDC++ on the same hub at the same time: they are the same user there.") % Text::toT(folder)),
+		Text::toT(appTitle), dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) != IDYES)
+	{
+		return;
+	}
+
+	UiServices::importFolder = Text::toT(folder);
+	close(true);
 }
 
 void MainWindow::checkGeoUpdate() {
@@ -2326,7 +2370,8 @@ bool MainWindow::confirmExit() {
 		return match;
 	}
 
-	return !SETTING(CONFIRM_EXIT) || dwt::MessageBox(this).show(T_("Really exit?"), Text::toT(appTitle),
+	// An import closes the program too, and has been confirmed already.
+	return !UiServices::importFolder.empty() || !SETTING(CONFIRM_EXIT) || dwt::MessageBox(this).show(T_("Really exit?"), Text::toT(appTitle),
 		dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) == IDYES;
 }
 

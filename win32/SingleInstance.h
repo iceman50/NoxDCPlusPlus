@@ -36,6 +36,12 @@ public:
 
 	~SingleInstance()
 	{
+		release();
+	}
+
+	/** Give up the name before this process ends, for a process that is started in its place. */
+	void release()
+	{
 		if(hMutex) {
 			CloseHandle(hMutex);
 			hMutex = NULL;

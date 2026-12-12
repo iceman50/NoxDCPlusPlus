@@ -25,6 +25,9 @@ class MainWindow;
 namespace UiServices {
 extern MainWindow* mainWindow;
 extern dwt::tstring tth;
+/** The folder of DC++ whose settings are to be imported once the program has closed (File > Import DC++ settings), or
+empty. The program then starts again, to import them before anything reads or writes its own. */
+extern dwt::tstring importFolder;
 void init();
 void uninit();
 void initFont();
