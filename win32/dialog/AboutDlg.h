@@ -23,7 +23,6 @@
 #include <string>
 
 #include <dcpp/forward.h>
-#include <dcpp/connection/http/HttpManagerListener.h>
 
 #include <dwt/widgets/ModalDialog.h>
 
@@ -32,7 +31,7 @@
 using std::string;
 using std::unique_ptr;
 
-class AboutDlg : public dwt::ModalDialog, private HttpManagerListener
+class AboutDlg : public dwt::ModalDialog
 {
 public:
 	AboutDlg(dwt::Widget* parent);
@@ -42,20 +41,12 @@ public:
 
 private:
 	GridPtr grid;
-	LabelPtr version;
 	TextBoxPtr runtimeInfo;
-
-	HttpConnection* c;
 
 	bool handleInitDialog();
 
 	void layout();
 
-	void completeDownload(bool success, const string& result);
-
-	// HttpManagerListener
-	void on(HttpManagerListener::Failed, HttpConnection*, const string&) noexcept;
-	void on(HttpManagerListener::Complete, HttpConnection*, OutputStream*) noexcept;
 };
 
 #endif // !defined(DCPLUSPLUS_WIN32_ABOUT_DLG_H)

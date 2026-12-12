@@ -31,7 +31,6 @@
 
 #include <dcpp/forward.h>
 
-#include <dcpp/connection/http/HttpManagerListener.h>
 #include <dcpp/events/LogManagerListener.h>
 #include <dcpp/private_chat/PrivateChatManagerListener.h>
 #include <dcpp/queue/QueueManagerListener.h>
@@ -49,7 +48,6 @@ using std::unique_ptr;
 class MainWindow :
 	public dwt::Window,
 	public AspectStatus<MainWindow>,
-	private HttpManagerListener,
 	private LogManagerListener,
 	private PrivateChatManagerListener,
 	private QueueManagerListener
@@ -149,12 +147,6 @@ private:
 		TIMER_GEO
 	};
 
-	enum {
-		CONN_VERSION,
-
-		CONN_LAST
-	};
-
 	RebarPtr rebar;
 	SplitterContainerPtr paned;
 	MenuPtr mainMenu;
@@ -176,8 +168,6 @@ private:
 	actually been created.
 	plugin GUID -> { command name -> pair<callback, icon path> } */
 	static unordered_map<string, map<tstring, pair<function<void ()>, tstring>, noCaseStringLess>> pluginCommands;
-
-	std::atomic<HttpConnection*> conns[CONN_LAST];
 
 	GeoIPUpdate geoUpdater;
 	HANDLE stopperThread;
@@ -298,7 +288,6 @@ private:
 	void fillLimiterMenu(Menu* menu, bool upload);
 	void statusMessage(time_t t, const string& m);
 
-	void completeVersionUpdate(bool success, const string& result);
 	void checkGeoUpdate();
 	void refreshGeo();
 	void updateGeo();
@@ -309,11 +298,6 @@ private:
 	void handleRestore();
 
 	static DWORD WINAPI stopper(void* p);
-
-	// HttpManagerListener
-	void on(HttpManagerListener::Failed, HttpConnection*, const string&) noexcept;
-	void on(HttpManagerListener::Complete, HttpConnection*, OutputStream*) noexcept;
-	void on(HttpManagerListener::ResetStream, HttpConnection*) noexcept;
 
 	// LogManagerListener
 	void on(LogManagerListener::Message, const LogMessagePtr& message) noexcept;

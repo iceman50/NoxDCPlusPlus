@@ -47,7 +47,6 @@
 #include <dcpp/favorites/FavoriteManager.h>
 #include <dcpp/core/io/File.h>
 #include <dcpp/core/geo/GeoManager.h>
-#include <dcpp/connection/http/HttpManager.h>
 #include <dcpp/events/LogManager.h>
 #include <dcpp/queue/QueueManager.h>
 #include <dcpp/core/localization/ResourceManager.h>
@@ -162,7 +161,6 @@ lockPending(false),
 lockedRebar(false),
 lockedStatus(false)
 {
-	// Project-owned links are intentionally not overridden by the upstream version.xml.
 	links.homepage = _T("https://github.com/iceman50/DCPlusPlus-Experimental");
 	links.bugs = _T("https://github.com/iceman50/DCPlusPlus-Experimental/issues");
 	links.community = _T("https://www.dcbase.org/");
@@ -221,11 +219,8 @@ lockedStatus(false)
 
 	layout();
 
-	for(auto& conn: conns) { conn = nullptr; }
-
 	PrivateChatManager::getInstance()->setAcceptConnectionF([](const UserPtr& user) { return PrivateFrame::isOpen(user); });
 	PrivateChatManager::getInstance()->addListener(this);
-	HttpManager::getInstance()->addListener(this);
 	LogManager::getInstance()->addListener(this);
 	QueueManager::getInstance()->addListener(this);
 
@@ -257,7 +252,12 @@ lockedStatus(false)
 
 	TimerManager::getInstance()->start();
 
-	conns[CONN_VERSION] = HttpManager::getInstance()->download("https://dcplusplus.sourceforge.io/version_exp.xml");
+	// Start local database updates after startup.
+	callAsync([this] {
+		if(SETTING(GET_USER_COUNTRY)) {
+			checkGeoUpdate();
+		}
+	});
 
 	try {
 		ConnectivityManager::getInstance()->setup(true, true);
@@ -1366,7 +1366,6 @@ bool MainWindow::handleClosing() {
 
 			PrivateChatManager::getInstance()->removeListener(this);
 			PrivateChatManager::getInstance()->setAcceptConnectionF(nullptr);
-			HttpManager::getInstance()->removeListener(this);
 			LogManager::getInstance()->removeListener(this);
 			QueueManager::getInstance()->removeListener(this);
 
@@ -1841,110 +1840,6 @@ void MainWindow::handleActivate(bool active) {
 	Container* w = getTabView()->getActive();
 	if(w) {
 		w->setFocus();
-	}
-}
-
-void MainWindow::completeVersionUpdate(bool success, const string& result) {
-	if(success) { try {
-		SimpleXML xml;
-		xml.fromXML(result);
-		xml.stepIn();
-
-		string url = Text::fromT(links.homepage);
-
-		if(xml.findChild("Version")) {
-			auto remoteVersion = Util::toDouble(xml.getChildData());
-			auto newStable = remoteVersion > VERSIONFLOAT;
-
-			bool newTesting = false;
-			if ((SETTING(TESTING_STATUS) != SettingsManager::TESTING_DISABLED) && !newStable && (GET_TIME() % (60 * 60) < 5 * 60)) {
-				// when available, we offer a testing release to a random subset of users; 
-				// for those who is using the latest stable version and did not opt-out of displaying testing related info
-				// plus has some luck so the current time is in the first 5 minutes of the current hour.
-				xml.resetCurrentChild();
-				if(xml.findChild("TestingVersion")) {
-					auto remoteTestingVersion = Util::toDouble(xml.getChildData());
-					newTesting = remoteTestingVersion > VERSIONFLOAT;
-				}
-			}
-
-			if(newStable || newTesting) {
-				xml.resetCurrentChild();
-				if(xml.findChild(newTesting ? "TestingURL" : "URL")) {
-					url = xml.getChildData();
-				}
-				xml.resetCurrentChild();
-				if(xml.findChild(newTesting ? "TestingTitle" : "Title")) {
-					const string& title = xml.getChildData();
-					xml.resetCurrentChild();
-					if(xml.findChild(newTesting ? "TestingMessage" : "Message")) {
-						if(url.empty()) {
-							const string& msg = xml.getChildData();
-							dwt::MessageBox(this).show(Text::toT(msg), Text::toT(title));
-						} else {
-							if(dwt::MessageBox(this).show(
-								str(TF_("%1%\nOpen download page?") % Text::toT(xml.getChildData())), Text::toT(title),
-								dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) == IDYES)
-							{
-								ShellActions::openLink(Text::toT(url));
-							}
-						}
-					}
-				}
-
-			} else if(remoteVersion < VERSIONFLOAT) {
-				// how awesome, the user is using a testing version!
-
-				if(SETTING(TESTING_STATUS) == SettingsManager::TESTING_ENABLED) {
-					notify(T_("Testing version of DC++"),
-						T_("Thank you for using a testing version of DC++!") + _T("\n\n") +
-						T_("Feel free to report any bug via Help > Links > Report a bug.") + _T("\n\n") +
-						T_("This message will show up in the status bar in the future.") + _T("\n") +
-						T_("Testing nags can be fully disabled via Settings > Advanced."),
-					nullptr, nullptr),
-					SettingsManager::getInstance()->set(SettingsManager::TESTING_STATUS,
-						SettingsManager::TESTING_SEEN_ONCE);
-
-				} else if(SETTING(TESTING_STATUS) == SettingsManager::TESTING_SEEN_ONCE) {
-					if(status) {
-						status->setText(STATUS_STATUS,
-							T_("Thank you for using a testing version of DC++!") + _T(" ") +
-							T_("Feel free to report any bug via Help > Links > Report a bug."));
-					}
-				}
-			}
-		}
-
-		xml.resetCurrentChild();
-		if(xml.findChild("Links")) {
-			xml.stepIn();
-			if(xml.findChild("Community")) {
-				links.community = Text::toT(xml.getChildData());
-			}
-			xml.stepOut();
-		}
-
-		xml.resetCurrentChild();
-		if(xml.findChild("Blacklist")) {
-			xml.stepIn();
-			while(xml.findChild("Blacklisted")) {
-				const string& domain = xml.getChildAttrib("Domain");
-				if(domain.empty())
-					continue;
-				const string& reason = xml.getChildAttrib("Reason");
-				if(reason.empty())
-					continue;
-				FavoriteManager::getInstance()->addBlacklist(domain, reason);
-			}
-			xml.stepOut();
-		}
-
-		xml.stepOut();
-	} catch (const Exception&) { } }
-
-	// Start local database updates after startup.
-	if(SETTING(GET_USER_COUNTRY)) {
-		checkGeoUpdate();
 	}
 }
 
@@ -2559,23 +2454,6 @@ void MainWindow::on(PrivateChatManagerListener::PMI, const HintedUser& user,
 
 		PrivateFrame::handlePMI(user, connectionToken, cmd);
 	});
-}
-
-void MainWindow::on(HttpManagerListener::Failed, HttpConnection* c, const string&) noexcept {
-	if(c == conns[CONN_VERSION]) {
-		conns[CONN_VERSION] = nullptr;
-		callAsync([this] { completeVersionUpdate(false, Util::emptyString); });
-	}
-}
-void MainWindow::on(HttpManagerListener::Complete, HttpConnection* c, OutputStream* stream) noexcept {
-	if(c == conns[CONN_VERSION]) {
-		conns[CONN_VERSION] = nullptr;
-		auto str = static_cast<StringOutputStream*>(stream)->getString();
-		callAsync([str, this] { completeVersionUpdate(true, str); });
-	}
-}
-
-void MainWindow::on(HttpManagerListener::ResetStream, HttpConnection*) noexcept {
 }
 
 void MainWindow::on(LogManagerListener::Message, const LogMessagePtr& message) noexcept {

@@ -327,9 +327,7 @@ string getAboutInfo() {
 AboutDlg::AboutDlg(dwt::Widget* parent) :
 dwt::ModalDialog(parent),
 grid(0),
-version(0),
-runtimeInfo(nullptr),
-c(nullptr)
+runtimeInfo(nullptr)
 {
 	onInitDialog([this] { return handleInitDialog(); });
 }
@@ -343,7 +341,7 @@ int AboutDlg::run() {
 }
 
 bool AboutDlg::handleInitDialog() {
-	grid = addChild(Grid::Seed(7, 1));
+	grid = addChild(Grid::Seed(6, 1));
 	grid->column(0).mode = GridInfo::FILL;
 	grid->row(1).mode = GridInfo::FILL;
 	grid->row(1).align = GridInfo::STRETCH;
@@ -407,10 +405,6 @@ bool AboutDlg::handleInitDialog() {
 		cur->addChild(ls);
 	}
 
-	gs.caption = T_("Latest stable version");
-	ls.caption = T_("Downloading...");
-	version = grid->addChild(gs)->addChild(ls);
-
 	auto buttons = DialogControls::addDlgButtons(grid,
 		[this] { endDialog(IDOK); },
 		[this] { endDialog(IDCANCEL); });
@@ -425,53 +419,10 @@ bool AboutDlg::handleInitDialog() {
 	layout();
 	centerWindow();
 
-	HttpManager::getInstance()->addListener(this);
-	onDestroy([this] { HttpManager::getInstance()->removeListener(this); });
-	c = HttpManager::getInstance()->download("https://dcplusplus.sourceforge.io/version_exp.xml");
-
 	return false;
 }
 
 void AboutDlg::layout() {
 	const auto content = getContentRect();
 	grid->resize(dwt::Rectangle(content.left() + 3, content.top() + 3, content.width() - 6, content.height() - 6));
-}
-
-void AboutDlg::completeDownload(bool success, const string& result) {
-	tstring str;
-
-	if(success && !result.empty()) {
-		try {
-			SimpleXML xml;
-			xml.fromXML(result);
-			if(xml.findChild("DCUpdate")) {
-				xml.stepIn();
-				if(xml.findChild("Version")) {
-					const auto& ver = xml.getChildData();
-					if(!ver.empty()) {
-						str = Text::toT(ver);
-					}
-				}
-			}
-		} catch(const SimpleXMLException&) {
-			str = T_("Error processing version information");
-		}
-	}
-
-	version->setText(str.empty() ? Text::toT(result) : str);
-}
-
-void AboutDlg::on(HttpManagerListener::Failed, HttpConnection* c, const string& str) noexcept {
-	if(c != this->c) { return; }
-	c = nullptr;
-
-	callAsync([str, this] { completeDownload(false, str); });
-}
-
-void AboutDlg::on(HttpManagerListener::Complete, HttpConnection* c, OutputStream* stream) noexcept {
-	if(c != this->c) { return; }
-	c = nullptr;
-
-	auto str = static_cast<StringOutputStream*>(stream)->getString();
-	callAsync([str, this] { completeDownload(true, str); });
 }

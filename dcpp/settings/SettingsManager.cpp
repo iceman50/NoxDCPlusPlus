@@ -134,7 +134,7 @@ const string SettingsManager::settingTags[] =
 	"MaxFilelistSize", "MaxHashSpeed", "HashingThreads", "MaxMessageLines", "MaxPMWindows", "MinMessageLines",
 	"MinUploadSpeed", "PMLastLogLines", "SearchHistory", "SetMinislotSize",
 	"SettingsSaveInterval", "Slots", "TabStyle", "TabWidth", "ToolbarSize", "AutoSearchInterval",
-	"MaxExtraSlots", "TestingStatus", "MaxMCNDownloads", "MaxMCNUploads",
+	"MaxExtraSlots", "MaxMCNDownloads", "MaxMCNUploads",
 	"MaxQueuedProtocolData", "MaxConcurrentConnections", "FloodWindow",
 	"GlobalWindow", "GlobalLimit", "PeerLimit", "PeerWindow", "MaxTrackedPeers",
 	"MaxSUDPPacket", "MaxSUDPKeys", "MaxPartialListBytes", "HashDbWriteBatchSize",
@@ -532,7 +532,6 @@ SettingsManager::SettingsManager() {
 	setDefault(SHARING_SKIPLIST_MAXSIZE, 0);
 	setDefault(REGISTER_SYSTEM_STARTUP, false);
 	setDefault(MAX_EXTRA_SLOTS, 3);
-	setDefault(TESTING_STATUS, TESTING_ENABLED);
 	setDefault(WHITELIST_OPEN_URIS, "http:;https:;www;mailto:");
 	setDefault(ENABLE_SUDP, true);
 	setDefault(AC_DISCLAIM, true);
@@ -690,11 +689,6 @@ void SettingsManager::load(string const& aFileName)
 		/* Handle setting migrations here with the following pattern:
 		 *
 		 * if(v < 0.x) { // Fix old settings here } */
-
-		if(v < VERSIONFLOAT && SETTING(TESTING_STATUS) != TESTING_DISABLED) {
-			// moving up to a new version; reset preferences when not disabled.
-			unset(TESTING_STATUS);
-		}
 
 		if(v <= 0.674) {
 			// Formats changed, might as well remove these...
