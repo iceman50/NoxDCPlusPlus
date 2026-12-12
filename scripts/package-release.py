@@ -13,18 +13,20 @@ import zlib
 
 root = Path(__file__).resolve().parent.parent
 binary = root / 'build/release-mingw-x64/bin'
-version = re.search(r'#define VERSIONSTRING "([^"]+)"', (root / 'dcpp/core/version.h').read_text()).group(1)
-tester = '-test' in version
+metadata = (root / 'build/release-mingw-x64/dcpp/version-build.inc').read_text()
+version = re.search(r'#define DCPP_VERSION "([^"]+)"', metadata).group(1)
+build = version.rsplit('.', 1)[1]
 parser = argparse.ArgumentParser(description='Package a clean portable release without personal data.')
 parser.add_argument('--allow-dirty', action='store_true', help='Build a local review artifact, not a publishable release')
 args = parser.parse_args()
+# A review build is a tester build.
+tester = args.allow_dirty
 # The build counter advances with every build, so it alone doesn't make the tree dirty.
 dirty = bool(subprocess.check_output(['git', 'status', '--porcelain', '--', '.', ':!build-number.txt'], cwd=root).strip())
 assert not dirty or args.allow_dirty, 'Commit source changes before release packaging, or use --allow-dirty for local review'
 output = root / 'dist' / version
 output.mkdir(parents=True, exist_ok=True)
 revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
-build = re.search(r'DCPP_BUILD_NUMBER (\d+)', (root / 'build/release-mingw-x64/dcpp/version-build.inc').read_text()).group(1)
 database = binary / 'GeoLite2-Country.mmdb'
 validation = subprocess.check_output([str(root / 'local-tools/validate-mmdb.exe'), str(database)], text=True)
 epoch = int(re.search(r'build_epoch=(\d+)', validation).group(1))
@@ -83,7 +85,7 @@ to identify a household, individual, or street address. Data is supplied as-is.
 Configure database updates in the application using your own MaxMind account.
 This package contains no MaxMind account ID or license key.
 '''
-readme = f'''NoxDC++ {version}, build {build} - Windows x64 portable {'tester build' if tester else 'release'}
+readme = f'''NoxDC++ {version} - Windows x64 portable {'tester build' if tester else 'release'}
 Source commit: {revision}{" (uncommitted local review build)" if dirty else ""}
 Compiler: MinGW-w64 / MSVCRT / Release
 Release: https://github.com/iceman50/NoxDCPlusPlus/releases/tag/NoxDCPlusPlus-{version}

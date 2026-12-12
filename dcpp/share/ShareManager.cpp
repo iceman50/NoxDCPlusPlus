@@ -2532,7 +2532,7 @@ void ShareManager::writeShareCache(const string& cacheFile) {
 			}
 			putMeta("schema", Util::toString(SHARE_CACHE_SCHEMA_VERSION));
 			putMeta("fingerprint", fingerprint);
-			putMeta("app", APPNAME " " VERSIONSTRING);
+			putMeta("app", appTitle);
 
 			auto dirStmt = db.prepare("INSERT INTO directories(id, parent_id, name, real_name, last_write) VALUES(?1, ?2, ?3, ?4, ?5)");
 			auto fileStmt = db.prepare("INSERT INTO files(directory_id, name, size, tth, real_path, last_write) VALUES(?1, ?2, ?3, ?4, ?5, ?6)");
@@ -3230,7 +3230,7 @@ bool removeFile(const string& path) noexcept {
 string fileListHeader(const string& base = "/") {
 	string tmp;
 	return "<FileListing Version=\"1\" CID=\"" + ClientManager::getInstance()->getMe()->getCID().toBase32() +
-		"\" Base=\"" + SimpleXML::escape(base, tmp, true) + "\" Generator=\"" APPNAME " " VERSIONSTRING "\">\r\n";
+		"\" Base=\"" + SimpleXML::escape(base, tmp, true) + "\" Generator=\"" + appTitle + "\">\r\n";
 }
 }
 
@@ -3597,7 +3597,7 @@ MemoryInputStream* ShareManager::generatePartialList(const string& dir, bool rec
 	string xml = SimpleXML::utf8Header;
 	string tmp;
 	xml += "<FileListing Version=\"1\" CID=\"" + ClientManager::getInstance()->getMe()->getCID().toBase32() +
-		"\" Base=\"" + SimpleXML::escape(dir, tmp, true) + "\" Generator=\"" APPNAME " " VERSIONSTRING "\"";
+		"\" Base=\"" + SimpleXML::escape(dir, tmp, true) + "\" Generator=\"" + appTitle + "\"";
 	if(baseDate > 0) {
 		xml += " BaseDate=\"" + Util::toString(static_cast<int64_t>(baseDate)) + "\"";
 	}
@@ -3707,7 +3707,7 @@ MemoryInputStream* ShareManager::generatePartialList(const string& dir, bool rec
 	string xml = SimpleXML::utf8Header;
 	string tmp;
 	xml += "<FileListing Version=\"1\" CID=\"" + ClientManager::getInstance()->getMe()->getCID().toBase32() +
-		"\" Base=\"" + SimpleXML::escape(dir, tmp, true) + "\" Generator=\"" APPNAME " " VERSIONSTRING "\"";
+		"\" Base=\"" + SimpleXML::escape(dir, tmp, true) + "\" Generator=\"" + appTitle + "\"";
 	if(baseDate > 0) {
 		xml += " BaseDate=\"" + Util::toString(static_cast<int64_t>(baseDate)) + "\"";
 	}

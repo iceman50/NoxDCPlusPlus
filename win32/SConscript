@@ -48,7 +48,13 @@ if dev.is_win32():
     else:
         print("Unknown resource compiler.")
         Return()
-    res = env.RES(dev.get_sources(source_path, "*.rc"))
+    # The version resource takes the generated version (see dcpp/SConscript), whose content may change more than
+    # once in the filesystem timestamp interval.
+    res_env = env.Clone()
+    res_env.Append(CPPPATH=[env.Dir(dev.get_build_path("dcpp/"))])
+    res_env.Decider("content")
+    res = res_env.RES(dev.get_sources(source_path, "*.rc"))
+    res_env.Depends(res, env.File(dev.get_build_path("dcpp/version-build.inc")))
     env.Depends(res, ["resource.h", "#/res/DCPlusPlus.manifest." + env["arch"]])
     env.Depends(res, env.Glob("#/res/*.ico"))
     env.Depends(res, env.Glob("#/res/flags/*.ico"))

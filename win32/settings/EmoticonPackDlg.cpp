@@ -57,7 +57,7 @@ bool EmoticonPackDlg::handleInitDialog() {
 		packageName = fields->addChild(ControlSeeds::Dialog::textBox);
 		fields->addChild(Label::Seed(T_("Version")));
 		packageVersion = fields->addChild(ControlSeeds::Dialog::textBox);
-		packageVersion->setText(Text::toT(VERSIONSTRING));
+		packageVersion->setText(Text::toT(versionString));
 		packageVersion->setReadOnly();
 	}
 

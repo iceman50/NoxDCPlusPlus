@@ -20,13 +20,15 @@
 #include <dcpp/core/version.h>
 
 #include "version-rev-id.inc" // should #define DCPP_REVISION
-#include "version-build.inc" // generated local build counter
+#include "version-build.inc" // DCPP_BUILD_NUMBER and DCPP_VERSION, generated
 
 #define xstrver(s) strver(s)
 #define strver(s) #s
 
 namespace dcpp {
-const std::string buildLabel("[Build: " xstrver(DCPP_BUILD_NUMBER) "]");
-const std::string hubVersionString(VERSIONSTRING "-" xstrver(DCPP_BUILD_NUMBER));
-const std::string fullVersionString(APPNAME " v" VERSIONSTRING " (" xstrver(DCPP_REVISION) ")");
+const std::string versionString(DCPP_VERSION);
+const std::string versionBuild(xstrver(DCPP_BUILD_NUMBER));
+const std::string revisionString(DCPP_REVISION);
+const std::string appTitle(APPNAME " " DCPP_VERSION);
+const std::string fullVersionString(APPNAME " v" DCPP_VERSION " " DCPP_REVISION);
 }

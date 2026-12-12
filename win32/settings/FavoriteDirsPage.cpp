@@ -158,7 +158,7 @@ void FavoriteDirsPage::handleRenameClicked() {
 				directories->setText(i, 0, line);
 				row->name = line;
 			} else {
-				dwt::MessageBox(this).show(T_("Directory or directory name already exists"), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+				dwt::MessageBox(this).show(T_("Directory or directory name already exists"), Text::toT(appTitle),
 					dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONSTOP);
 			}
 		}
@@ -194,7 +194,7 @@ void FavoriteDirsPage::addDirectory(const tstring& aPath) {
 		if(FavoriteManager::getInstance()->addFavoriteDir(Text::fromT(path), Text::fromT(line))) {
 			addRow(line, path);
 		} else {
-			dwt::MessageBox(this).show(T_("Directory or directory name already exists"), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+			dwt::MessageBox(this).show(T_("Directory or directory name already exists"), Text::toT(appTitle),
 				dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONSTOP);
 		}
 	}

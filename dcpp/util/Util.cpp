@@ -602,9 +602,9 @@ map<string, string> Util::decodeQuery(const string& query) {
 string Util::getAwayMessage() {
 	const auto& msg = awayMsg.empty() ? SETTING(DEFAULT_AWAY_MESSAGE) : awayMsg;
 	if (SETTING(AWAY_TIMESTAMP)) {
-		return msg.empty() ? msg : formatTime(msg + "[%x %X]", awayTime) + " <" APPNAME " v" VERSIONSTRING ">";
+		return msg.empty() ? msg : formatTime(msg + "[%x %X]", awayTime) + " <" APPNAME " v" + versionString + ">";
 	} else {
-		return msg.empty() ? msg : formatTime(msg, awayTime) + " <" APPNAME " v" VERSIONSTRING ">";
+		return msg.empty() ? msg : formatTime(msg, awayTime) + " <" APPNAME " v" + versionString + ">";
 	}
 }
 

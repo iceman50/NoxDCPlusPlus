@@ -242,13 +242,6 @@ string compilerName() {
 #endif
 }
 
-string buildNumber() {
-	// buildLabel is "[Build: 312]".
-	const auto first = buildLabel.find_first_of("0123456789");
-	if(first == string::npos) return buildLabel;
-	return buildLabel.substr(first, buildLabel.find_first_not_of("0123456789", first) - first);
-}
-
 // When the program file was last written, in the format of __DATE__ __TIME__ ("Dec  1 2026 17:02:38"), because
 // a compile-time stamp would only change when this one file did.
 string builtTime() {
@@ -280,9 +273,9 @@ string clientUptime() {
 
 void addClient(Values& v) {
 	v.set("app", FULL_APPNAME);
-	v.set("version", VERSIONSTRING);
-	v.set("version.full", string(VERSIONSTRING) + " " + buildLabel);
-	v.set("build", buildNumber());
+	v.set("version", versionString);
+	v.set("version.full", versionString);
+	v.set("build", versionBuild);
 	v.set("compiler", compilerName());
 	v.set("built", builtTime());
 	v.set("uptime.client", clientUptime());

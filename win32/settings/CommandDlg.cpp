@@ -230,7 +230,7 @@ void CommandDlg::handleTypeChanged() {
 void CommandDlg::handleOKClicked() {
 	name = nameBox->getText();
 	if((type != 0) && (name.empty() || commandBox->getText().empty())) {
-		dwt::MessageBox(this).show(T_("Name and command must not be empty"), _T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
+		dwt::MessageBox(this).show(T_("Name and command must not be empty"), Text::toT(appTitle), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
 		return;
 	}
 

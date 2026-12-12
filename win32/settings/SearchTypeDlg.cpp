@@ -84,6 +84,6 @@ void SearchTypeDlg::edit(unsigned row, const tstring& s) {
 }
 
 void SearchTypeDlg::showError(const tstring& badExt) {
-	dwt::MessageBox(this).show(str(TF_("Invalid extension: %1%") % badExt), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+	dwt::MessageBox(this).show(str(TF_("Invalid extension: %1%") % badExt), Text::toT(appTitle),
 		dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONSTOP);
 }

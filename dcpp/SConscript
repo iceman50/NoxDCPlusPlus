@@ -24,7 +24,7 @@ if not env["msvcproj"]:
 
     build_number = env.Command(
         env.File(dev.get_build_path("dcpp/version-build.inc")),
-        [],
+        env.File("#/dcpp/core/version-number.h"),
         Action(gen_build_number, "Generating local build number: $TARGET"),
     )
     # Test-only invocations reuse the current version metadata instead of

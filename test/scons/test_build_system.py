@@ -164,6 +164,8 @@ Default(env.Program('probe', ['main.cpp', library]))
             self.write(directory, "timestamp.txt", str(int(time.time()) + 60))
             self.write(directory, "main.cpp", '#include <cstdio>\nconst char* revision(); int build();\n'
                        'int main() { std::printf("%s:%d", revision(), build()); }\n')
+            self.write(directory, "dcpp/core/version-number.h",
+                       '#define VERSION_MAJOR 0\n#define VERSION_MINOR 1\n')
             self.write(directory, "dcpp/core/version.cpp",
                        '#include "version-rev-id.inc"\n#include "version-build.inc"\n'
                        'const char* revision() { return DCPP_REVISION; }\n'
@@ -181,7 +183,8 @@ Default(env.Program('probe', ['main.cpp', library]))
             self.assertEqual(before, (core / "nested/unrelated.o").stat().st_mtime_ns)
             self.assertEqual(subprocess.check_output([str(probe)], text=True), "other:2")
             self.assertIn('"other"', (directory / "dcpp/version-rev-id.inc").read_text())
-            self.assertEqual((directory / ".build-number").read_text().strip(), "2")
+            self.assertIn('#define DCPP_VERSION "0.1.2"', (core / "version-build.inc").read_text())
+            self.assertEqual((directory / "build-number.txt").read_text().strip(), "2")
 
     def test_single_file_msvc_projects_use_selected_toolset(self):
         for compiler, studio, toolset in (("14.3", "17.0", "v143"), ("14.5", "18.0", "v145")):

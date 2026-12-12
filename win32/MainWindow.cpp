@@ -395,7 +395,7 @@ void MainWindow::initWindow() {
 	// Create main window
 	dcdebug("initWindow\n");
 
-	Seed cs(_T(FULL_APPNAME) _T(" ") _T(VERSIONSTRING) _T(" ") + Text::toT(buildLabel));
+	Seed cs(_T(FULL_APPNAME) _T(" ") + Text::toT(versionString));
 
 	cs.style &= ~WS_VISIBLE;
 	cs.exStyle |= WS_EX_APPWINDOW;
@@ -1037,7 +1037,7 @@ void MainWindow::handleTabsTitleChanged(const tstring& title) {
 }
 
 void MainWindow::updateTitle() {
-	const auto version = _T(VERSIONSTRING) _T(" ") + Text::toT(buildLabel);
+	const auto version = Text::toT(versionString);
 	if(locked) {
 		// The caption shows on the taskbar and in Alt+Tab; don't name the hub or user in view.
 		setText(_T(APPNAME) _T(" ") + version + _T(" - ") + T_("Locked"));
@@ -1287,7 +1287,7 @@ bool MainWindow::chooseFavHubGroup(const tstring& title, tstring& group) {
 
 	const FavHubGroups& favHubGroups = FavoriteManager::getInstance()->getFavHubGroups();
 	if(favHubGroups.empty()) {
-		dwt::MessageBox(this).show(T_("No favorite hub group found"), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+		dwt::MessageBox(this).show(T_("No favorite hub group found"), Text::toT(appTitle),
 			dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
 		return false;
 	}
@@ -1751,7 +1751,7 @@ void MainWindow::showPortsError(const string& port) {
 	dwt::MessageBox(this).show(Text::toT(str(F_(
 		"Unable to open %1% port. Searching or file transfers will not work correctly until you "
 		"change settings or turn off any application that might be using that port."
-		) % port)), _T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONSTOP);
+		) % port)), Text::toT(appTitle), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONSTOP);
 }
 
 void MainWindow::handleOpenFileList() {
@@ -1762,7 +1762,7 @@ void MainWindow::handleOpenFileList() {
 			DirectoryListingFrame::openWindow(getTabView(), file, Util::emptyStringT,
 				HintedUser(u, Util::emptyString), 0, DirectoryListingFrame::FORCE_ACTIVE);
 		} else {
-			dwt::MessageBox(this).show(T_("Invalid file list name"), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+			dwt::MessageBox(this).show(T_("Invalid file list name"), Text::toT(appTitle),
 				dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
 		}
 	}
@@ -1982,7 +1982,7 @@ void MainWindow::switchMenuBar() {
 
 	if(!show) {
 		dwt::MessageBox(this).show(T_("The menu bar is now hidden. Press Alt or F10 to temporarily bring it back into view."),
-			_T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONINFORMATION);
+			Text::toT(appTitle), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONINFORMATION);
 	}
 }
 
@@ -2320,13 +2320,13 @@ bool MainWindow::confirmExit() {
 		const bool match = !password.empty() && checkLockPassword(password);
 		wipe(password);
 		if(!match) {
-			dwt::MessageBox(this).show(T_("Wrong password. NoxDC++ keeps running."), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+			dwt::MessageBox(this).show(T_("Wrong password. NoxDC++ keeps running."), Text::toT(appTitle),
 				dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
 		}
 		return match;
 	}
 
-	return !SETTING(CONFIRM_EXIT) || dwt::MessageBox(this).show(T_("Really exit?"), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+	return !SETTING(CONFIRM_EXIT) || dwt::MessageBox(this).show(T_("Really exit?"), Text::toT(appTitle),
 		dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) == IDYES;
 }
 

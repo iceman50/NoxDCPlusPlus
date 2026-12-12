@@ -2,6 +2,7 @@
 """Allocate build numbers from the tracked build-number.txt, independently of the Git revision."""
 
 import os
+import re
 from pathlib import Path
 
 
@@ -25,7 +26,7 @@ def next_build_number(counter):
                 raise ValueError("Local build number must not be negative")
             number = previous + 1
             temporary = counter.with_suffix(".tmp")
-            temporary.write_text(str(number) + "\n", encoding="ascii")
+            temporary.write_bytes(b"%d\n" % number)
             temporary.replace(counter)
             return number
         finally:
@@ -36,10 +37,19 @@ def next_build_number(counter):
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
+def version_string(header, number):
+    """x.y.z: x and y from version-number.h, z the build number."""
+    text = Path(header).read_text(encoding="utf-8")
+    major, minor = (re.search(r"^#define %s (\d+)\s*$" % name, text, re.M).group(1)
+                    for name in ("VERSION_MAJOR", "VERSION_MINOR"))
+    return "%s.%s.%d" % (major, minor, number)
+
+
 def gen_build_number(target, source, env):
     number = next_build_number(env.File("#/build-number.txt").abspath)
     Path(target[0].abspath).write_text(
         "// Generated locally by SCons; do not commit.\n"
-        "#define DCPP_BUILD_NUMBER %d\n" % number,
+        "#define DCPP_BUILD_NUMBER %d\n"
+        '#define DCPP_VERSION "%s"\n' % (number, version_string(source[0].abspath, number)),
         encoding="ascii",
     )

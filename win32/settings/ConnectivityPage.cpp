@@ -157,7 +157,7 @@ void ConnectivityPage::handleEdit() {
 	if(dwt::MessageBox(this).show(T_(
 		"Automatic connectivity setup will be disabled.\n\n"
 		"Manually configured settings will be overwritten by automatically detected ones.\n\n"
-		"Proceed?"), _T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) == IDYES)
+		"Proceed?"), Text::toT(appTitle), dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) == IDYES)
 	{
 		ConnectivityManager::getInstance()->editAutoSettings();
 		static_cast<SettingsDialog*>(getRoot())->activatePage<ConnectivityManualPage>();

@@ -21,7 +21,6 @@ class DistBuildTest(unittest.TestCase):
         self.root = Path(self.temporary.name)
         (self.root / "scripts").mkdir()
         shutil.copy2(ROOT / "scripts/dist-build.ps1", self.root / "scripts/dist-build.ps1")
-        self.write("dcpp/core/version.h", '#define VERSIONSTRING "0.8842"\n')
         self.write("dcpp/version-rev-id.inc", '#define DCPP_REVISION "[123abcd]"\n')
         self.write("changelog-bfe.txt", "Fixture changelog")
         self.write("noxboot.xml", "<Boot/>")
@@ -71,6 +70,8 @@ $global:LASTEXITCODE = 0
                        f'set(CMAKE_CXX_COMPILER_ID "{identity}")\n'
                        f'set(CMAKE_CXX_COMPILER_VERSION "{version}")\n')
             self.write(build + "/CMakeCache.txt", "# fixture cache\n")
+        metadata = directory.split("/bin")[0] + ("" if backend == "SCons" else "/generated") + "/dcpp/version-build.inc"
+        self.write(metadata, '#define DCPP_BUILD_NUMBER 7\n#define DCPP_VERSION "0.1.7"\n')
         marker = f"{backend}/{compiler}/{mode}"
         for suffix in ("exe", "pdb"):
             self.write(directory + "/NoxDCPlusPlus." + suffix, marker + "/" + suffix)
@@ -105,6 +106,7 @@ $global:LASTEXITCODE = 0
         for mode in modes:
             archive, = [p for p in archives if "-" + mode.title() + "-" in p.name]
             self.assertIn("-" + backend + "-", archive.name)
+            self.assertTrue(archive.name.startswith("NoxDCPlusPlus-0.1.7-"), archive.name)
             if compiler == "MSVC":
                 self.assertIn("-DebugCRT-" if mode == "debug" else "-UCRT-", archive.name)
                 self.assertNotIn("MSVCRT", archive.name)

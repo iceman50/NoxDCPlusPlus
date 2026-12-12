@@ -74,7 +74,7 @@ TEST_F(testchatformat, package_rules_respect_boundaries)
 	ASSERT_EQ(size_t(2), imported.items.front().rules.size());
 	EmoticonManager::exportPackage(package, imported.name, imported.items);
 	ASSERT_NE(string::npos, File(package, File::READ, File::OPEN).read().find(
-		"<Version>" VERSIONSTRING "</Version>"));
+		"<Version>" + versionString + "</Version>"));
 	settings->set(SettingsManager::ENABLE_EMOTICONS, true);
 	settings->set(SettingsManager::EMOTICON_PACK, package);
 	EmoticonManager::reload();

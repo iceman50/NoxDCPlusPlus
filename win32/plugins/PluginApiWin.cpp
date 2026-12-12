@@ -109,7 +109,7 @@ void PluginUtils::configPlugin(const string& guid, dwt::Widget* w) {
 	if(!PluginManager::getInstance()->configPlugin(guid, w->handle())) {
 		dwt::MessageBox(w).show(
 			str(TF_("%1% doesn't need any additional configuration") % Text::toT(PluginManager::getInstance()->getPlugin(guid).name)),
-			_T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONINFORMATION);
+			Text::toT(appTitle), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONINFORMATION);
 		return;
 	}
 	UiServices::mainWindow->refreshPluginMenu();

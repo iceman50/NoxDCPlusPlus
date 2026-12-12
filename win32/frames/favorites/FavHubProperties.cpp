@@ -254,7 +254,7 @@ void FavHubProperties::handleOKClicked() {
 
 	tstring addressText = address->getText();
 	if(addressText.empty()) {
-		dwt::MessageBox(this).show(T_("Hub address cannot be empty"), _T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
+		dwt::MessageBox(this).show(T_("Hub address cannot be empty"), Text::toT(appTitle), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
 		return;
 	}
 	auto customTabText = Text::fromT(tabText->getText());

@@ -301,7 +301,7 @@ void EmoticonManager::exportPackage(const string& path, const string& name, cons
 
 	string tmp;
 	string manifest = SimpleXML::utf8Header + "<dcemo><Name>" + SimpleXML::escape(name, tmp, false) +
-		"</Name><Version>" VERSIONSTRING "</Version><Emoticons>";
+		"</Name><Version>" + versionString + "</Version><Emoticons>";
 	vector<ZipEntry> entries;
 	std::unordered_set<string> names;
 	std::unordered_set<string> rules;

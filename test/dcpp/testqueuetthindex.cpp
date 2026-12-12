@@ -68,7 +68,7 @@ void writeQueueFile(QueueManager& queue, size_t itemCount, bool includeSource) {
 	string base32;
 
 	output.write(SimpleXML::utf8Header);
-	output.write(LIT("<Downloads Version=\"" VERSIONSTRING "\">\r\n"));
+	output.write("<Downloads Version=\"" + versionString + "\">\r\n");
 	for(size_t i = 0; i < itemCount; ++i) {
 		const auto target = Util::getPath(Util::PATH_DOWNLOADS) + "benchmark-" + std::to_string(i) + ".bin";
 		output.write(LIT("\t<Download Target=\""));

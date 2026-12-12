@@ -21,12 +21,14 @@
 #define APPNAME "NoxDC++"
 #define FULL_APPNAME "NoxDC++"
 
-// don't forget to update the .rc file as well!
-#define VERSIONSTRING "0.01"
-#define VERSIONFLOAT 0.01
-
 namespace dcpp {
-extern const std::string buildLabel;
-extern const std::string hubVersionString;
+// The version, "x.y.z": x.y from version-number.h, z the build number
+extern const std::string versionString;
+// z alone
+extern const std::string versionBuild;
+// The Git commit the program was built from, such as "[c8a67b6]", or "[unknown]"
+extern const std::string revisionString;
+// The name and version, the title of message boxes
+extern const std::string appTitle;
 extern const std::string fullVersionString;
 }

@@ -42,28 +42,27 @@ namespace ChatCommands {
 
 namespace {
 
-#define LINE2 _T("-- https://github.com/iceman50/NoxDCPlusPlus <NoxDC++ ") _T(VERSIONSTRING) _T(">")
 const TCHAR
 	*msgs[] = {
-		_T("\r\n-- I'm a happy NoxDC++ user. You could be happy too.\r\n") LINE2,
-		_T("\r\n-- Neo-...what? Nope...never heard of it...\r\n") LINE2,
-		_T("\r\n-- Evolution of species: Ape --> Man\r\n-- Evolution of science: \"The Earth is Flat\" --> \"The Earth is Round\"\r\n-- Evolution of DC: NMDC --> ADC\r\n") LINE2,
-		_T("\r\n-- I share, therefore I am.\r\n") LINE2,
-		_T("\r\n-- I came, I searched, I found...\r\n") LINE2,
-		_T("\r\n-- I came, I shared, I sent...\r\n") LINE2,
-		_T("\r\n-- I can fully configure the toolbar, can you?\r\n") LINE2,
-		_T("\r\n-- I don't have to see any ads, do you?\r\n") LINE2,
-		_T("\r\n-- My client supports passive-passive downloads, does yours?\r\n") LINE2,
-		_T("\r\n-- I can refresh my opened file lists, can you?\r\n") LINE2,
-		_T("\r\n-- I can get help for every part of GUI and settings in my client, can you?\r\n") LINE2,
-		_T("\r\n-- My client automatically detects the connection, does yours?\r\n") LINE2,
-		_T("\r\n-- My client keeps track of all the recent opened windows, does yours?\r\n") LINE2,
-		_T("\r\n-- These addies are pretty annoying, aren't they? Get revenge by sending them yourself!\r\n") LINE2,
-		_T("\r\n-- My client supports taskbar thumbnails and Aero Peek previews, does yours?\r\n") LINE2,
-		_T("\r\n-- My client supports secure communication and transfers, does yours?\r\n") LINE2,
-		_T("\r\n-- My client supports grouping favorite hubs, does yours?\r\n") LINE2,
-		_T("\r\n-- My client supports segmented downloading, does yours?\r\n") LINE2,
-		_T("\r\n-- My client supports browsing file lists, does yours?\r\n") LINE2 };
+		_T("\r\n-- I'm a happy NoxDC++ user. You could be happy too.\r\n"),
+		_T("\r\n-- Neo-...what? Nope...never heard of it...\r\n"),
+		_T("\r\n-- Evolution of species: Ape --> Man\r\n-- Evolution of science: \"The Earth is Flat\" --> \"The Earth is Round\"\r\n-- Evolution of DC: NMDC --> ADC\r\n"),
+		_T("\r\n-- I share, therefore I am.\r\n"),
+		_T("\r\n-- I came, I searched, I found...\r\n"),
+		_T("\r\n-- I came, I shared, I sent...\r\n"),
+		_T("\r\n-- I can fully configure the toolbar, can you?\r\n"),
+		_T("\r\n-- I don't have to see any ads, do you?\r\n"),
+		_T("\r\n-- My client supports passive-passive downloads, does yours?\r\n"),
+		_T("\r\n-- I can refresh my opened file lists, can you?\r\n"),
+		_T("\r\n-- I can get help for every part of GUI and settings in my client, can you?\r\n"),
+		_T("\r\n-- My client automatically detects the connection, does yours?\r\n"),
+		_T("\r\n-- My client keeps track of all the recent opened windows, does yours?\r\n"),
+		_T("\r\n-- These addies are pretty annoying, aren't they? Get revenge by sending them yourself!\r\n"),
+		_T("\r\n-- My client supports taskbar thumbnails and Aero Peek previews, does yours?\r\n"),
+		_T("\r\n-- My client supports secure communication and transfers, does yours?\r\n"),
+		_T("\r\n-- My client supports grouping favorite hubs, does yours?\r\n"),
+		_T("\r\n-- My client supports segmented downloading, does yours?\r\n"),
+		_T("\r\n-- My client supports browsing file lists, does yours?\r\n") };
 
 #define MSGS 19
 
@@ -267,7 +266,8 @@ bool checkCommand(tstring& cmd, tstring& param, tstring& message, tstring& statu
 			status = T_("Specify a search string");
 		}
 	} else if(Util::stricmp(cmd.c_str(), _T("dc++")) == 0) {
-		message = msgs[GET_TICK() % MSGS];
+		message = msgs[GET_TICK() % MSGS] +
+			Text::toT("-- https://github.com/iceman50/NoxDCPlusPlus <" + string(APPNAME) + " " + versionString + ">");
 	} else if(Util::stricmp(cmd.c_str(), _T("away")) == 0) {
 		if(Util::getAway() && param.empty()) {
 			Util::setAway(false);

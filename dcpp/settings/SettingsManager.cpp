@@ -676,8 +676,9 @@ void SettingsManager::load(string const& aFileName)
 		 * if(v < 0.x) { // Fix old settings here } */
 
 		// What DC++ changed in its settings up to 0.8842, in the order of its versions. Only for a file of DC++:
-		// Nox has its own version numbers (they start at 0.01), so none of this would mean the same for its files.
-		// Migrations of Nox's own settings go below, keyed on Nox's versions (if(!dcppFile && v < 0.02) and so on).
+		// Nox has its own version numbers (they start at 0.1), so none of this would mean the same for its files.
+		// Migrations of Nox's own settings go below, keyed on Nox's versions (if(!dcppFile && v < 0.2) and so on;
+		// only the x.y of x.y.z is compared).
 		if(dcppFile) {
 			// A 0.8834 development build used the legacy 16-bit UD_MAXVAL as the upper
 			// bound for byte-sized settings. Opening and applying the Experimental page
@@ -833,7 +834,7 @@ void SettingsManager::save(string const& aFileName) {
 	for(i=STR_FIRST; i<STR_LAST; i++)
 	{
 		if(i == CONFIG_VERSION) {
-			xml.addTag(settingTags[i], VERSIONSTRING);
+			xml.addTag(settingTags[i], versionString);
 			xml.addChildAttrib(type, curType);
 		} else if(isSet[i]) {
 			xml.addTag(settingTags[i], get(StrSetting(i), false));

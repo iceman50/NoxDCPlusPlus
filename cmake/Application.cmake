@@ -3,8 +3,15 @@ set(generated "${CMAKE_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${generated}/dcpp" "${generated}/help")
 # Copy just this translation unit so quoted includes select CMake's own metadata.
 configure_file("${DCPP_ROOT}/dcpp/core/version.cpp" "${generated}/dcpp/version.cpp" COPYONLY)
+set(version_header "${DCPP_ROOT}/dcpp/core/version-number.h")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${version_header}")
+file(READ "${version_header}" version_numbers)
+string(REGEX MATCH "#define VERSION_MAJOR ([0-9]+)" version_line "${version_numbers}")
+set(version_major "${CMAKE_MATCH_1}")
+string(REGEX MATCH "#define VERSION_MINOR ([0-9]+)" version_line "${version_numbers}")
+set(version_minor "${CMAKE_MATCH_1}")
 file(CONFIGURE OUTPUT "${generated}/dcpp/version-build.inc"
-    CONTENT "#define DCPP_BUILD_NUMBER @DCPP_BUILD_NUMBER@\n" @ONLY)
+    CONTENT "#define DCPP_BUILD_NUMBER @DCPP_BUILD_NUMBER@\n#define DCPP_VERSION \"@version_major@.@version_minor@.@DCPP_BUILD_NUMBER@\"\n" @ONLY)
 add_custom_target(cmake_revision
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/generate.py" revision
         "${DCPP_ROOT}" "${generated}/dcpp/version-rev-id.inc"
@@ -86,6 +93,7 @@ set_source_files_properties("${generated}/DCPlusPlus.rc" PROPERTIES
     OBJECT_DEPENDS "${generated}/help/cshelp.h;${DCPP_ROOT}/res/DCPlusPlus.manifest.${DCPP_ARCH};${resource_assets}")
 add_executable(NoxDCPlusPlus WIN32 "${DCPP_ROOT}/win32/main.cpp" "${generated}/DCPlusPlus.rc")
 target_link_libraries(NoxDCPlusPlus PRIVATE win32_objects)
+target_include_directories(NoxDCPlusPlus PRIVATE "${generated}/dcpp")
 add_dependencies(NoxDCPlusPlus cmake_help_ids)
 if(MINGW)
     # Keep the linker's output intact; either missing published output can be

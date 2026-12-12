@@ -68,7 +68,7 @@ void setStaticWindowState(const string& id, bool open) {
 bool checkNick() {
 	if(SETTING(NICK).empty()) {
 		dwt::MessageBox(mainWindow).show(T_("Please enter a nickname in the settings dialog!"),
-			_T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONSTOP);
+			Text::toT(appTitle), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONSTOP);
 		mainWindow->handleSettings();
 		return false;
 	}

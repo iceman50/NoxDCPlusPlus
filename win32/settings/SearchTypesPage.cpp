@@ -213,7 +213,7 @@ void SearchTypesPage::handleModClicked() {
 
 void SearchTypesPage::handleDefaultsClicked() {
 	if(dwt::MessageBox(this).show(T_("This will delete all defined search types and restore the default ones. Do you want to continue?"),
-		_T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONEXCLAMATION) == IDYES)
+		Text::toT(appTitle), dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONEXCLAMATION) == IDYES)
 	{
 		SettingsManager::getInstance()->setSearchTypeDefaults();
 		types->clear();
@@ -244,7 +244,7 @@ void SearchTypesPage::handleRemoveClicked() {
 		return;
 
 	if(dwt::MessageBox(this).show(T_("Do you really want to delete this search type?"),
-		_T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) == IDYES)
+		Text::toT(appTitle), dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) == IDYES)
 	{
 		int cur = types->getSelected();
 		try {
@@ -289,6 +289,6 @@ void SearchTypesPage::fillList() {
 }
 
 void SearchTypesPage::showError(const string& e) {
-	dwt::MessageBox(this).show(Text::toT(e), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+	dwt::MessageBox(this).show(Text::toT(e), Text::toT(appTitle),
 		dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONSTOP);
 }

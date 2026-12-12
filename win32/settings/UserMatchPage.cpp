@@ -297,7 +297,7 @@ void UserMatchPage::handleRemoveClicked() {
 		return;
 
 	if(dwt::MessageBox(this).show(T_("Do you really want to delete selected user matching definitions?"),
-		_T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) == IDYES)
+		Text::toT(appTitle), dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) == IDYES)
 	{
 		int i, j = -1;
 		while((i = table->getNext(j, LVNI_SELECTED)) != -1) {

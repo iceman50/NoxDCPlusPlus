@@ -696,7 +696,7 @@ void ChatSharingTab::handleRemoveTemps() {
 
 void ChatSharingTab::handleClearTemps() {
 	if(dwt::MessageBox(this).show(T_("Remove all active temporary attachment shares and cancel pending preparations?"),
-		_T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_YESNO,
+		Text::toT(appTitle), dwt::MessageBox::BOX_YESNO,
 		dwt::MessageBox::BOX_ICONQUESTION) != IDYES) return;
 	ShareManager::getInstance()->clearTempShares();
 	refresh();
@@ -801,7 +801,7 @@ void TransfersTab::handleOptimizeHashDb() {
 
 void TransfersTab::handleCompactHashDb() {
 	if(hashDbMaintenanceRunning) return;
-	if(dwt::MessageBox(this).show(T_("Compact the hash database now?"), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+	if(dwt::MessageBox(this).show(T_("Compact the hash database now?"), Text::toT(appTitle),
 		dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) != IDYES) return;
 	setHashDbMaintenanceRunning(true, T_("Compacting the hash database..."));
 	HashManager::getInstance()->compactHashStoreAsync(hashDbCompletion(T_("Hash database compacted")));
@@ -829,7 +829,7 @@ std::function<void (bool, const string&)> TransfersTab::hashDbCompletion(
 			const auto failed = !error.empty() || !success;
 			const auto message = !error.empty() ? Text::toT(error) :
 				(success ? successMessage : failureMessage);
-			dwt::MessageBox(tab).show(message, _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+			dwt::MessageBox(tab).show(message, Text::toT(appTitle),
 				dwt::MessageBox::BOX_OK, !error.empty() ? dwt::MessageBox::BOX_ICONSTOP :
 					(failed ? dwt::MessageBox::BOX_ICONEXCLAMATION : dwt::MessageBox::BOX_ICONINFORMATION));
 		});

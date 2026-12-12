@@ -413,7 +413,7 @@ void DirectoryListing::save(const string& path) const {
 	stream.write(user.user->getCID().toBase32());
 	stream.write(LIT("\" Base=\""));
 	stream.write(SimpleXML::escape(base, tmp, true));
-	stream.write(LIT("\" Generator=\"" APPNAME " " VERSIONSTRING));
+	stream.write("\" Generator=\"" + appTitle);
 
 	auto start = (base == "/") ? root : find(Util::toNmdcFile(base), root);
 	if(start && start->getRemoteDate() > 0) {

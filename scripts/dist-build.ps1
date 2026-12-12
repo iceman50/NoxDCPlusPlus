@@ -203,13 +203,19 @@ function Resolve-OutputDirectory {
 
 function Get-VersionNumber {
 	param(
-		[string]$RepoRoot
+		[string]$RepoRoot,
+		[string]$Mode
 	)
 
-	$versionHeader = Join-Path $RepoRoot "dcpp\core\version.h"
-	$versionLine = Select-String -LiteralPath $versionHeader -Pattern '^\s*#define\s+VERSIONSTRING\s+"([^"]+)"' | Select-Object -First 1
+	# x.y.z, where z is the number of this build, so it is read from the build that is being packaged.
+	$buildDirectory = Get-BuildDirectory -RepoRoot $RepoRoot -Mode $Mode
+	$metadata = if($BuildSystem -eq "SCons") { "dcpp\version-build.inc" } else { "generated\dcpp\version-build.inc" }
+	$path = Join-Path $buildDirectory $metadata
+	$versionLine = if(Test-Path -LiteralPath $path -PathType Leaf) {
+		Select-String -LiteralPath $path -Pattern '^\s*#define\s+DCPP_VERSION\s+"([^"]+)"' | Select-Object -First 1
+	}
 	if($null -eq $versionLine) {
-		throw "Unable to find VERSIONSTRING in $versionHeader"
+		throw "Unable to find the version of the $Mode build in $path; build it first."
 	}
 
 	return $versionLine.Matches[0].Groups[1].Value
@@ -461,7 +467,6 @@ if([string]::IsNullOrWhiteSpace($OutputDirectory)) {
 	$OutputDirectory = $defaultOutputDirectory
 }
 $OutputDirectory = Resolve-OutputDirectory -Path $OutputDirectory -RepoRoot $repoRoot
-$versionNumber = Get-VersionNumber -RepoRoot $repoRoot
 $gitRevision = Get-GitRevision -RepoRoot $repoRoot
 $buildTimestamp = [DateTime]::UtcNow.ToString("yyyyMMdd-HHmmss'Z'", [System.Globalization.CultureInfo]::InvariantCulture)
 
@@ -477,6 +482,7 @@ foreach($mode in $modes) {
 	} else {
 		ConvertTo-PackageToken -Value $CompilerLabel
 	}
+	$versionNumber = Get-VersionNumber -RepoRoot $repoRoot -Mode $mode
 	$packages += New-DistPackage -RepoRoot $repoRoot -Mode $mode -OutputRoot $OutputDirectory -VersionNumber $versionNumber -CompilerName $compilerName -GitRevision $gitRevision -BuildTimestamp $buildTimestamp -OverwriteExisting ([bool]$Force)
 }
 

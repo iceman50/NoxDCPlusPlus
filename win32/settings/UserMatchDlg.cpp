@@ -147,7 +147,7 @@ void UserMatchDlg::handleOKClicked() {
 
 	if(result.name.empty()) {
 		dwt::MessageBox(this).show(T_("Specify a name for this user matching definition"),
-			_T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
+			Text::toT(appTitle), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
 		return;
 	}
 

@@ -33,7 +33,7 @@ def main():
     pdb = exe.with_suffix(".pdb")
     if not all(path.is_file() for path in (linked, exe, pdb)):
         parser.error("build the MinGW application first")
-    shared = [ROOT / ".build-number", ROOT / "dcpp/version-rev-id.inc", ROOT / "help/cshelp.h"]
+    shared = [ROOT / "build-number.txt", ROOT / "dcpp/version-rev-id.inc", ROOT / "help/cshelp.h"]
     before = [fingerprint(path) for path in shared]
 
     def build():

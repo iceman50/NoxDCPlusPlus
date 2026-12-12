@@ -86,7 +86,7 @@ CryptoManager::CryptoManager()
 :
 	certsLoaded(false),
 	lock("EXTENDEDPROTOCOLABCABCABCABCABCABC"),
-	pk("NOXDCPLUSPLUS" VERSIONSTRING)
+	pk("NOXDCPLUSPLUS" + versionString)
 {
 	cs = new CriticalSection[CRYPTO_num_locks()];
 	CRYPTO_set_locking_callback(locking_function);

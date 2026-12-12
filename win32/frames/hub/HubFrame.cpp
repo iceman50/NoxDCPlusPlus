@@ -101,7 +101,7 @@ void HubFrame::openWindow(TabViewPtr parent, string url, bool activate, bool con
 	Util::sanitizeUrl(url);
 
 	if(url.empty()) {
-		dwt::MessageBox(UiServices::mainWindow).show(T_("Empty hub address specified"), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+		dwt::MessageBox(UiServices::mainWindow).show(T_("Empty hub address specified"), Text::toT(appTitle),
 			dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONSTOP);
 		return;
 	}
@@ -199,7 +199,7 @@ void HubFrame::closeAll(ClosePred f) {
 	}
 
 	if(!toClose.empty() && (!SETTING(CONFIRM_HUB_CLOSING) || dwt::MessageBox(UiServices::mainWindow).show(
-		str(TF_("Really close %1% hub windows?") % toClose.size()), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+		str(TF_("Really close %1% hub windows?") % toClose.size()), Text::toT(appTitle),
 		dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) == IDYES))
 	{
 		for(auto frame: toClose) {
@@ -466,7 +466,7 @@ HubFrame::~HubFrame() {
 
 bool HubFrame::preClosing() {
 	if(SETTING(CONFIRM_HUB_CLOSING) && confirmClose && !UiServices::mainWindow->closing() &&
-		dwt::MessageBox(this).show(getText() + _T("\n\n") + T_("Really close?"), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+		dwt::MessageBox(this).show(getText() + _T("\n\n") + T_("Really close?"), Text::toT(appTitle),
 		dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) != IDYES)
 	{
 		return false;

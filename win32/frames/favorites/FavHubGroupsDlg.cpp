@@ -375,7 +375,7 @@ FavHubGroupSettings FavHubGroupsDlg::getSettings() const {
 
 bool FavHubGroupsDlg::addable(const tstring& name, int ignore) {
 	if(name.empty()) {
-		dwt::MessageBox(this).show(T_("You must enter a name"), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+		dwt::MessageBox(this).show(T_("You must enter a name"), Text::toT(appTitle),
 			dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
 		return false;
 	}
@@ -385,7 +385,7 @@ bool FavHubGroupsDlg::addable(const tstring& name, int ignore) {
 			continue;
 		if(Text::toT(groups->getData(i)->group.first) == name) {
 			dwt::MessageBox(this).show(str(TF_("Another group with the name \"%1%\" already exists") % name),
-				_T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
+				Text::toT(appTitle), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
 			return false;
 		}
 	}
@@ -401,7 +401,7 @@ void FavHubGroupsDlg::removeGroup(const GroupInfo* group) {
 			"The group \"%1%\" contains %2% hubs; remove all of the hubs as well?\n\n"
 			"If you select 'Yes', all of these hubs are going to be deleted!\n\n"
 			"If you select 'No', these hubs will simply be moved to the main default group.")
-			% Text::toT(group->group.first) % count), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+			% Text::toT(group->group.first) % count), Text::toT(appTitle),
 			dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) == dwt::MessageBox::RETBOX_YES;
 		for(auto& j: hubs) {
 			if(removeChildren && j != parentEntry)

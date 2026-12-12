@@ -138,13 +138,12 @@ $haveLocale = Test-Path -LiteralPath $localeDirectory -PathType Container
 if(-not $haveLocale) {
 	Write-Warning "No locale folder in $ReleaseDirectory; the installer will contain English only."
 }
-$versionLine = Select-String -LiteralPath (Join-Path $repoRoot "dcpp\core\version.h") -Pattern '^\s*#define\s+VERSIONSTRING\s+"([^"]+)"' | Select-Object -First 1
-if($null -eq $versionLine) {
-	throw "Unable to determine the application version."
-}
-$version = $versionLine.Matches[0].Groups[1].Value
-if([System.Diagnostics.FileVersionInfo]::GetVersionInfo($strippedExecutable).ProductVersion -ne $version) {
-	throw "Release executable version does not match version.h; rebuild before packaging."
+$version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($strippedExecutable).ProductVersion
+$versionNumbers = Get-Content -LiteralPath (Join-Path $repoRoot "dcpp\core\version-number.h") -Raw
+$major = [regex]::Match($versionNumbers, '#define VERSION_MAJOR (\d+)').Groups[1].Value
+$minor = [regex]::Match($versionNumbers, '#define VERSION_MINOR (\d+)').Groups[1].Value
+if($version -notmatch "^$major\.$minor\.\d+$") {
+	throw "Release executable version does not match version-number.h; rebuild before packaging."
 }
 Assert-RequiredFile -Path (Join-Path $repoRoot "changelog-bfe.txt") -Description "BFE changelog"
 if(-not (Test-Path -LiteralPath $themesDirectory -PathType Container)) {

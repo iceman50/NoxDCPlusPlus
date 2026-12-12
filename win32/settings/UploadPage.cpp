@@ -284,12 +284,12 @@ void UploadPage::handleRenameClicked() {
 
 					setDirty = true;
 				} else {
-					dwt::MessageBox(this).show(T_("New virtual name matches old name, skipping..."), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+					dwt::MessageBox(this).show(T_("New virtual name matches old name, skipping..."), Text::toT(appTitle),
 						dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONINFORMATION);
 				}
 			}
 		} catch(const ShareException& e) {
-			dwt::MessageBox(this).show(Text::toT(e.getError()), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+			dwt::MessageBox(this).show(Text::toT(e.getError()), Text::toT(appTitle),
 				dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONSTOP);
 		}
 	}
@@ -412,7 +412,7 @@ void UploadPage::offerProfileShare(const string& virtualName, const string& real
 	if(dwt::MessageBox(this).show(str(TF_("These favorite hubs and groups share \"%1%\" with their own share profile:\r\n\r\n%2%\r\n\r\n"
 		"Share the folder you added to \"%1%\" on them as well? If not, they no longer see \"%1%\" until the "
 		"folder is added to their share profile (Favorite hubs > Properties, or Manage groups).") % name % names),
-		_T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) != IDYES)
+		Text::toT(appTitle), dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) != IDYES)
 	{
 		return;
 	}
@@ -439,7 +439,7 @@ void UploadPage::addDirectory(const tstring& aPath) {
 				const string aLine = Text::fromT(line);
 				if(sm->hasVirtual(sm->validateVirtual(aLine))) {
 					if(dwt::MessageBox(this).show(str(TF_("A virtual directory named %1% already exists, do you wish to merge the contents?") % line),
-						_T(APPNAME) _T(" ") _T(VERSIONSTRING), dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) != IDYES) {
+						Text::toT(appTitle), dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONQUESTION) != IDYES) {
 						continue;
 					}
 				}
@@ -457,7 +457,7 @@ void UploadPage::addDirectory(const tstring& aPath) {
 		}
 		SettingsManager::getInstance()->set(SettingsManager::LAST_SHARED_FOLDER, Text::fromT(aPath));
 	} catch(const ShareException& e) {
-		dwt::MessageBox(this).show(Text::toT(e.getError()), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+		dwt::MessageBox(this).show(Text::toT(e.getError()), Text::toT(appTitle),
 			dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONSTOP);
 	}
 }

@@ -1,6 +1,8 @@
 // Copyright (C) 2026 iceman50
 
 #include <win32/resource.h>
+#include <dcpp/core/version-number.h>
+#include "version-build.inc" // DCPP_BUILD_NUMBER and DCPP_VERSION
 
 #if defined x86
 1 24 "res/DCPlusPlus.manifest.x86"
@@ -109,8 +111,8 @@ IDI_DCPP_WARNING        ICON                    "res/Warning.ico"
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,0,1,0
- PRODUCTVERSION 0,0,1,0
+ FILEVERSION VERSION_MAJOR,VERSION_MINOR,DCPP_BUILD_NUMBER,0
+ PRODUCTVERSION VERSION_MAJOR,VERSION_MINOR,DCPP_BUILD_NUMBER,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x3L
@@ -127,12 +129,12 @@ BEGIN
         BEGIN
             VALUE "Comments", "https://github.com/iceman50/NoxDCPlusPlus"
             VALUE "FileDescription", "NoxDC++"
-            VALUE "FileVersion", "0.01"
+            VALUE "FileVersion", DCPP_VERSION
             VALUE "InternalName", "NoxDC++"
             VALUE "LegalCopyright", "Copyright 2001-2026 iceman50"
             VALUE "OriginalFilename", "NoxDCPlusPlus.exe"
             VALUE "ProductName", "NoxDC++"
-            VALUE "ProductVersion", "0.01"
+            VALUE "ProductVersion", DCPP_VERSION
         END
     END
     BLOCK "VarFileInfo"
