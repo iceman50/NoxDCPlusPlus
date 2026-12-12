@@ -9,14 +9,14 @@
 
 <h1>How to set up connection manually?</h1>
 
-<p>In most cases DC++ should be able to automatically detect the appropriate
+<p>In most cases NoxDC++ should be able to automatically detect the appropriate
 connection method. This FAQ gives detailed information how to set up
 your incoming connection manually in case of the <a href="settings_connectivity.html">
 automatic detection</a> fails or its result isn't acceptable for you.</p>
 
-<h2 id="connbasics">Understanding DC++ connectivity</h2>
+<h2 id="connbasics">Understanding NoxDC++ connectivity</h2>
 
-<p>To make your life easier while using DC++ your connection must be set up correctly.
+<p>To make your life easier while using NoxDC++ your connection must be set up correctly.
 In other words your incoming connection type must be correctly chosen for searches and
 downloads to work. The available connection modes depend on the structure of your network
 and the way you access the Internet. From a protocol perspective, there are two connection
@@ -31,13 +31,13 @@ or downloading hublists</b>. This FAQ assumes that <u>you are able to download h
 and connect to hubs</u> as well as other peers can upload files from you. If this is not
 the case, then you must check the following before continuing with this FAQ:
 <ul>
-	<li>Make sure DC++ isn't blocked by any firewall and similar security software. For tips
-	how to workaround this situation and unblock DC++ please follow <a href="faq_unblock.html">
+	<li>Make sure NoxDC++ isn't blocked by any firewall and similar security software. For tips
+	how to workaround this situation and unblock NoxDC++ please follow <a href="faq_unblock.html">
 	this guide</a>.</li>
-	<li>Check that DC++ uses the correct network interface for accessing the Internet, especially
+	<li>Check that NoxDC++ uses the correct network interface for accessing the Internet, especially
 	if you use multiple Internet connections or any IP tunneling 
 	(<a href="https://en.wikipedia.org/wiki/Virtual_private_network" target="_blank" class="external">VPN</a>)
-	software. You can specify the correct interface to use with DC++ <a href="settings_connectivity_manual.html#bindaddress">
+	software. You can specify the correct interface to use with NoxDC++ <a href="settings_connectivity_manual.html#bindaddress">
 	here</a>.</li>
 </ul>
 </p>
@@ -74,7 +74,7 @@ to the Windows Start menu, click Run... and type : cmd /k ipconfig</li>
 system administrator (if on an organization's network).</p>
 
 <p>To manually configure your connectivity settings, uncheck <a href="settings_connectivity.html">
-Let DC++ determine the best connectivity settings</a> in the Connectivity settings pane of the settings
+Let NoxDC++ determine the best connectivity settings</a> in the Connectivity settings pane of the settings
 dialog. This will enable the controls on the <a href="settings_connectivity_manual.html#connection">Manual configuration</a>
 pane where you can alter connectivity settings manually.</p>
 
@@ -87,7 +87,7 @@ as a last resort. For being active:</p>
 	<i>Active mode (I have no router / I have configured my router)</i> option.</li>
 	<li style="margin-left: 10px;">If you <b>connecting through a router/gateway you can choose between
 the 1st or the 2nd option</b> : <i>Active mode (I have no router / I have configured my router)</i>
-	or <i>Active mode (let DC++ configure my router with NAT-PMP / UPnP)</i>.</li>
+	or <i>Active mode (let NoxDC++ configure my router with NAT-PMP / UPnP)</i>.</li>
 </ul>
 
 <h2>Setting up active mode if you are directly connected (NOT behind a router)</h2>
@@ -98,11 +98,11 @@ the 1st or the 2nd option</b> : <i>Active mode (I have no router / I have config
 	</li>
 	<li>
 	Select the <b>Active mode (I have no router / I have configured my router)</b> radio button. Leave the fields in 
-	the 'External / WAN IP' box blank. This will make DC++ use the current IP assigned to your network card. 
+	the 'External / WAN IP' box blank. This will make NoxDC++ use the current IP assigned to your network card. 
 	You must NOT have an internal IP address for this to work.
 	</li>
 	<li>
-	Leave the transfers and search port fields blank also. This will make DC++ randomize the port it uses each time.
+	Leave the transfers and search port fields blank also. This will make NoxDC++ randomize the port it uses each time.
 	</li>
 	<li>
 	Leave the Outgoing Connection settings in the Proxy pane set to Direct Connection.
@@ -112,20 +112,20 @@ the 1st or the 2nd option</b> : <i>Active mode (I have no router / I have config
 	</li>
 	<li>
 	Test active mode by joining several hubs and doing a search for a common term. You should get results back. 
-	If not, then you are likely behind a router, have an internal IP address or haven't properly configured your <a href="faq_unblock.html">security software to unblock DC++</a>.
+	If not, then you are likely behind a router, have an internal IP address or haven't properly configured your <a href="faq_unblock.html">security software to unblock NoxDC++</a>.
 	</li>
 </ul>
-<p>Note hat this is the proper connection mode to choose if you're <b>using DC++ to connect to local hubs</b> and you plan to connect to users in your local network only.</p>
+<p>Note hat this is the proper connection mode to choose if you're <b>using NoxDC++ to connect to local hubs</b> and you plan to connect to users in your local network only.</p>
 
 <h2>Setting up active mode if you are behind a router</h2>
 
 <p>If you're behind a router (gateway) then your computer is a <b>member of a separate local network so connections
 coming from the Internet must find their way into your computer</b> that resides in a private network. For successful
-connectivity <b>the router must be set up</b> to open the communication ports DC++ uses and forward 
-the incoming information from the Internet to the correct computer (the one that runs DC++).
+connectivity <b>the router must be set up</b> to open the communication ports NoxDC++ uses and forward 
+the incoming information from the Internet to the correct computer (the one that runs NoxDC++).
 This is called <b>port forwarding</b> or <b>port mapping</b> and it requires configuration in the router device.
 There are ways to do port mapping <i>automatically</i> if your router supports one of the automatic
-port mapping protocols available in DC++. If none of the automatic port mapping ways are supported by the router, 
+port mapping protocols available in NoxDC++. If none of the automatic port mapping ways are supported by the router, 
 the configuration should be done manually to achieve a working active connection mode.</p>
 
 <h3 id="automap">Automatic port mapping configuration</h3>
@@ -139,8 +139,8 @@ years should support at least UPnP and it should be enabled by default (this may
 In any case its best to consult the documentation of the device about what port mapping protocol does the router 
 support and how to enable it.</p>
 
-<p>Currently, DC++ includes support for both UPnP and NAT-PMP. If automatic port mapping
-is enabled in the connectivity configuration DC++ will try to map the ports with all the available mapper interfaces until
+<p>Currently, NoxDC++ includes support for both UPnP and NAT-PMP. If automatic port mapping
+is enabled in the connectivity configuration NoxDC++ will try to map the ports with all the available mapper interfaces until
 a successful attempt. To enable automatic port mapping
 
 <ul>
@@ -148,10 +148,10 @@ a successful attempt. To enable automatic port mapping
 	Click on File menu and then Settings. Click on the <a href="settings_connectivity_manual.html">Manual configuration pane</a>.
 	</li>
 	<li>
-	Select the <b>Active mode (let DC++ configure my router with NAT-PMP / UPnP)</b> radio button. Leave the fields in the &quot;External / WAN IP&quot; box blank.
+	Select the <b>Active mode (let NoxDC++ configure my router with NAT-PMP / UPnP)</b> radio button. Leave the fields in the &quot;External / WAN IP&quot; box blank.
 	</li>
 	<li>
-	Leave the transfers and search port fields blank also. This will make DC++ randomize the port it uses each time.
+	Leave the transfers and search port fields blank also. This will make NoxDC++ randomize the port it uses each time.
 	</li>
 	<li>
 	Leave the Outgoing Connection settings in the Proxy pane set to Direct Connection.
@@ -169,10 +169,10 @@ a successful attempt. To enable automatic port mapping
 
 <p>Here are some tips if you can't make the automatic port mapping work and unable to figure out what's the problem:
 <ul>
-	<li>Make absolutely sure you have properly configured your <a href="faq_unblock.html">security software to unblock DC++</a></li>
-	<li>When automatic port mapping is selected DC++ tries all the included mapping interfaces one by one, until a 
+	<li>Make absolutely sure you have properly configured your <a href="faq_unblock.html">security software to unblock NoxDC++</a></li>
+	<li>When automatic port mapping is selected NoxDC++ tries all the included mapping interfaces one by one, until a 
 		successful result. The default order of the implementations is pre-determined but you can force what mapper
-		DC++ should try first. It's possible that DC++ gets a successful signal from a certain mapping interface 
+		NoxDC++ should try first. It's possible that NoxDC++ gets a successful signal from a certain mapping interface 
 		(you see successful port mapping results in the <a href="window_system_log.html">System Log</a> window) but searches
 		and downloads still don't work as the port mapping operation is actually failed. In this case you can 
 		<a href="settings_connectivity_manual.html#prefmap">select another mapping interface to try first</a> in a hope of a

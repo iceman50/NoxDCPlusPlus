@@ -71,7 +71,7 @@ options(0)
 		GroupBoxPtr group = cur->addChild(GroupBox::Seed(T_("Drawing (restart required)")));
 		group->setHelpId(IDH_SETTINGS_TABS_DRAW);
 		GridPtr cur2 = group->addChild(Grid::Seed(2, 1));
-		dcppDraw = cur2->addChild(RadioButton::Seed(T_("Let DC++ draw tabs")));
+		dcppDraw = cur2->addChild(RadioButton::Seed(T_("Let NoxDC++ draw tabs")));
 		dcppDraw->onClicked(cp);
 		dcppDraw->onClicked([this]() { themeGroup->setEnabled(true); });
 		RadioButtonPtr button = cur2->addChild(RadioButton::Seed(T_("Use standard Windows tabs")));

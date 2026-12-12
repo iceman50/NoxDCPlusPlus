@@ -12,7 +12,7 @@
 	chat privately with the selected users.</dd>
 	<dt>Grant extra slot</dt>
 	<dd>In addition to your regular upload slots, an extra upload slot will be given to the
-	selected users until the end of the current DC++ session.</dd>
+	selected users until the end of the current NoxDC++ session.</dd>
 	<dt>Remove user from queue</dt>
 	<dd>Remove the selected users from the source list of all queued files. Pending file list
 	requests will be removed as well.</dd>

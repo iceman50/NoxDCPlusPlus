@@ -369,7 +369,7 @@ const vector<StatsTemplate::Report>& StatsTemplate::reports() {
 
 const vector<StatsTemplate::Token>& StatsTemplate::tokens() {
 	static const vector<Token> list = {
-		{ "app", "program name, such as DC++ Experimental" },
+		{ "app", "program name, such as NoxDC++" },
 		{ "version", "version, such as 0.8842" },
 		{ "version.full", "version with the build number" },
 		{ "build", "build number" },

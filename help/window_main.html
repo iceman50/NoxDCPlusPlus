@@ -8,8 +8,8 @@
 
 <body>
 	<h1>
-		<img src="DCPlusPlus.png" width="16" height="16" alt="DC++"/>
-		Main DC++ window
+		<img src="DCPlusPlus.png" width="16" height="16" alt="NoxDC++"/>
+		Main NoxDC++ window
 	</h1>
 <h2>Main Menu bar (top)</h2>
 
@@ -32,28 +32,28 @@
 			<dt><img src="Reconnect.ico" width="16" height="16" alt="Reconnect"/> Reconnect</dt>
 			<dd>To reconnect (disconnect and connect again) the hub which is currently in the foreground. If the active window is not a hub, it does nothing.</dd>
 			<dt><img src="OpenFileList.ico" width="16" height="16" alt="Open file list..."/> Open file list...</dt>
-			<dd>This menu is for opening a previously downloaded filelist. It defaults to the FileLists folder inside the <a href="faq_settings_files.html">directory used to store DC++ settings files</a>.</dd>
+			<dd>This menu is for opening a previously downloaded filelist. It defaults to the FileLists folder inside the <a href="faq_settings_files.html">directory used to store NoxDC++ settings files</a>.</dd>
 			<dt><img src="OpenOwnFileList.ico" width="16" height="16" alt="Open own list"/> Open own list</dt>
 			<dd>You can open and check how your own file list looks like. Useful to see what's displayed to others when they get your file list.</dd>
 			<dt>Match downloaded lists</dt>
-			<dd>This function is used to match your download queue for already downloaded file lists (they stored in the FileLists folder inside the <a href="faq_settings_files.html">directory used to store DC++ settings files</a>).</dd>
+			<dd>This function is used to match your download queue for already downloaded file lists (they stored in the FileLists folder inside the <a href="faq_settings_files.html">directory used to store NoxDC++ settings files</a>).</dd>
 			<dt><img src="Refresh.ico" width="16" height="16" alt="Refresh file list"/> Refresh file list</dt>
 			<dd>This will immediately rescan your shared directories for new or changed content and updates your file list.</dd>
 			<dt><img src="OpenDLDir.ico" width="16" height="16" alt="Open downloads directory"/> Open downloads directory</dt>
 			<dd>Opens your downloads folder in Windows Explorer.</dd>
 			<dt>Open crash log</dt>
 			<dd>
-			When DC++ encounters a crash, it writes a "CrashLog.txt" file. This command helps view
+			When NoxDC++ encounters a crash, it writes a "CrashLog.txt" file. This command helps view
 			the contents of the crash log in a
 			<placeholder><a href="window_text_viewer.html">Text viewer</a></placeholder>
-			window. You're encouraged to report crash logs in the <a href="links.html">official DC++ bug tracker.</a></dd>
+			window. You're encouraged to report crash logs in the <a href="links.html">official NoxDC++ bug tracker.</a></dd>
 			<dt><img src="Settings.ico" width="16" height="16" alt="Settings"/> Settings</dt>
 			<dd>Opens the Settings panel.</dd>
 			<dt>GeoIP database update</dt>
 			<dd>Downloads the Country database from the HTTPS URL configured in
             <a href="settings_appearance.html">Settings &gt; Appearance</a>, or directly from MaxMind
             when the testing override on the Other tab of the Experimental window is enabled. Progress appears in the transfer view.
-            Automatic downloads run once daily while DC++ is running. One database covers IPv4 and IPv6;
+            Automatic downloads run once daily while NoxDC++ is running. One database covers IPv4 and IPv6;
             a failed update keeps the working database. GeoLite2 data is provided by
             <a href="https://www.maxmind.com" target="_blank" class="external">MaxMind</a>.</dd>
 			<dt><img src="Plugins.ico" width="16" height="16" alt="Plugins"/> Plugins</dt>
@@ -61,12 +61,12 @@
 			<!--#include virtual="menu_plugins.inc" -->
 			</dd>
 			<dt><img src="Exit.ico" width="16" height="16" alt="Exit"/> Exit</dt>
-			<dd>Closes DC++.</dd>
+			<dd>Closes NoxDC++.</dd>
 		</dl>
 	</dd>
 	<dt id="viewmenu">View Menu</dt>
 	<dd>
-	    You can open all DC++ tabs and windows with the sub-items of this menu. Some kind of tabbed windows can have only one instance opened while you are able to open more from others. If you try to open more from a tab which can't have more than one instance, the already opened one will be focused.
+	    You can open all NoxDC++ tabs and windows with the sub-items of this menu. Some kind of tabbed windows can have only one instance opened while you are able to open more from others. If you try to open more from a tab which can't have more than one instance, the already opened one will be focused.
 		<dl style="margin-left: 30px;">
 
 			<dt><img src="PublicHubs.ico" width="16" height="16" alt="Public Hubs"/> Public Hubs</dt>
@@ -103,7 +103,7 @@
 
 			<dt><img src="Notepad.ico" width="16" height="16" alt="Notepad"/> Notepad</dt>
 			<dd><div>Open the <placeholder><a href="window_notepad.html">Notepad</a></placeholder> window.</div>
-			<div>In there, you can store random text. The text will be kept even if you close DC++.</div></dd>
+			<div>In there, you can store random text. The text will be kept even if you close NoxDC++.</div></dd>
 
 			<dt>System Log</dt>
 			<dd><div>Open the <placeholder><a href="window_system_log.html">System Log</a></placeholder> window.</div>
@@ -111,15 +111,15 @@
 
 			<dt><img src="NetStats.ico" width="16" height="16" alt="Network Statistics"/> Network Statistics</dt>
 			<dd><div>Open the <placeholder><a href="window_network_stats.html">Network Statistics</a></placeholder> window.</div>
-			<div>It displays a real-time chart of the average speed of data sent and received by DC++.</div></dd>
+			<div>It displays a real-time chart of the average speed of data sent and received by NoxDC++.</div></dd>
 
 			<dt><img src="DCPlusPlus.ico" width="16" height="16" alt="About:config"/>About:config</dt>
 			<dd><div>Open the <placeholder><a href="window_about_config.html">About:config</a></placeholder> window.</div>
-			<div>It is an internal settings list debugging and testing helper tool window. This menu item exists only in development builds of DC++. See the /about:config command in the <placeholder><a href="chat_commands.html">Chat Commands</a></placeholder> list for more information.</div></dd>
+			<div>It is an internal settings list debugging and testing helper tool window. This menu item exists only in development builds of NoxDC++. See the /about:config command in the <placeholder><a href="chat_commands.html">Chat Commands</a></placeholder> list for more information.</div></dd>
 
 			<dt>Experimental</dt>
 			<dd><div>Open the <placeholder><a href="settings_experimental.html">Experimental</a></placeholder> window.</div>
-			<div>It holds the theme, the icon and emoticon packages and the options DC++ Experimental adds, on tabs. Changes made there apply at once.</div></dd>
+			<div>It holds the theme, the icon and emoticon packages and the options NoxDC++ adds, on tabs. Changes made there apply at once.</div></dd>
 
 			<dt><img src="Indexing.ico" width="16" height="16" alt="Indexing progress"/> Indexing progress</dt>
 			<dd><div>Open the <placeholder><a href="dialog_indexing_progress.html">Indexing progess</a></placeholder> dialog.</div>
@@ -169,16 +169,16 @@
 	</dd>
 	<dt>Help Menu</dt>
 	<dd>
-	    Here you can access the built-in Help, FAQs, guides and some documentation. It also contains hotlinks to reach the different parts of the DC++ online community.
+	    Here you can access the built-in Help, FAQs, guides and some documentation. It also contains hotlinks to reach the different parts of the NoxDC++ online community.
 		<dl style="margin-left: 30px;">
 			<dt><img src="Help.ico" width="16" height="16" alt="Help Contents"/> Help Contents</dt>
 			<dd>Opens the Overview page of the built-in Help.</dd>
 			<dt><img src="GetStarted.ico" width="16" height="16" alt="Get started"/> Get started</dt>
-			<dd>The best way to start here if you are new to DC++.</dd>
+			<dd>The best way to start here if you are new to NoxDC++.</dd>
 			<dt><img src="Changelog.ico" width="16" height="16" alt="Change Log"/> Change Log</dt>
-			<dd>You can follow what's been changed in the different DC++ versions since the development started.</dd>
-			<dt><img src="DCPlusPlus.png" width="16" height="16" alt="About DC++"/> About DC++</dt>
-			<dd>You can see the copyrights, list of all names who ever contributed to DC++ as well as some useful statistical information about your up/download ratio.</dd>
+			<dd>You can follow what's been changed in the different NoxDC++ versions since the development started.</dd>
+			<dt><img src="DCPlusPlus.png" width="16" height="16" alt="About NoxDC++"/> About NoxDC++</dt>
+			<dd>You can see the copyrights, list of all names who ever contributed to NoxDC++ as well as some useful statistical information about your up/download ratio.</dd>
 			<dt><img src="Links.ico" width="16" height="16" alt="Links"/> Links</dt>
 			<dd>Web links that will open in your web browser.
 
@@ -221,7 +221,7 @@
 <a href="#tb_plugins" title="Plugins"><img src="Plugins.ico" width="20" height="20" alt="Plugins"/></a>
 <a href="#tb_whats_this" title="What's This?"><img src="WhatsThis.ico" width="20" height="20" alt="What's This?"/></a>
 </p>
-<p>The toolbar provides quick access to some regularly used parts and functions of DC++. You can customize the toolbar for yourself, 
+<p>The toolbar provides quick access to some regularly used parts and functions of NoxDC++. You can customize the toolbar for yourself, 
 add, remove and group the buttons using the following toolbar customization functions:</p>
 <ul>
 <li>Holding the "shift" key you can drag &amp; drop toolbar buttons wherever you want.</li>
@@ -285,14 +285,14 @@ add, remove and group the buttons using the following toolbar customization func
 
 	<dt id="#tb_recent">Recent windows</dt>
 	<dd cshelp="IDH_TOOLBAR_RECENT">
-	Open menus with <acronym title="Most Recently Used">MRU</acronym> lists of recently opened windows. The list is saved across DC++ restarts.
+	Open menus with <acronym title="Most Recently Used">MRU</acronym> lists of recently opened windows. The list is saved across NoxDC++ restarts.
 	</dd>
 
     <dt id="tb_settings">Settings</dt>
     <dd cshelp="IDH_TOOLBAR_SETTINGS">Open the Settings dialog.</dd>
 
     <dt id="tb_experimental">Experimental</dt>
-    <dd cshelp="IDH_TOOLBAR_EXPERIMENTAL">Open the <placeholder><a href="settings_experimental.html">Experimental</a></placeholder> window, where the theme and the options DC++ Experimental adds are set.</dd>
+    <dd cshelp="IDH_TOOLBAR_EXPERIMENTAL">Open the <placeholder><a href="settings_experimental.html">Experimental</a></placeholder> window, where the theme and the options NoxDC++ adds are set.</dd>
 
     <dt>Notepad</dt>
 	<dd cshelp="IDH_TOOLBAR_NOTEPAD">Open the <placeholder><a href="window_notepad.html">Notepad</a></placeholder> window.</dd>
@@ -311,13 +311,13 @@ add, remove and group the buttons using the following toolbar customization func
 
     <dt id="tb_whats_this">What's This?</dt>
     <dd cshelp="IDH_TOOLBAR_WHATS_THIS">
-        You can get help on specific parts of DC++ by using the &quot;What's This?&quot; help button: click it once, and your mouse cursor will change into a help cursor; then click on the control you wish to get help for.
+        You can get help on specific parts of NoxDC++ by using the &quot;What's This?&quot; help button: click it once, and your mouse cursor will change into a help cursor; then click on the control you wish to get help for.
     </dd>
 </dl>
 
 <h2>Tabs</h2>
-<p>Each window opened in DC++ has a corresponding tab, which appears in the global tab control.</p>
-<p>Tabs in DC++ behave the same as in standard Windows applications; moreover, they have the
+<p>Each window opened in NoxDC++ has a corresponding tab, which appears in the global tab control.</p>
+<p>Tabs in NoxDC++ behave the same as in standard Windows applications; moreover, they have the
 following additional features:</p>
 <ul>
 <li>They can be moved around in a drag-and-drop fashion.</li>
@@ -329,7 +329,7 @@ following additional features:</p>
 <li>Tabs can be closed with: <ul>
 <li>Middle mouse click</li>
 <li>Shift + left mouse click</li>
-<li>Left mouse click on the <img src="Exit.ico" width="16" height="16" alt="Close tab button"/> button on the right of the tabs (appears only if <a href="settings_tabs.html#tabstyle">DC++'s own tab style</a> is used)</li>
+<li>Left mouse click on the <img src="Exit.ico" width="16" height="16" alt="Close tab button"/> button on the right of the tabs (appears only if <a href="settings_tabs.html#tabstyle">NoxDC++'s own tab style</a> is used)</li>
 <li>The &quot;Close&quot; command from the tab context-menu</li>
 <li>Ctrl+W</li>
 <li>Ctrl+F4</li>
@@ -339,13 +339,13 @@ You can customize the look and behavior of tabs from the <a href="settings_tabs.
 <a href="settings_windows.html">Windows settings</a> respectively.
 
 <h2>Status bar (bottom)</h2>
-The main status bar is always visible in the bottom of the DC++ window. You can get information from the current state of several parameters of DC++ here. The status bar is divided into sections for better visibility. Their meaning from left to right:
+The main status bar is always visible in the bottom of the NoxDC++ window. You can get information from the current state of several parameters of NoxDC++ here. The status bar is divided into sections for better visibility. Their meaning from left to right:
 <dl style="margin-left: 40px;">
     <dt>System messages</dt>
     <dd cshelp="IDH_MAIN_STATUS">The first part of the status bar contains the last system message with a timestamp. To see more from the recent system messages you can move the mouse pointer above the statusbar - the last 10 lines of the messages will be shown as a tooltip shortly. To see all system messages of the current session open the <a href="window_system_log.html">System Log</a> window from the <a href="#viewmenu">View menu</a> or simply double-click on this part of the status bar.</dd>
 
     <dt id="awayindic"><img src="User.ico" width="16" height="16" alt="Online user"/><img src="UserAway.ico" width="16" height="16" alt="Away user"/> Away indicator</dt>
-	<dd cshelp="IDH_MAIN_AWAY">The user icon turns from green to grey when DC++ is in <a href="settings_general.html#away">away mode</a>.<br/>
+	<dd cshelp="IDH_MAIN_AWAY">The user icon turns from green to grey when NoxDC++ is in <a href="settings_general.html#away">away mode</a>.<br/>
 	Double-click to switch away mode on and off.</dd>
 
     <dt><img src="HubOn.ico" width="16" height="16" alt="Hubs"/> Hubs</dt>
@@ -355,7 +355,7 @@ The main status bar is always visible in the bottom of the DC++ window. You can 
 		y = number of connected hubs where you're registered in;<br/>
 		z = number of connected hubs where you're an operator;
     	</p>
-        just the same way as in the <a href="faq_plusplus_tag.html">DC++ tags</a> of the users listed on a hub.
+        just the same way as in the <a href="faq_plusplus_tag.html">NoxDC++ tags</a> of the users listed on a hub.
     </dd>
 
     <dt><img src="Slots.ico" width="16" height="16" alt="Slots"/><img src="SlotsFull.ico" width="16" height="16" alt="Slots full"/> Slots</dt>

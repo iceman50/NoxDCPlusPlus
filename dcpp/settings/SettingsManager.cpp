@@ -586,6 +586,10 @@ void SettingsManager::load(string const& aFileName)
 
 		xml.resetCurrentChild();
 
+		// A file whose root tag is DCPlusPlus was made by DC++ (the profile importer puts it here): the settings it
+		// has may be of any version of DC++, which changed some of them along the way. A Nox file doesn't need that.
+		const bool dcppFile = xml.getChildName() == "DCPlusPlus";
+
 		xml.stepIn();
 
 		if(xml.findChild("Settings"))
@@ -665,119 +669,124 @@ void SettingsManager::load(string const& aFileName)
 			set(PRIVATE_ID, CID::generate().toBase32());
 		}
 
-		// A 0.8834 development build used the legacy 16-bit UD_MAXVAL as the upper
-		// bound for byte-sized settings. Opening and applying the Experimental page
-		// consequently truncated every larger value to exactly 32767 bytes. The new
-		// KiB controls cannot produce this value, so restore affected configurations
-		// to their intended defaults.
-		constexpr int truncatedSpinnerValue = 32767;
-		const IntSetting truncatedSettings[] = {
-			MAX_QUEUED_PROTOCOL_DATA, MAX_PARTIAL_LIST_BYTES, RICH_TEXT_MAX_SIZE
-		};
-		for(const auto setting: truncatedSettings) {
-			if(get(setting, false) == truncatedSpinnerValue) {
-				unset(setting);
-			}
-		}
-
-		// Preserve the source selected by early GeoLite2 testing builds.
-		if(!isSet[GEOIP_USE_MAXMIND] && !get(MAXMIND_LICENSE_KEY).empty())
-			set(GEOIP_USE_MAXMIND, true);
-
 		double v = Util::toDouble(SETTING(CONFIG_VERSION));
 
 		/* Handle setting migrations here with the following pattern:
 		 *
 		 * if(v < 0.x) { // Fix old settings here } */
 
-		if(v <= 0.674) {
-			// Formats changed, might as well remove these...
-			unset(LOG_FORMAT_POST_DOWNLOAD);
-			unset(LOG_FORMAT_POST_UPLOAD);
-			unset(LOG_FORMAT_MAIN_CHAT);
-			unset(LOG_FORMAT_PRIVATE_CHAT);
-			unset(LOG_FORMAT_STATUS);
-			unset(LOG_FORMAT_SYSTEM);
-			unset(LOG_FILE_MAIN_CHAT);
-			unset(LOG_FILE_STATUS);
-			unset(LOG_FILE_PRIVATE_CHAT);
-			unset(LOG_FILE_UPLOAD);
-			unset(LOG_FILE_DOWNLOAD);
-			unset(LOG_FILE_SYSTEM);
-		}
-
-		// previous incoming connection modes, kept here for back-compat.
-		enum { OLD_INCOMING_DIRECT, OLD_INCOMING_UPNP, OLD_INCOMING_NAT, OLD_INCOMING_PASSIVE };
-
-		if(v <= 0.770 && SETTING(INCOMING_CONNECTIONS) != OLD_INCOMING_PASSIVE) {
-			set(AUTO_DETECT_CONNECTION, false); //Don't touch if it works
-		}
-
-		if(v <= 0.799) {
-			// port previous conn settings
-			switch(SETTING(INCOMING_CONNECTIONS)) {
-			case OLD_INCOMING_UPNP: set(INCOMING_CONNECTIONS, INCOMING_ACTIVE_UPNP); break;
-			case OLD_INCOMING_PASSIVE: set(INCOMING_CONNECTIONS, INCOMING_PASSIVE); break;
-			default: set(INCOMING_CONNECTIONS, INCOMING_ACTIVE); break;
+		// What DC++ changed in its settings up to 0.8842, in the order of its versions. Only for a file of DC++:
+		// Nox has its own version numbers (they start at 0.01), so none of this would mean the same for its files.
+		// Migrations of Nox's own settings go below, keyed on Nox's versions (if(!dcppFile && v < 0.02) and so on).
+		if(dcppFile) {
+			// A 0.8834 development build used the legacy 16-bit UD_MAXVAL as the upper
+			// bound for byte-sized settings. Opening and applying the Experimental page
+			// consequently truncated every larger value to exactly 32767 bytes. The new
+			// KiB controls cannot produce this value, so restore affected configurations
+			// to their intended defaults.
+			constexpr int truncatedSpinnerValue = 32767;
+			const IntSetting truncatedSettings[] = {
+				MAX_QUEUED_PROTOCOL_DATA, MAX_PARTIAL_LIST_BYTES, RICH_TEXT_MAX_SIZE
+			};
+			for(const auto setting: truncatedSettings) {
+				if(get(setting, false) == truncatedSpinnerValue) {
+					unset(setting);
+				}
 			}
-		}
 
-		if(v <= 0.782) {
-			// These were remade completely...
-			unset(USERSFRAME_ORDER);
-			unset(USERSFRAME_WIDTHS);
-		}
+			// Preserve the source selected by early GeoLite2 testing builds.
+			if(!isSet[GEOIP_USE_MAXMIND] && !get(MAXMIND_LICENSE_KEY).empty())
+				set(GEOIP_USE_MAXMIND, true);
 
-		if(v <= 0.791) {
-			// the meaning of a blank default away message has changed: it now means "no away message".
-			if(SETTING(DEFAULT_AWAY_MESSAGE).empty()) {
-				set(DEFAULT_AWAY_MESSAGE, "I'm away. State your business and I might answer later if you're lucky.");
+			if(v <= 0.674) {
+				// Formats changed, might as well remove these...
+				unset(LOG_FORMAT_POST_DOWNLOAD);
+				unset(LOG_FORMAT_POST_UPLOAD);
+				unset(LOG_FORMAT_MAIN_CHAT);
+				unset(LOG_FORMAT_PRIVATE_CHAT);
+				unset(LOG_FORMAT_STATUS);
+				unset(LOG_FORMAT_SYSTEM);
+				unset(LOG_FILE_MAIN_CHAT);
+				unset(LOG_FILE_STATUS);
+				unset(LOG_FILE_PRIVATE_CHAT);
+				unset(LOG_FILE_UPLOAD);
+				unset(LOG_FILE_DOWNLOAD);
+				unset(LOG_FILE_SYSTEM);
 			}
-		}
 
-		if(v < 0.820) {
-			// reset search columns
-			unset(SEARCHFRAME_ORDER);
-			unset(SEARCHFRAME_WIDTHS);
-			unset(SEARCHFRAME_SORT);
+			// previous incoming connection modes, kept here for back-compat.
+			enum { OLD_INCOMING_DIRECT, OLD_INCOMING_UPNP, OLD_INCOMING_NAT, OLD_INCOMING_PASSIVE };
 
-			// reset the toolbar (new buttons).
-			unset(TOOLBAR);
-		}
+			if(v <= 0.770 && SETTING(INCOMING_CONNECTIONS) != OLD_INCOMING_PASSIVE) {
+				set(AUTO_DETECT_CONNECTION, false); //Don't touch if it works
+			}
 
-		if(v <= 0.830) {
-			unset(MAX_COMMAND_LENGTH);
-		}
+			if(v <= 0.799) {
+				// port previous conn settings
+				switch(SETTING(INCOMING_CONNECTIONS)) {
+				case OLD_INCOMING_UPNP: set(INCOMING_CONNECTIONS, INCOMING_ACTIVE_UPNP); break;
+				case OLD_INCOMING_PASSIVE: set(INCOMING_CONNECTIONS, INCOMING_PASSIVE); break;
+				default: set(INCOMING_CONNECTIONS, INCOMING_ACTIVE); break;
+				}
+			}
 
-		if(v < 0.841) {
-			// reset as a column has been added to show status icons.
-			unset(FAVHUBSFRAME_ORDER);
-			unset(FAVHUBSFRAME_WIDTHS);
-		}
+			if(v <= 0.782) {
+				// These were remade completely...
+				unset(USERSFRAME_ORDER);
+				unset(USERSFRAME_WIDTHS);
+			}
 
-		if(v <= 0.851) {
-			// reset as a column has been added to show status icons.
-			unset(PUBLICHUBSFRAME_ORDER);
-			unset(PUBLICHUBSFRAME_WIDTHS);
-		}
+			if(v <= 0.791) {
+				// the meaning of a blank default away message has changed: it now means "no away message".
+				if(SETTING(DEFAULT_AWAY_MESSAGE).empty()) {
+					set(DEFAULT_AWAY_MESSAGE, "I'm away. State your business and I might answer later if you're lucky.");
+				}
+			}
 
-		if(v <= 0.868) {
-			// Move back to default as this is now true by default:
-			// We assume TLS is commonplace enough among ADC clients.
-			unset(REQUIRE_TLS);
-		}
+			if(v < 0.820) {
+				// reset search columns
+				unset(SEARCHFRAME_ORDER);
+				unset(SEARCHFRAME_WIDTHS);
+				unset(SEARCHFRAME_SORT);
 
-		if(v <= 0.871) {
-			// add all the newly introduced default hublist servers automatically. 
-			// change this to the version number of the previous release each time a new default hublist server entry added.
-			string lists = get(HUBLIST_SERVERS);
-			StringTokenizer<string> t(getDefault(HUBLIST_SERVERS), ';');
+				// reset the toolbar (new buttons).
+				unset(TOOLBAR);
+			}
+
+			if(v <= 0.830) {
+				unset(MAX_COMMAND_LENGTH);
+			}
+
+			if(v < 0.841) {
+				// reset as a column has been added to show status icons.
+				unset(FAVHUBSFRAME_ORDER);
+				unset(FAVHUBSFRAME_WIDTHS);
+			}
+
+			if(v <= 0.851) {
+				// reset as a column has been added to show status icons.
+				unset(PUBLICHUBSFRAME_ORDER);
+				unset(PUBLICHUBSFRAME_WIDTHS);
+			}
+
+			if(v <= 0.868) {
+				// Move back to default as this is now true by default:
+				// We assume TLS is commonplace enough among ADC clients.
+				unset(REQUIRE_TLS);
+			}
+
+			if(v <= 0.871) {
+				// add all the newly introduced default hublist servers automatically. 
+				// change this to the version number of the previous release each time a new default hublist server entry added.
+				string lists = get(HUBLIST_SERVERS);
+				StringTokenizer<string> t(getDefault(HUBLIST_SERVERS), ';');
 			
-			for(auto& i: t.getTokens()) {
-				if(lists.find(i) == string::npos)
-					lists += ";" + i;
+				for(auto& i: t.getTokens()) {
+					if(lists.find(i) == string::npos)
+						lists += ";" + i;
+				}
+				set(HUBLIST_SERVERS, lists);
 			}
-			set(HUBLIST_SERVERS, lists);
 		}
 
 		if(SETTING(SET_MINISLOT_SIZE) < 512)
@@ -813,7 +822,7 @@ void SettingsManager::load(string const& aFileName)
 void SettingsManager::save(string const& aFileName) {
 
 	SimpleXML xml(SimpleXML::FLAG_CHECK_VALUE_SIZE | SimpleXML::FLAG_TRUNCATE_VALUE);
-	xml.addTag("DCPlusPlus");
+	xml.addTag("NoxDCPlusPlus");
 	xml.stepIn();
 	xml.addTag("Settings");
 	xml.stepIn();

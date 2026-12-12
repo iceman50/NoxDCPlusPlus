@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: dcpp\n"
-"Report-Msgid-Bugs-To: dcplusplus-devel@lists.sourceforge.net\n"
+"Report-Msgid-Bugs-To: https://github.com/iceman50/NoxDCPlusPlus/issues\n"
 "POT-Creation-Date: 2025-08-17 13:46+0200\n"
 "PO-Revision-Date: 2017-03-22 12:21+0000\n"
 "Last-Translator: SebastianoPistore <Unknown>\n"

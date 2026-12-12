@@ -1,4 +1,4 @@
-= Compiling DC++
+= Compiling NoxDC++
 
 
 1.	Application and Dependency versions needed
@@ -100,7 +100,7 @@
 		Many modern toolchains include the required HTMLHelp header file and an import library.
 
 		In case the one you use does not, to build a version with HTML Help support, 
-		copy the following files from a Windows SDK (Windows SDK path -> DC++ source code path):
+		copy the following files from a Windows SDK (Windows SDK path -> NoxDC++ source code path):
 		Include/shared/winapifamily.h -> mingw/include/winapifamily.h
 		Include/um/HtmlHelp.h -> mingw/include/htmlhelp.h
 		Lib/win8/um/x86/Htmlhelp.Lib -> mingw/lib/htmlhelp.lib
@@ -203,7 +203,7 @@
 
 		If you have Cygwin, a MinGW compiler can be installed as part of Cygwin:
 		select it in the "Devel" category when running the Cygwin installer.
-		To make DC++ use it, add "prefix=i686-pc-mingw32-" to the scons arguments or create a
+		To make NoxDC++ use it, add "prefix=i686-pc-mingw32-" to the scons arguments or create a
 		custom.py file containing:
 			prefix='i686-pc-mingw32-'
 		Make sure that Cygwin\bin is in your PATH environment variable.
@@ -211,8 +211,8 @@
 
 		Alternatively, if you're on Linux, you can use the MinGW-w64 cross-compilation package 
 		of your distribution, with the all the applications and dependencies listed in Section 1. 
-		installed, to build the DC++ Windows executable.
-		You can run / test the binary under Wine, with which DC++ maintains full compatibility.
+		installed, to build the NoxDC++ Windows executable.
+		You can run / test the binary under Wine, with which NoxDC++ maintains full compatibility.
 
 	b. Microsoft Visual Studio 2022 or later:
 		
@@ -230,10 +230,10 @@
 		b. In the event you experience crashing you can check the howto guide for debugging
 		at <https://answers.launchpad.net/dcplusplus/+faq/337>
 
-		Note that DCPlusPlus.exe is stripped by default when it has been built with MinGW;
-		debugging symbols instead reside in DCPlusPlus.pdb. To get GDB to swallow it, start it with
+		Note that NoxDCPlusPlus.exe is stripped by default when it has been built with MinGW;
+		debugging symbols instead reside in NoxDCPlusPlus.pdb. To get GDB to swallow it, start it with
 		the following command:
-			gdb -e DCPlusPlus.exe -s DCPlusPlus.pdb
+			gdb -e NoxDCPlusPlus.exe -s NoxDCPlusPlus.pdb
 
 		c. Submitting patches
 

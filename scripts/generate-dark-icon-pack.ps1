@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-Generate the redesigned Dark DC++ icon pack.
+Generate the redesigned Dark NoxDC++ icon pack.
 .NOTES
 Copyright (C) 2026 iceman50
 #>

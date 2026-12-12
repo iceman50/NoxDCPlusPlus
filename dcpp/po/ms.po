@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: dcplusplus\n"
-"Report-Msgid-Bugs-To: dcplusplus-devel@lists.sourceforge.net\n"
+"Report-Msgid-Bugs-To: https://github.com/iceman50/NoxDCPlusPlus/issues\n"
 "POT-Creation-Date: 2025-08-17 13:46+0200\n"
 "PO-Revision-Date: 2008-03-13 23:10+0000\n"
 "Last-Translator: Tian Seng Leong <tleong@andrew.cmu.edu>\n"
@@ -653,7 +653,7 @@ msgstr ""
 #: dcpp\hub\AdcHub.cpp:697
 #, fuzzy, boost-format
 msgid "Not listening for connections - please restart %1%"
-msgstr "Tidak mendenggar untuk sambungan - sila memulakan semula DC++"
+msgstr "Tidak mendenggar untuk sambungan - sila memulakan semula NoxDC++"
 
 #: dcpp\hub\ClientManager.cpp:150 dcpp\hub\ClientManager.cpp:181
 #: dcpp\modules\FinishedManager.cpp:130 dcpp\modules\FinishedManager.cpp:136

@@ -23,7 +23,7 @@ source = b"".join(p.read_bytes() + b"\n" for p in inputs)
 (out / "source.txt").write_bytes(source)
 (out / "source.gz").write_bytes(gzip.compress(source, compresslevel=6, mtime=0))
 subprocess.run(["objcopy", "--strip-debug",
-                str(root / "build/release-mingw-x64/bin/DCPlusPlus.exe"),
+                str(root / "build/release-mingw-x64/bin/NoxDCPlusPlus.exe"),
                 str(out / "application.exe")], check=True)
 rng = random.Random(20260921)
 noise = rng.randbytes(16 * 1024 * 1024)

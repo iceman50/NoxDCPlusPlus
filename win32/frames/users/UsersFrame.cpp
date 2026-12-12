@@ -313,7 +313,7 @@ void UsersFrame::UserInfo::update(const UserPtr& u, bool visible) {
 			const auto& idx = application.find(' ');
 			app = application.substr(0, idx);
 			if(app == "++") {
-				app = APPNAME;//++ is DC++ let's make it look nicer in the table
+				app = "DC++";//++ is DC++ let's make it look nicer in the table
 		}
 			ver = application.substr(idx + 1);
 		}

@@ -4,7 +4,7 @@
 Import("dev source_path")
 
 env, target, sources = dev.prepare_build(
-    source_path, "DCPlusPlus", precompiled_header="stdafx", recursive=True
+    source_path, "NoxDCPlusPlus", precompiled_header="stdafx", recursive=True
 )
 
 dev.add_boost(env)
@@ -67,7 +67,7 @@ if env["msvcproj"]:
 else:
     if "gcc" in env["TOOLS"]:
         linked = dev.build_program(env,
-            dev.get_target(source_path, "DCPlusPlus-unstripped", in_bin=False),
+            dev.get_target(source_path, "NoxDCPlusPlus-unstripped", in_bin=False),
             prog_sources)
         ret = dev.split_debug_info(env, target, linked)
     else:

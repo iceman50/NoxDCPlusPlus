@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: dcplusplus\n"
-"Report-Msgid-Bugs-To: dcplusplus-devel@lists.sourceforge.net\n"
+"Report-Msgid-Bugs-To: https://github.com/iceman50/NoxDCPlusPlus/issues\n"
 "POT-Creation-Date: 2025-08-17 13:46+0300\n"
 "PO-Revision-Date: 2011-01-29 15:51+0000\n"
 "Last-Translator: Thaynã Moretti <Unknown>\n"
@@ -21,14 +21,18 @@ msgstr ""
 #. type: Content of: <Strings><SECTION_DCPP>
 #: installer/Strings.xml:3
 #, no-wrap
-msgid "DC++ (required)"
-msgstr "DC++ (obrigatório)"
+msgid "NoxDC++ (required)"
+msgstr "NoxDC++ (obrigatório)"
 
 #. type: Content of: <Strings><BACKUP_QUESTION>
 #: installer/Strings.xml:4
 #, no-wrap
-msgid "A previous installation of DC++ has been found; backup settings and queue to '$R0'?"
-msgstr "Uma versão anterior do DC++ foi encontrada; salvar configurações e enfileirar para '$R0'?"
+msgid ""
+"A previous installation of NoxDC++ has been found; backup settings and queue "
+"to '$R0'?"
+msgstr ""
+"Uma versão anterior do NoxDC++ foi encontrada; salvar configurações e "
+"enfileirar para '$R0'?"
 
 #. type: Content of: <Strings><SECTION_START_MENU>
 #: installer/Strings.xml:5
@@ -51,8 +55,14 @@ msgstr ""
 #. type: Content of: <Strings><LOCAL_WARNING>
 #: installer/Strings.xml:8
 #, no-wrap
-msgid "Unchecking this box will make DC++ store its settings in the program directory. This is strongly discouraged on Windows Vista and later; settings or downloads might get lost."
-msgstr "Não marcando esta opção irá fazer que o DC++ guarde suas configurações no diretório do programa. Não é recomendado para Windows Vista ou superior; as configurações ou downloads podem ser perdidos."
+msgid ""
+"Unchecking this box will make NoxDC++ store its settings in the program "
+"directory. This is strongly discouraged on Windows Vista and later; settings "
+"or downloads might get lost."
+msgstr ""
+"Não marcando esta opção irá fazer que o NoxDC++ guarde suas configurações no "
+"diretório do programa. Não é recomendado para Windows Vista ou superior; as "
+"configurações ou downloads podem ser perdidos."
 
 #. type: Content of: <Strings><WARNING_LOCALE_ERASED>
 #: installer/Strings.xml:9
@@ -63,8 +73,8 @@ msgstr "Atenção: o diretório 'locale' ($INSTDIR\\locale) será apagado comple
 #. type: Content of: <Strings><SM_DCPP_DESCR>
 #: installer/Strings.xml:10
 #, no-wrap
-msgid "DC++ (file sharing application)"
-msgstr "DC++ (compartilhamento de arquivos)"
+msgid "NoxDC++ (file sharing application)"
+msgstr "NoxDC++ (compartilhamento de arquivos)"
 
 #. type: Content of: <Strings><SM_LICENSE>
 #: installer/Strings.xml:11
@@ -87,7 +97,7 @@ msgstr "Log de Alterações"
 #. type: Content of: <Strings><EXECUTE_QUERY>
 #: installer/Strings.xml:14
 #, no-wrap
-msgid "Installation complete. Do you want to run DC++?"
+msgid "Installation complete. Do you want to run NoxDC++?"
 msgstr ""
 
 #. type: Content of: <Strings><SM_UNINSTALL>
@@ -99,8 +109,12 @@ msgstr "Desinstalar"
 #. type: Content of: <Strings><UN_REMOVE_QUESTION>
 #: installer/Strings.xml:16
 #, no-wrap
-msgid "Also remove queue, settings and the whole DC++ program directory ($INSTDIR) with all of its sub-directories?"
-msgstr "Remover também as configurações e todo o diretório do DC++ ($INSTDIR) com todos os sub-diretórios?"
+msgid ""
+"Also remove queue, settings and the whole NoxDC++ program directory "
+"($INSTDIR) with all of its sub-directories?"
+msgstr ""
+"Remover também as configurações e todo o diretório do NoxDC++ ($INSTDIR) com "
+"todos os sub-diretórios?"
 
 #. type: Content of: <Strings><DONATION_INFO_1>
 #: installer/Strings.xml:17
@@ -141,11 +155,12 @@ msgstr ""
 #. type: Content of: <Strings><OSVERSION_WARNING>
 #: installer/Strings.xml:23
 #, no-wrap
-msgid "DC++ may not support this version of Windows. Do you want to continue?"
+msgid ""
+"NoxDC++ may not support this version of Windows. Do you want to continue?"
 msgstr ""
 
 #. type: Content of: <Strings><CPU_FATAL_ERROR>
 #: installer/Strings.xml:24
 #, no-wrap
-msgid "The CPU of this computer is too old to run DC++."
+msgid "The CPU of this computer is too old to run NoxDC++."
 msgstr ""

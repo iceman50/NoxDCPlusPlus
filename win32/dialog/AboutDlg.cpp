@@ -364,7 +364,7 @@ bool AboutDlg::handleInitDialog() {
 		ls.caption += T_("Based on DC++");
 		cur->addChild(ls);
 
-		cur->addChild(Link::Seed(_T("https://github.com/iceman50/DCPlusPlus-Experimental"), true));
+		cur->addChild(Link::Seed(_T("https://github.com/iceman50/NoxDCPlusPlus"), true));
 
 		auto ts = ControlSeeds::Dialog::textBox;
 		ts.style |= ES_READONLY;
@@ -411,7 +411,7 @@ bool AboutDlg::handleInitDialog() {
 	buttons.first->setFocus();
 	buttons.second->setVisible(false);
 
-	setText(T_("About DC++"));
+	setText(T_("About NoxDC++"));
 	setSmallIcon(IconManager::load(IDI_DCPP, 16));
 	setLargeIcon(IconManager::load(IDI_DCPP, 32));
 	runtimeInfo->setText(Text::toT(getAboutInfo()));

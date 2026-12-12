@@ -161,8 +161,8 @@ lockPending(false),
 lockedRebar(false),
 lockedStatus(false)
 {
-	links.homepage = _T("https://github.com/iceman50/DCPlusPlus-Experimental");
-	links.bugs = _T("https://github.com/iceman50/DCPlusPlus-Experimental/issues");
+	links.homepage = _T("https://github.com/iceman50/NoxDCPlusPlus");
+	links.bugs = _T("https://github.com/iceman50/NoxDCPlusPlus/issues");
 	links.community = _T("https://www.dcbase.org/");
 	links.pluginrepo = _T("https://dcplusplus.sourceforge.io/plugins/");
 
@@ -525,7 +525,7 @@ void MainWindow::initMenu() {
 		help->appendItem(T_("Get started"), [this] { HelpService::helpId(this, IDH_GET_STARTED); }, IconManager::menuIcon(IDI_GET_STARTED));
 		help->appendSeparator();
 		help->appendItem(T_("Change Log"), [this] { HelpService::helpId(this, IDH_CHANGELOG); }, IconManager::menuIcon(IDI_CHANGELOG));
-		help->appendItem(T_("About DC++"), [this] { handleAbout(); }, IconManager::menuIcon(IDI_DCPP));
+		help->appendItem(T_("About NoxDC++"), [this] { handleAbout(); }, IconManager::menuIcon(IDI_DCPP));
 		help->appendSeparator();
 
 		help = help->appendPopup(T_("Links"), IconManager::menuIcon(IDI_LINKS));
@@ -1011,7 +1011,7 @@ void MainWindow::addPluginCommands(Menu* menu) {
 void MainWindow::notify(const tstring& title, const tstring& message, function<void ()> callback, const dwt::IconPtr& balloonIcon) {
 	// While locked, a balloon says what happened but not what was said, and clicking it opens the
 	// window it refers to only once the client is unlocked.
-	notifier->addMessage(str(TF_("DC++ - %1%") % title), locked ? T_("Unlock DC++ to see it.") : message,
+	notifier->addMessage(str(TF_("NoxDC++ - %1%") % title), locked ? T_("Unlock NoxDC++ to see it.") : message,
 		[this, callback] { handleRestore(); if(callback) runUnlocked(callback); }, balloonIcon);
 }
 
@@ -2114,9 +2114,9 @@ void MainWindow::initLockPanel() {
 
 	Label::Seed centered;
 	centered.style |= SS_CENTER;
-	centered.caption = T_("DC++ is locked");
+	centered.caption = T_("NoxDC++ is locked");
 	lockTitle = column->addChild(centered);
-	centered.caption = T_("Enter the lock password to use DC++ again.");
+	centered.caption = T_("Enter the lock password to use NoxDC++ again.");
 	lockHint = column->addChild(centered);
 
 	lockPassword = column->addChild(ControlSeeds::Dialog::textBox);
@@ -2312,7 +2312,7 @@ bool MainWindow::confirmExit() {
 			handleRestore();
 		}
 
-		ParamDlg dlg(this, T_("Exit DC++"), T_("Lock password"), Util::emptyStringT, true);
+		ParamDlg dlg(this, T_("Exit NoxDC++"), T_("Lock password"), Util::emptyStringT, true);
 		if(dlg.run() != IDOK) {
 			return false;
 		}
@@ -2320,7 +2320,7 @@ bool MainWindow::confirmExit() {
 		const bool match = !password.empty() && checkLockPassword(password);
 		wipe(password);
 		if(!match) {
-			dwt::MessageBox(this).show(T_("Wrong password. DC++ keeps running."), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
+			dwt::MessageBox(this).show(T_("Wrong password. NoxDC++ keeps running."), _T(APPNAME) _T(" ") _T(VERSIONSTRING),
 				dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
 		}
 		return match;

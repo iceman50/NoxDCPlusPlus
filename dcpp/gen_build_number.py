@@ -1,5 +1,5 @@
 # Copyright (C) 2026 iceman50
-"""Allocate build numbers locally, independently of the Git revision."""
+"""Allocate build numbers from the tracked build-number.txt, independently of the Git revision."""
 
 import os
 from pathlib import Path
@@ -37,7 +37,7 @@ def next_build_number(counter):
 
 
 def gen_build_number(target, source, env):
-    number = next_build_number(env.File("#/.build-number").abspath)
+    number = next_build_number(env.File("#/build-number.txt").abspath)
     Path(target[0].abspath).write_text(
         "// Generated locally by SCons; do not commit.\n"
         "#define DCPP_BUILD_NUMBER %d\n" % number,

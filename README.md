@@ -1,22 +1,20 @@
-# DC++ Experimental
+# NoxDC++
 
-DC++ Experimental is a fork of [DC++](https://dcplusplus.sourceforge.io/) 0.884, the open-source Windows client for
-the Direct Connect (NMDC) and Advanced Direct Connect (ADC) networks. It adds new ADC protocol features, a dark
-theme and appearance customization, an SQLite hash database, and extensive protocol hardening.
+NoxDC++ is a Windows client for the Direct Connect (NMDC) and Advanced Direct Connect (ADC) networks. It is based on
+[DC++](https://dcplusplus.sourceforge.io/) 0.884 by the DC++ Project, and continues the DC++ Experimental fork: it
+adds new ADC protocol features, a web server, a dark theme and appearance customization, an SQLite hash database and
+extensive protocol hardening.
 
-It is a testing ground, not a stable release. Expect rough edges, and back up your settings before you try it.
+It is young software. Expect rough edges, and back up your settings before you try it.
 
-Downloads (x64 portable and installer): [GitHub releases](https://github.com/iceman50/DCPlusPlus-Experimental/releases)
+Downloads (x64 portable and installer): [GitHub releases](https://github.com/iceman50/NoxDCPlusPlus/releases)
 
-## Using it alongside DC++
+## Coming from DC++
 
-DC++ Experimental keeps DC++'s storage conventions, so it can replace an existing installation:
+NoxDC++ keeps its own settings and can run next to DC++:
 
-- An installed copy uses the same AppData folders as DC++.
+- An installed copy uses the `NoxDC++` folders in AppData.
 - A portable copy keeps its settings beside the executable.
-
-On first start it migrates your hash data into a new SQLite database (`HashStore.sqlite3`). The old `HashIndex.xml`
-and `HashData.dat` files are left unchanged, so DC++ can still use them.
 
 Several new protocol features are off by default or opt-in. Most of the new limits and switches are under
 **Settings > Experimental**, and each option is documented in the help.
@@ -49,7 +47,7 @@ Several new protocol features are off by default or opt-in. Most of the new limi
 
 ### Interface
 
-- **Web server** (DC++ Experimental feature, off by default): control the client from a browser or a phone over HTTPS
+- **Web server** (off by default): control the client from a browser or a phone over HTTPS
   with the built-in web interface, or from programs through its web API. The API is modeled on the
   [AirDC++](https://airdcpp.net) Web API, with credit to the AirDC++ Project, but it is not an exact replica.
 - **Dark mode and themes:** a Windows 7-compatible dark theme that also follows the Windows setting and high-contrast mode. Ships with 31 themes, a theme editor for colors, fonts and text effects, and a theme selector on the main toolbar.
@@ -84,22 +82,23 @@ scons tools=mingw mode=release arch=x64
 python test/run.py dcpp
 ```
 
-The first command builds `build/release-mingw-x64/bin/DCPlusPlus.exe`. The second runs the core tests; you can also
+The first command builds `build/release-mingw-x64/bin/NoxDCPlusPlus.exe`. The second runs the core tests; you can also
 pass `dwt`, `win32` or `all`. The slow window tests of appearance, painting and performance listed in
 `test/win32/opt-in.txt` build and run only with `--extended`.
 
 ## Changelogs
 
-- [changelog-bfe.txt](changelog-bfe.txt): changes in DC++ Experimental.
+- [changelog-bfe.txt](changelog-bfe.txt): changes in NoxDC++ and, before it, DC++ Experimental.
 - [changelog.txt](changelog.txt): upstream DC++ history.
 
 ## License
 
-DC++ Experimental is licensed under the GNU General Public License v3 or later, with an exception permitting linking
+NoxDC++ is licensed under the GNU General Public License v3 or later, with an exception permitting linking
 with OpenSSL. See [License.txt](License.txt). Bundled third-party components and their licenses are listed in
 [ThirdPartyLicenses.txt](ThirdPartyLicenses.txt).
 
-DC++ is copyright © 2001-2025 Jacek Sieka. The modifications in this fork are copyright © 2026 iceman50.
+DC++ is copyright © 2001-2025 Jacek Sieka. The modifications made in DC++ Experimental and NoxDC++ are copyright © 2026
+iceman50.
 
 ## AI assistance
 

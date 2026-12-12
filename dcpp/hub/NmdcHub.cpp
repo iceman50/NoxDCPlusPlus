@@ -988,14 +988,14 @@ void NmdcHub::myInfo(bool alwaysSend) {
 
 	reloadSettings(false);
 
-	string tmp1 = ";**\x1fU9";
+	string tmp1 = ";MnwCB**\x1fU9";
 	string tmp2 = "+L9";
 	string tmp3 = "+G9";
 	string tmp4 = "+R9";
 	string tmp5 = "+N9";
 	string::size_type i;
 
-	for(i = 0; i < 6; i++) {
+	for(i = 0; i < tmp1.size(); i++) {
 		tmp1[i]++;
 	}
 	for(i = 0; i < 3; i++) {

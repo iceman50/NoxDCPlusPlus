@@ -1,7 +1,7 @@
-DC++ COPYING.TXT
+NoxDC++ COPYING.TXT
 
 --------------------------------------------------
-DC++
+NoxDC++, based on DC++
 Copyright (C) 2001-2025 Jacek Sieka, arnetheduck on gmail com
 Copyright (C) 2026 iceman50 (modifications)
 License

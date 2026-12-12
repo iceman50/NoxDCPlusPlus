@@ -5,6 +5,7 @@
 #include <dcpp/core/io/File.h>
 #include <dcpp/connection/http/HttpConnection.h>
 #include <dcpp/settings/SettingsManager.h>
+#include <dcpp/core/version.h>
 #include <dcpp/core/thread/Thread.h>
 #include <atomic>
 #include <condition_variable>
@@ -50,7 +51,7 @@ void receive(const Job& job) {
 		if(service().stopping || job.cancelled) throw Exception("Plugin request canceled");
 	};
 	string body;
-	HttpConnection connection("DC++ Plugin API");
+	HttpConnection connection(APPNAME " Plugin API");
 	HttpConnection::Options options;
 	options.maxBody = maxBody;
 	options.timeoutMs = 60000;

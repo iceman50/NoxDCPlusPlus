@@ -494,7 +494,7 @@ void changesApplyAtOnce(dwt::Window* window, dwt::Application& app, const string
 	settings->set(SettingsManager::HASHING_THREADS, 2);
 	settings->set(SettingsManager::THEMED_DIALOG_BORDERS, true);
 	appearance.setDialogBorders(true);
-	File::deleteFile(directory + "DCPlusPlus.xml");
+	File::deleteFile(directory + "NoxDCPlusPlus.xml");
 
 	auto frame = open(window, app, 900, 900);
 
@@ -535,7 +535,7 @@ void changesApplyAtOnce(dwt::Window* window, dwt::Application& app, const string
 			const auto mode = settings->get(SettingsManager::THEME_MODE);
 			settings->set(SettingsManager::THEME_MODE, SettingsManager::THEME_DARK);
 			AppAppearance::refreshTheme();
-			check(!appearance.isNativeDark() && IsWindowEnabled(borders), "Dialog borders are unavailable with DC++'s own dark drawing");
+			check(!appearance.isNativeDark() && IsWindowEnabled(borders), "Dialog borders are unavailable with NoxDC++'s own dark drawing");
 			click(native);
 			check(appearance.isNativeDark() && !IsWindowEnabled(borders), "Dialog borders are available while Windows draws dark");
 			// A light mode: DC++ may draw captions again (with an application font).
@@ -667,7 +667,7 @@ void changesApplyAtOnce(dwt::Window* window, dwt::Application& app, const string
 	check(settings->get(SettingsManager::MAX_HASH_SPEED) == 9, "The edited field did not apply");
 
 	// Changes are saved shortly after, without an OK button.
-	check(waitFor(app, [&] { return File::getSize(directory + "DCPlusPlus.xml") > 0; },
+	check(waitFor(app, [&] { return File::getSize(directory + "NoxDCPlusPlus.xml") > 0; },
 		ExperimentalFrame::savePause + 3000), "Changes were not saved");
 
 	// Closing the window applies an edit still waiting for its typing pause, and keeps changes.
@@ -734,7 +734,7 @@ void movedOptionsApplyAtOnce(dwt::Window* window, dwt::Application& app) {
 		settings->set(SettingsManager::LOCK_PASSWORD, string());
 		settings->set(SettingsManager::LOCK_ON_MINIMIZE, false);
 		ExperimentalFrame::settingsChanged();
-		auto minimize = findCaption(frame->handle(), L"Lock DC++ when it is minimized");
+		auto minimize = findCaption(frame->handle(), L"Lock NoxDC++ when it is minimized");
 		check(minimize && !IsWindowEnabled(minimize), "The lock options are offered without a lock password");
 		settings->set(SettingsManager::LOCK_PASSWORD, PasswordHash::create("test password", PasswordHash::minIterations));
 		ExperimentalFrame::settingsChanged();

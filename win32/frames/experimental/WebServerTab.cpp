@@ -156,7 +156,7 @@ void WebServerTab::build() {
 		updateBindChecks();
 
 		cur->addChild(Label::Seed(T_("A phone or another computer opens https://<this computer's address>:<HTTPS port>/ and\r\n"
-			"accepts the certificate warning once: the certificate is made by DC++ and not signed by an authority.")))
+			"accepts the certificate warning once: the certificate is made by NoxDC++ and not signed by an authority.")))
 			->setHelpId(IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_ALLOW_OTHERS);
 
 		status = cur->addChild(Label::Seed(_T(" ")));

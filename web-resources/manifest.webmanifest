@@ -1,6 +1,6 @@
 {
-	"name": "DC++ Experimental",
-	"short_name": "DC++ Experimental",
+	"name": "NoxDC++",
+	"short_name": "NoxDC++",
 	"start_url": "/",
 	"display": "standalone",
 	"background_color": "#14161a",

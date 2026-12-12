@@ -56,7 +56,7 @@ def gen_pot(target, source, env):
         env["po4a_cmd"](
             "po4a-gettextize",
             '-o "package-name=dcpp-installer" -o "copyright-holder=Jacek Sieka" '
-            '-o "msgid-bugs-address=dcplusplus-devel@lists.sourceforge.net" '
+            '-o "msgid-bugs-address=https://github.com/iceman50/NoxDCPlusPlus/issues" '
             '-m "' + nixify(str(source[0])) + '" -p "' + nixify(str(target[0])) + '"',
         )
     )
@@ -219,7 +219,7 @@ def gen_installer(target, source, env):
             + build_dir
             + '" && zip -9 -r "'
             + nixify(path)
-            + '" . -x "*-x64" -x "dcppboot.nonlocal.xml" -x "*.ico" '
+            + '" . -x "*-x64" -x "noxboot.nonlocal.xml" -x "*.ico" '
             '-x "*.log" -x "*.nsh" -x "*.nsi" > zip.log && cd "'
             + env.Dir("#").abspath
             + '"'
@@ -230,7 +230,7 @@ def gen_installer(target, source, env):
             + build_dir
             + '" && 7z a -mx9 -r "'
             + path
-            + '" . -x!*-x64 -x!dcppboot.nonlocal.xml -x!*.ico '
+            + '" . -x!*-x64 -x!noxboot.nonlocal.xml -x!*.ico '
             '-x!*.log -x!*.nsh -x!*.nsi > 7z.log && cd "' + env.Dir("#").abspath + '"'
         )
 
@@ -248,10 +248,10 @@ def gen_installer(target, source, env):
 distro_path = "#/build/distro/"
 ret = env.Command(
     [
-        distro_path + "DCPlusPlus-xxx.exe",
-        distro_path + "DCPlusPlus-xxx.zip",
-#        distro_path + "DCPlusPlus-xxx-x64.zip",
-        distro_path + "DCPlusPlus-xxx-src.zip",
+        distro_path + "NoxDCPlusPlus-xxx.exe",
+        distro_path + "NoxDCPlusPlus-xxx.zip",
+#        distro_path + "NoxDCPlusPlus-xxx-x64.zip",
+        distro_path + "NoxDCPlusPlus-xxx-src.zip",
     ],
     sources,
     Action(gen_installer, "Creating final distro packages ($TARGETS)"),

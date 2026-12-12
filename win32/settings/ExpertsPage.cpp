@@ -114,13 +114,13 @@ void ExpertsPage::addPrivateIdItem() {
 	generate->onClicked([this, box] {
 		if(dwt::MessageBox(this).show(
 			T_("A new private ID also gives you a new CID, the identity other users and hubs know you by.\n\n"
-				"After DC++ restarts:\n"
+				"After NoxDC++ restarts:\n"
 				"- Other users' favorite user entries and the slots they reserved or granted for you will no longer match you.\n"
 				"- Hubs that registered your account by CID may not recognize you until you register again.\n"
 				"- Your current private ID is lost unless you keep a copy of it.\n\n"
 				"Private IDs made by earlier versions of DC++ can be worked out from your public CID, which lets someone sign in "
 				"to ADC hubs as you. The new private ID is generated securely.\n\n"
-				"The change is saved when you click OK in the settings and takes effect after restarting DC++. "
+				"The change is saved when you click OK in the settings and takes effect after restarting NoxDC++. "
 				"Click Cancel in the settings to keep your current private ID.\n\n"
 				"Generate a new private ID?"),
 			T_("Generate new private ID"), dwt::MessageBox::BOX_YESNO, dwt::MessageBox::BOX_ICONEXCLAMATION) == IDYES)

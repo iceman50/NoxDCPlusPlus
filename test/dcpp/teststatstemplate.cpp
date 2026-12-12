@@ -19,7 +19,7 @@ typedef StatsTemplate::Values Values;
 // Realistic values with nothing that Markdown would treat as formatting.
 Values realistic() {
 	Values v;
-	v.set("app", "DC++ Experimental");
+	v.set("app", "NoxDC++");
 	v.set("version", "0.8842-RC4");
 	v.set("version.full", "0.8842-RC4 [Build: 312]");
 	v.set("build", "312");
@@ -175,14 +175,14 @@ TEST_F(teststatstemplate, a_user_section_replaces_the_built_in_one_and_a_missing
 // The plain reports are the BDC++ ones: same lines, same tabs, same line breaks.
 TEST_F(teststatstemplate, plain_reports_match_the_bdcpp_layout_exactly) {
 	EXPECT_EQ(render("stats"),
-		"\n_[ DC++ Experimental 0.8842-RC4 Client Information ]_\n"
+		"\n_[ NoxDC++ 0.8842-RC4 Client Information ]_\n"
 		" |\n"
 		" | Uptime\n"
 		" |\tCLI\t1 day 2 hours 3 minutes\n"
 		" |\tSYS\t5 days 1 hour 2 minutes\n"
 		" |\n"
 		" | Client\n"
-		" |\tAPP\tDC++ Experimental\n"
+		" |\tAPP\tNoxDC++\n"
 		" |\tVER\t0.8842-RC4\n"
 		" |\tCMP\tMinGW-w64 GCC 13.2.0\n"
 		" |\tDOB\tDec  1 2026 17:02:38\n"
@@ -207,7 +207,7 @@ TEST_F(teststatstemplate, plain_reports_match_the_bdcpp_layout_exactly) {
 		" |\tZstandard version: 1.5.7\n");
 
 	EXPECT_EQ(render("netstat"),
-		"\n_[ DC++ Experimental 0.8842-RC4 Network Statistics ]_\n"
+		"\n_[ NoxDC++ 0.8842-RC4 Network Statistics ]_\n"
 		" |\n"
 		" | Uploads\n"
 		" |\tSUL\t1 GiB\n"
@@ -224,7 +224,7 @@ TEST_F(teststatstemplate, plain_reports_match_the_bdcpp_layout_exactly) {
 		" | Ratio\t0.50\n");
 
 	EXPECT_EQ(render("diskinfo"),
-		"\n\n_[ DC++ Experimental 0.8842-RC4 Drive Statistics ]_\n"
+		"\n\n_[ NoxDC++ 0.8842-RC4 Drive Statistics ]_\n"
 		" |\t Mount path: C:\\  \tDrive space (free/total) 100 GiB/200 GiB\n"
 		" |\t Mount path: E:\\  \tDrive space (free/total) 1 GiB/2 GiB (removable)\n"
 		" |\t \n"
@@ -232,12 +232,12 @@ TEST_F(teststatstemplate, plain_reports_match_the_bdcpp_layout_exactly) {
 		" |\t Total drive count: 2\n");
 
 	EXPECT_EQ(render("uptime"),
-		"\n | DC++ Experimental 0.8842-RC4 Uptime\n"
+		"\n | NoxDC++ 0.8842-RC4 Uptime\n"
 		" |\tCLI\t1 day 2 hours 3 minutes\n"
 		" |\tSYS\t5 days 1 hour 2 minutes");
 	EXPECT_EQ(render("diskfree"), "1 TiB/2 TiB");
 	EXPECT_EQ(render("cinfo"),
-		"\n | Client\n |\tAPP\tDC++ Experimental\n |\tVER\t0.8842-RC4\n |\tCMP\tMinGW-w64 GCC 13.2.0\n |\tDOB\tDec  1 2026 17:02:38");
+		"\n | Client\n |\tAPP\tNoxDC++\n |\tVER\t0.8842-RC4\n |\tCMP\tMinGW-w64 GCC 13.2.0\n |\tDOB\tDec  1 2026 17:02:38");
 	EXPECT_NE(render("osinfo").find("\n | System\n |\tOS\tWindows 11"), string::npos);
 	EXPECT_EQ(render("libs").find("\n | Libs\n |\tZLib version: 1.3.2\n"), 0u);
 }

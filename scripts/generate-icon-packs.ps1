@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Build the Dark, Aurora, Copper, Paper and Neon Circuit DC++ icon packs.
+Build the Dark, Aurora, Copper, Paper and Neon Circuit NoxDC++ icon packs.
 .DESCRIPTION
 Uses the original artwork in icon-packs/*.cs. Requires Windows
 PowerShell 5.1 and System.Drawing; no downloaded fonts or graphics tools.
@@ -69,7 +69,7 @@ foreach($theme in $Pack) {
                 Add-MemberBytes $zip 'info.xml' $utf8.GetBytes($manifest.ToString())
                 $orbColor = @{ Dark = 'soft blue'; Aurora = 'teal'; Copper = 'warm copper'; Paper = 'deep ink blue'; 'Neon-Circuit' = 'electric blue' }[$theme]
                 $branding = "three-orb motif enlarged, without the ring, in $orbColor."
-                $readme = "$theme DC++ icon pack $version`r`nCopyright (C) 2026 iceman50`r`nOriginal interface artwork; $branding`r`nDesigned for $scheme surfaces. Select in Settings > Appearance > Icons.`r`nRegenerate with scripts/generate-icon-packs.ps1 -Pack $theme.`r`nLicensed under the repository's GNU GPL version 3 or later.`r`n"
+                $readme = "$theme NoxDC++ icon pack $version`r`nCopyright (C) 2026 iceman50`r`nOriginal interface artwork; $branding`r`nDesigned for $scheme surfaces. Select in Settings > Appearance > Icons.`r`nRegenerate with scripts/generate-icon-packs.ps1 -Pack $theme.`r`nLicensed under the repository's GNU GPL version 3 or later.`r`n"
                 Add-MemberBytes $zip 'README.txt' $utf8.GetBytes($readme)
                 foreach($icon in $icons) {
                     $bytes = if($icon.Name -eq 'DCPlusPlus.ico') {

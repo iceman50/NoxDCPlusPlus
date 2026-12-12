@@ -41,7 +41,7 @@
 
 #include <dwt/Application.h>
 
-#define WMU_WHERE_ARE_YOU_MSG _T("WMU_WHERE_ARE_YOU-{885D4B75-6606-4add-A8DE-EEEDC04181F1}")
+#define WMU_WHERE_ARE_YOU_MSG _T("WMU_WHERE_ARE_YOU-{97AC0BBA-379E-403B-BDC8-7798CE766CAD}")
 
 const UINT SingleInstance::WMU_WHERE_ARE_YOU = ::RegisterWindowMessage(WMU_WHERE_ARE_YOU_MSG);
 
@@ -112,10 +112,10 @@ int dwtMain(dwt::Application& app) {
 		configPathHash = tth.getRoot().toBase32();
 	}
 #ifndef _DEBUG
-	SingleInstance dcapp(Text::toT(string("{DCPLUSPLUS-AEE8350A-B49A-4753-AB4B-E55479A48351}") + configPathHash).c_str());
+	SingleInstance dcapp(Text::toT(string("{NOXDCPLUSPLUS-F818801A-178D-46EC-9BFD-4078CFF4AA41}") + configPathHash).c_str());
 	if(dcapp.isRunning()) {
 #else
-	SingleInstance dcapp(Text::toT(string("{DCPLUSPLUS-AEE8350A-B49A-4753-AB4B-E55479A48350}") + configPathHash).c_str());
+	SingleInstance dcapp(Text::toT(string("{NOXDCPLUSPLUS-F818801A-178D-46EC-9BFD-4078CFF4AA40}") + configPathHash).c_str());
 	if(dcapp.isRunning() && app.getCommandLine().getParams().size() > 1) {
 #endif
 		HWND hOther = NULL;

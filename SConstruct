@@ -382,7 +382,7 @@ pot_args = [
     "--foreign-user",
     "--package-name=$PACKAGE",
     "--copyright-holder=Jacek Sieka",
-    "--msgid-bugs-address=dcplusplus-devel@lists.sourceforge.net",
+    "--msgid-bugs-address=https://github.com/iceman50/NoxDCPlusPlus/issues",
     "--no-wrap",
     "--keyword=_",
     "--keyword=T_",

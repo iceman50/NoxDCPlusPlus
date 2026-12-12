@@ -13,7 +13,7 @@ namespace {
 
 using WF = WindowsFirewall;
 
-const string program = WF::normalizeProgram("C:\\Program Files\\DC++\\DCPlusPlus.exe");
+const string program = WF::normalizeProgram("C:\\Program Files\\NoxDC++\\DCPlusPlus.exe");
 const WF::Endpoint tcp { WF::PROTOCOL_TCP, 1412 };
 const WF::Endpoint tls { WF::PROTOCOL_TCP, 1413 };
 const WF::Endpoint udp { WF::PROTOCOL_UDP, 1414 };
@@ -56,7 +56,7 @@ WF::Verdict evaluate(const WF::Policy& p, int profile = WF::PROFILE_PRIVATE) {
 } // namespace
 
 TEST(testfirewall, program_paths_compare_without_case_or_slash_direction) {
-	EXPECT_EQ("c:\\program files\\dc++\\dcplusplus.exe", WF::normalizeProgram("C:/Program Files/DC++/DCPlusPlus.EXE"));
+	EXPECT_EQ("c:\\program files\\noxdc++\\dcplusplus.exe", WF::normalizeProgram("C:/Program Files/NoxDC++/DCPlusPlus.EXE"));
 }
 
 TEST(testfirewall, local_ports_match_single_ports_lists_and_ranges) {
@@ -73,7 +73,7 @@ TEST(testfirewall, local_ports_match_single_ports_lists_and_ranges) {
 }
 
 TEST(testfirewall, a_rule_that_allows_the_program_opens_every_port) {
-	auto p = policy({ rule("DC++", true, WF::PROFILE_PRIVATE) });
+	auto p = policy({ rule("NoxDC++", true, WF::PROFILE_PRIVATE) });
 
 	auto verdict = evaluate(p);
 	EXPECT_EQ(WF::STATUS_ALLOWED, verdict.status);
@@ -97,7 +97,7 @@ TEST(testfirewall, without_a_rule_the_program_is_not_allowed_and_can_be_fixed) {
 
 TEST(testfirewall, block_rules_win_over_allow_rules) {
 	auto rules = alertBlockRules(WF::PROFILE_PRIVATE | WF::PROFILE_PUBLIC);
-	rules.push_back(rule("DC++", true, WF::PROFILE_ALL));
+	rules.push_back(rule("NoxDC++", true, WF::PROFILE_ALL));
 
 	auto verdict = evaluate(policy(rules));
 	EXPECT_EQ(WF::STATUS_BLOCKED, verdict.status);
@@ -116,7 +116,7 @@ TEST(testfirewall, port_rules_for_every_program_cover_the_ports_they_name) {
 
 	auto blockUdp = rule("No search", false, WF::PROFILE_ALL, WF::PROTOCOL_UDP, "1414");
 	blockUdp.program.clear();
-	verdict = evaluate(policy({ rule("DC++", true, WF::PROFILE_ALL), blockUdp }));
+	verdict = evaluate(policy({ rule("NoxDC++", true, WF::PROFILE_ALL), blockUdp }));
 	EXPECT_EQ(WF::STATUS_BLOCKED, verdict.status);
 	EXPECT_EQ(vector<WF::Endpoint>{ udp }, verdict.closed);
 	// a rule for every program is not DC++'s to change.
@@ -145,11 +145,11 @@ TEST(testfirewall, rules_that_do_not_apply_to_the_program_are_ignored) {
 	// and so are block rules for some remote addresses only.
 	auto blockSome = rule("Block some", false, WF::PROFILE_ALL);
 	blockSome.remoteAddresses = "10.0.0.1";
-	EXPECT_EQ(WF::STATUS_ALLOWED, evaluate(policy({ rule("DC++", true, WF::PROFILE_ALL), blockSome })).status);
+	EXPECT_EQ(WF::STATUS_ALLOWED, evaluate(policy({ rule("NoxDC++", true, WF::PROFILE_ALL), blockSome })).status);
 }
 
 TEST(testfirewall, block_all_incoming_closes_every_port_and_is_not_fixed) {
-	auto p = policy({ rule("DC++", true, WF::PROFILE_ALL) });
+	auto p = policy({ rule("NoxDC++", true, WF::PROFILE_ALL) });
 	p.privateNetwork.blockAllInbound = true;
 
 	auto verdict = evaluate(p);
@@ -197,7 +197,7 @@ TEST(testfirewall, public_networks_are_never_fixed) {
 	EXPECT_FALSE(verdict.canFix);
 
 	// a rule allowing DC++ on public networks, made by the user, counts.
-	EXPECT_EQ(WF::STATUS_ALLOWED, evaluate(policy({ rule("DC++", true, WF::PROFILE_PUBLIC) }), WF::PROFILE_PUBLIC).status);
+	EXPECT_EQ(WF::STATUS_ALLOWED, evaluate(policy({ rule("NoxDC++", true, WF::PROFILE_PUBLIC) }), WF::PROFILE_PUBLIC).status);
 }
 
 TEST(testfirewall, group_policy_makes_problems_unfixable) {
@@ -257,19 +257,19 @@ TEST(testfirewall, allowing_leaves_rules_written_on_purpose) {
 	}
 
 	// a block rule for one of DC++'s ports stays, so the button can't help.
-	auto verdict = evaluate(policy({ ports, rule("DC++", true, WF::PROFILE_ALL) }));
+	auto verdict = evaluate(policy({ ports, rule("NoxDC++", true, WF::PROFILE_ALL) }));
 	EXPECT_EQ(WF::STATUS_BLOCKED, verdict.status);
 	EXPECT_EQ(vector<WF::Endpoint>{ tcp }, verdict.closed);
 	EXPECT_FALSE(verdict.canFix);
 }
 
 TEST(testfirewall, allowing_again_replaces_the_earlier_rule) {
-	auto earlier = WF::ownRule("C:\\PROGRAM FILES\\DC++\\DCPlusPlus.exe");
+	auto earlier = WF::ownRule("C:\\PROGRAM FILES\\NoxDC++\\DCPlusPlus.exe");
 	earlier.profiles = WF::PROFILE_PRIVATE;
 	EXPECT_EQ(WF::ACTION_REMOVE, WF::allowAction(earlier, program));
 
 	// a rule with our name for another copy of DC++ belongs to that copy.
-	auto otherCopy = WF::ownRule("D:\\DC++\\DCPlusPlus.exe");
+	auto otherCopy = WF::ownRule("D:\\NoxDC++\\DCPlusPlus.exe");
 	EXPECT_EQ(WF::ACTION_KEEP, WF::allowAction(otherCopy, program));
 
 	auto rules = WF::afterAllow({ earlier, otherCopy }, program);
@@ -316,7 +316,7 @@ TEST(testfirewall, verdicts_compare_by_what_is_reported) {
 	auto a = evaluate(policy());
 	auto b = evaluate(policy());
 	EXPECT_EQ(a, b);
-	b = evaluate(policy({ rule("DC++", true, WF::PROFILE_ALL) }));
+	b = evaluate(policy({ rule("NoxDC++", true, WF::PROFILE_ALL) }));
 	EXPECT_NE(a, b);
 }
 

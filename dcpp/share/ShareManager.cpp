@@ -1853,7 +1853,7 @@ ShareManager::Directory::Ptr ShareManager::scanTree(const pft::PrivatePathScanne
 
 		} else {
 			// Not a directory, assume it's a file...make sure we're not sharing the settings file...
-			if(name == "DCPlusPlus.xml" || name == "Favorites.xml") { continue; }
+			if(name == "NoxDCPlusPlus.xml" || name == "DCPlusPlus.xml" || name == "Favorites.xml") { continue; }
 
 			auto size = i->getSize();
 			auto fileName = realPath + name;

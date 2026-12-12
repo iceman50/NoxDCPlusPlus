@@ -68,7 +68,7 @@ void initHelpPath() {
 	if(lang != "en" && lang != "en-US") {
 		while(true) {
 			path = Util::getPath(Util::PATH_LOCALE) + lang
-				+ PATH_SEPARATOR_STR "help" PATH_SEPARATOR_STR "DCPlusPlus.chm";
+				+ PATH_SEPARATOR_STR "help" PATH_SEPARATOR_STR "NoxDCPlusPlus.chm";
 			if(File::getSize(path) != -1)
 				break;
 			// if the lang has extra information, try to remove it
@@ -79,7 +79,7 @@ void initHelpPath() {
 		}
 	}
 	if(path.empty() || File::getSize(path) == -1) {
-		path = Util::getPath(Util::PATH_RESOURCES) + "DCPlusPlus.chm";
+		path = Util::getPath(Util::PATH_RESOURCES) + "NoxDCPlusPlus.chm";
 		if(File::getSize(path) == -1) {
 			/// @todo also check that the file is up-to-date
 			/// @todo alert the user that the help file isn't found/up-to-date

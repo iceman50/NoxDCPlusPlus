@@ -99,7 +99,7 @@ public:
 
 		SettingsManager::newInstance();
 		LogManager::newInstance();
-		SettingsManager::getInstance()->load(configPath + "DCPlusPlus.xml");
+		SettingsManager::getInstance()->load(configPath + "NoxDCPlusPlus.xml");
 	}
 
 	~ExistingConfigEnvironment() {
@@ -441,7 +441,7 @@ TEST(HashStoreBenchmark, DISABLED_existing_startup_steps)
 
 	ShareRefreshEnvironment env(configPath);
 	Stopwatch settingsTimer;
-	SettingsManager::getInstance()->load(configPath + "DCPlusPlus.xml");
+	SettingsManager::getInstance()->load(configPath + "NoxDCPlusPlus.xml");
 	const auto settingsMs = settingsTimer.elapsedMs();
 
 	Stopwatch hashTimer;

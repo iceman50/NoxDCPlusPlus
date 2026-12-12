@@ -97,7 +97,7 @@ void EmoticonsTab::build() {
 		row->addChild(Button::Seed(T_("Browse...")))->onClicked([this] {
 			const auto current = selectedPackagePath();
 			auto path = Text::toT(current.empty() ? EmoticonManager::getDirectory() : Util::getFilePath(current));
-			if(dwt::LoadDialog(this).addFilter(T_("DC++ emoticon packages"), _T("*.dcemo"))
+			if(dwt::LoadDialog(this).addFilter(T_("NoxDC++ emoticon packages"), _T("*.dcemo"))
 				.addFilter(T_("All files"), _T("*.*")).open(path)) {
 				selectPackage(Text::fromT(path));
 				applyPackage();

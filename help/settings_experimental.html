@@ -8,8 +8,7 @@
 </head>
 <body>
 <h1>Experimental</h1>
-<p>The Experimental window holds the theme, the icon and emoticon packages and every option that DC++
-Experimental adds to DC++; the Settings dialog keeps the options of DC++ itself. Open it from
+<p>The Experimental window holds the theme, the icon and emoticon packages and every option that NoxDC++ adds to DC++; the Settings dialog keeps the options of DC++ itself. Open it from
 <em>View &gt; Experimental</em>, or with the button on the <em>Experimental</em> page of Settings (which closes
 Settings as OK does). Its tabs are <em>Themes</em>, <em>Icons</em>, <em>Emoticons</em>, <em>Chat and sharing</em>, <em>Chat reports</em>,
 <em>Transfers and hashing</em>, <em>Private Send</em>, <em>Protocol limits</em>, <em>Web server</em> and <em>Other</em>. Each tab shows its
@@ -28,15 +27,15 @@ chat and user matching definitions, with a live chat preview. See
 <h2 id="icons">Icons</h2>
 <dl style="margin-left: 40px;">
   <dt>Icon packages</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_ICON_PACK">The icons DC++ uses in its menus, toolbar, tabs and lists.
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_ICON_PACK">The icons NoxDC++ uses in its menus, toolbar, tabs and lists.
 Select a package to preview its icons on a light and on a dark background, at the size chosen above the
 preview; point at an icon to see its name. <b>Use this package</b> (or a double click) switches to it; windows
-that are already open keep their icons until DC++ restarts. <b>Automatic</b> uses Dark.dcico in a dark theme and
-the icons built into DC++ otherwise; <b>Embedded icons</b> always uses the built-in ones. An icon a package
+that are already open keep their icons until NoxDC++ restarts. <b>Automatic</b> uses Dark.dcico in a dark theme and
+the icons built into NoxDC++ otherwise; <b>Embedded icons</b> always uses the built-in ones. An icon a package
 doesn't have is shown from the built-in set. Packages are .dcico ZIP files containing info.xml and
 multi-resolution ICO files, kept in the IconPacks folder (<b>Open folder</b>); <b>Browse</b> uses one from
 elsewhere and <b>Reload</b> lists the folder again. Each package is unpacked once, into the Extracted folder of
-DC++'s local data folder (beside DCPlusPlus.exe in the portable version), and read from there.</dd>
+NoxDC++'s local data folder (beside NoxDCPlusPlus.exe in the portable version), and read from there.</dd>
 </dl>
 
 <h2 id="emoticons">Emoticons</h2>
@@ -50,7 +49,7 @@ Choose <b>Custom / edit selected</b> in the package list to add, change or remov
 </dl>
 <h3>Package extraction limits</h3>
 <p>An emoticon package (.dcemo) is a ZIP file. It is unpacked once, the first time it is used or after it
-changes, into the Extracted folder of DC++'s local data folder, and read from there. These limits stop a
+changes, into the Extracted folder of NoxDC++'s local data folder, and read from there. These limits stop a
 crafted package from filling the disk: unpacking stops with an error as soon as one is exceeded, counting the
 data actually decompressed. A package unpacked earlier is checked against the current limits as well.</p>
 <dl style="margin-left: 40px;">
@@ -75,11 +74,11 @@ Default: on.</dd>
   <dt>Enable temporary file sharing in chats</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_ENABLE_TEMP_SHARES">Lets you share a file without adding it to your
 share: drop it on a hub chat or a private chat, on ADC or NMDC hubs, or attach it in the rich text editor.
-DC++ hashes it and posts a magnet link, which shows the file's size and can be clicked. A file shared in hub
+NoxDC++ hashes it and posts a magnet link, which shows the file's size and can be clicked. A file shared in hub
 chat can be found by exact TTH search and downloaded on that hub only; a file sent in a private chat is
 available to that user only and never appears in searches. These files are never part of your file list or
 share size. Turning this off stops new temporary shares and makes the existing ones unavailable; they stay in
-the list of active temporary shares until removed or DC++ exits. Default: on.</dd>
+the list of active temporary shares until removed or NoxDC++ exits. Default: on.</dd>
   <dt>Insert dropped image files as inline media</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_DROPPED_IMAGES_INLINE">In a chat with rich text support, a dropped image
 (BMP, GIF, ICO, JPEG, PNG, TIFF or WebP) is inserted as an inline image. Other chats always get a magnet link.
@@ -98,7 +97,7 @@ limit is reached, the file shared or reused longest ago stops being shared. Rang
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_TEMP_SHARE_EXPIRATION">Stops sharing a chat file this many minutes after
 it was last added to a chat. It only ends searches and downloads of it: the file itself, the messages already
 posted and your normal share are not touched. A change applies to files already shared too. 0 keeps them
-shared until they are removed or DC++ exits. Default: 0.</dd>
+shared until they are removed or NoxDC++ exits. Default: 0.</dd>
   <dt>Active temporary shares</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_TEMP_SHARES">The files currently shared in chats, with their size, where
 they were shared (a hub, or a private chat with a user), their TTH and their location on disk. <b>Remove
@@ -162,7 +161,7 @@ the largest file list to open, since it could not be opened. 0 means no limit. D
 deal of memory. This is <placeholder><a href="settings_expert.html#maxlistsize">Max filelist size</a></placeholder>
 in Settings &gt; Advanced &gt; Experts only, shown here too. 0 means no limit. Default: 512 MiB.</dd>
   <dt>Generated partial file list limit</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MAX_PARTIAL_LIST_BYTES">The largest partial file list DC++ makes when
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MAX_PARTIAL_LIST_BYTES">The largest partial file list NoxDC++ makes when
 another user browses a folder of your share, in KiB of uncompressed XML. A request for a larger list is
 refused. Minimum: 1 KiB. Default: 65536 KiB (64 MiB).</dd>
   <dt>Received partial file list limit</dt>
@@ -179,7 +178,7 @@ file lists asked for with Zstandard are sent as compressed XML instead of bzip2.
 <b>Enable safe and compressed transfers</b> is on (Settings &gt; Advanced). Applies to new download requests.
 Default: off.</dd>
   <dt>Cache file lists on disk and load file entries on demand</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_FILELIST_CACHE">When a file list is opened, DC++ builds a compressed index
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_FILELIST_CACHE">When a file list is opened, NoxDC++ builds a compressed index
 of it on disk and keeps only the folders in memory; the files of a folder are loaded when you open it and
 released when you leave it. This saves memory with very large lists, at the cost of disk space. The first
 opening builds the index, later ones reuse it until the list changes, and the original list is kept. Searching
@@ -190,14 +189,14 @@ very large folder still needs memory for its own files. Applies to lists opened 
 <h2>Transfers and hashing: multi-connection transfers (MCN)</h2>
 <dl style="margin-left: 40px;">
   <dt>Maximum regular download connections per user</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MCN_DOWNLOADS">How many regular connections DC++ opens to one user to
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MCN_DOWNLOADS">How many regular connections NoxDC++ opens to one user to
 download from them at the same time (the ADC MCN1 extension). The other user's own limit, announced as
 <code>CO</code>, is respected too; no <code>CO</code>, or <code>CO0</code>, means they have no separate limit.
 The connections can download different files, and different parts of one file when segmented downloading is
 on. Range: 1 to 100. Default: 2.</dd>
   <dt>Maximum regular upload connections per user</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MCN_UPLOADS">How many regular connections one user may use to download
-from you at the same time (MCN1); DC++ announces this number to clients that support it. Upload slots count
+from you at the same time (MCN1); NoxDC++ announces this number to clients that support it. Upload slots count
 users, not connections: a user with several connections takes one slot, and their extra connections are given
 up when another user needs a slot. Range: 1 to 100. Default: 2.</dd>
   <dt>Priority connection</dt>
@@ -218,7 +217,7 @@ time, so a hard disk or a NAS never has to seek between files. When more drives 
 Use 1 to hash one file at a time across all drives. Range: 1 to 16. Default: 2.</dd>
   <dt>Hashing worker threads</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_HASHING_THREADS">How many processor threads may calculate the hash of one
-file. The file is still read in order, and SFV checks keep their order. DC++ uses fewer threads for a file with
+file. The file is still read in order, and SFV checks keep their order. NoxDC++ uses fewer threads for a file with
 few blocks, on a computer with fewer logical processors, or when more would need over 256 MiB of memory. Use 1
 to hash with a single thread. Range: 1 to 64. Default: 2.</dd>
   <dt>Hash database write batch size</dt>
@@ -231,13 +230,13 @@ When this is off, hashing reports one summary per folder instead, which keeps th
 large share is hashed. Default: off.</dd>
   <dt>Verify hash database on startup</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_HASH_VERIFY_STARTUP">Runs a quick SQLite integrity check of the hash
-database when DC++ starts. If it fails, the damaged database is renamed and a new one is started, so shared
+database when NoxDC++ starts. If it fails, the damaged database is renamed and a new one is started, so shared
 files are hashed again. Default: off.</dd>
   <dt>Compact hash database after rebuild</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_HASH_COMPACT_REBUILD">Gives back the disk space the hash database no longer
 needs after it has been rebuilt. Default: off.</dd>
   <dt>Use cached share tree on startup</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_SHARE_CACHE">At startup, DC++ shares the folder tree it saved last time
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_SHARE_CACHE">At startup, NoxDC++ shares the folder tree it saved last time
 while it scans your shared folders again in the background, for local, mapped and network (\\server\share)
 folders alike. Loading it reads none of the shared files, so it is quick even for very large shares on network
 drives. Default: on.</dd>
@@ -256,7 +255,7 @@ After turning it on, reconnect an existing direct chat so the two clients agree 
 Send...</b> from the chat's menu, or click the file icon in the status bar of the private chat; it can be
 opened before the direct connection or contact verification is ready.</p>
 <p>The recipient accepts each file. A received file is fully verified against its hash and passes Windows'
-attachment checks before it is saved below <b>PrivateSend\Received</b> in DC++'s local data folder; it is never
+attachment checks before it is saved below <b>PrivateSend\Received</b> in NoxDC++'s local data folder; it is never
 opened or shared automatically. A paused transfer can be resumed by the recipient for up to 30 minutes, within
 the transfer's time limit, at most three times. <b>Clear list</b> removes finished, canceled, declined, expired
 and failed transfers of this contact; active and paused ones stay, and saved files are kept.</p>
@@ -286,27 +285,27 @@ Range: 1 to 10080 minutes (one week). Default: 1440 minutes (one day).</dd>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_REQUIRE_PQ_PRIVATE">Direct encrypted private chats and Private Send
 transfers are only accepted when their connection agreed its encryption keys with a post-quantum key exchange
 (the TLS 1.3 hybrid of X25519 and ML-KEM-768), which a quantum computer built in the future could not use to read
-a recording of the chat. Both clients must be able to do it: DC++ Experimental does, and so does any client built
+a recording of the chat. Both clients must be able to do it: NoxDC++ does, and so does any client built
 with OpenSSL 3.5 or later; with others the chat or transfer is refused instead of falling back to a key exchange
 that could be undone later. Hover over the lock icon of a hub, or the Cipher column of a transfer, to see which
 key exchange a connection used. Applies to new connections. Default: off.</dd>
 </dl>
 
 <h2>Protocol limits: direct private-message channels (CCPM)</h2>
-<p>These options control how DC++ reconnects a direct encrypted private chat that was lost. Each failed attempt
+<p>These options control how NoxDC++ reconnects a direct encrypted private chat that was lost. Each failed attempt
 waits longer than the one before, with a little randomness, so two clients don't retry at the same moment.</p>
 <dl style="margin-left: 40px;">
   <dt>Initial automatic reconnect delay</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_CCPM_RECONNECT_BASE_DELAY">How long DC++ waits before the first attempt to
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_CCPM_RECONNECT_BASE_DELAY">How long NoxDC++ waits before the first attempt to
 reconnect; later attempts wait longer. Range: 1 to 3600 seconds. Default: 5 seconds.</dd>
   <dt>Maximum automatic reconnect delay</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_CCPM_RECONNECT_MAX_DELAY">The longest DC++ waits between attempts. A value
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_CCPM_RECONNECT_MAX_DELAY">The longest NoxDC++ waits between attempts. A value
 below the initial delay is raised to match it. Range: 1 to 3600 seconds. Default: 60 seconds.</dd>
   <dt>Stable connection reset time</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_CCPM_STABLE_CONNECTION_TIME">How long a direct chat must stay connected
 before the count of attempts starts again from zero. Range: 1 to 86400 seconds. Default: 60 seconds.</dd>
   <dt>Maximum automatic reconnect attempts</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_CCPM_MAX_AUTOMATIC_ATTEMPTS">How many times DC++ tries to reconnect on its
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_CCPM_MAX_AUTOMATIC_ATTEMPTS">How many times NoxDC++ tries to reconnect on its
 own before it stops. Starting the direct chat yourself starts the count again. Range: 1 to 100. Default: 5.</dd>
 </dl>
 
@@ -314,7 +313,7 @@ own before it stops. Starting the direct chat yourself starts the count again. R
 <dl style="margin-left: 40px;">
   <dt>Minimum ADC password challenge length</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_ADC_MIN_SALT_LENGTH">The shortest password challenge (salt), in Base32
-characters, an ADC hub may send before DC++ answers it with your password hash. A short challenge makes a
+characters, an ADC hub may send before NoxDC++ answers it with your password hash. A short challenge makes a
 captured answer easier to crack. If a hub sends a shorter one, the password is not sent, the hub is disconnected
 and automatic reconnection to it is turned off. Lower this only for older hub software you trust. Range: 2 to 39
 (39 is the 24 bytes the ADC specification requires). Default: 10, as in DC++ 0.884.</dd>
@@ -326,7 +325,7 @@ and automatic reconnection to it is turned off. Lower this only for older hub so
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_NMDC_ENCODING">The character encoding (code page) used for NMDC hubs that
 have no encoding of their own in their favorite hub properties: for hub chat, nicks, private messages, search
 results and direct connections. <b>Windows default</b> uses the system code page. An NMDC hub uses one encoding
-for everything, and DC++ doesn't guess it from each line: for a hub that uses UTF-8, choose <b>65001
+for everything, and NoxDC++ doesn't guess it from each line: for a hub that uses UTF-8, choose <b>65001
 (UTF-8)</b> here or in the hub's favorite properties, or names and messages with non-English characters will be
 garbled. Default: Windows default.</dd>
 </dl>
@@ -334,10 +333,10 @@ garbled. Default: Windows default.</dd>
 <h2>Protocol limits: LAN peers</h2>
 <dl style="margin-left: 40px;">
   <dt>Allow peers at private LAN addresses on every hub</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_ALLOW_PRIVATE_PEERS">Lets DC++ connect to users, and send them search
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_ALLOW_PRIVATE_PEERS">Lets NoxDC++ connect to users, and send them search
 results, at private LAN addresses (10.x.x.x, 172.16.x.x to 172.31.x.x, 192.168.x.x and IPv6 fc00::/7) given by a hub
 whose own address is public. This is for a hub on your LAN that you reach through a public address or a dynamic DNS
-name while its users connect to each other over the LAN. Without it, DC++ accepts private addresses only from a hub
+name while its users connect to each other over the LAN. Without it, NoxDC++ accepts private addresses only from a hub
 at a private address itself, and refuses the connection with a message in the system log, so that a hub on the
 Internet can't use your client to reach the routers, printers and other devices on your network. Loopback
 (127.x.x.x) and link-local (169.254.x.x) addresses stay refused. This check box is the default for every hub; a
@@ -347,13 +346,13 @@ Default: off.</dd>
 </dl>
 
 <h2>Protocol limits: protocol resource limits</h2>
-<p>These limits protect DC++ from using too much memory, too many connections or too many network packets. The
+<p>These limits protect NoxDC++ from using too much memory, too many connections or too many network packets. The
 defaults suit normal use: lower values can turn away legitimate traffic, and higher ones use more resources
-and leave DC++ more open to flooding. Changes apply to new connections and packets without restarting DC++. The
+and leave NoxDC++ more open to flooding. Changes apply to new connections and packets without restarting NoxDC++. The
 partial file list limits are on the Transfers and hashing tab.</p>
 <dl style="margin-left: 40px;">
   <dt>Queued protocol data limit</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MAX_QUEUED_PROTOCOL_DATA">The most protocol data DC++ keeps waiting to be
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MAX_QUEUED_PROTOCOL_DATA">The most protocol data NoxDC++ keeps waiting to be
 sent on one connection, in KiB. A connection that would exceed it is closed. Minimum: 1 KiB. Default: 16384 KiB
 (16 MiB).</dd>
   <dt>Concurrent peer connection limit</dt>
@@ -381,11 +380,11 @@ for each IP address. Minimum: 1 millisecond. Default: 10000 milliseconds.</dd>
 of. While the table is full and no entry has expired, packets from new addresses are ignored. Minimum: 1.
 Default: 4096.</dd>
   <dt>Encrypted UDP packet limit</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MAX_SUDP_PACKET">The largest encrypted search result packet DC++ decrypts,
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MAX_SUDP_PACKET">The largest encrypted search result packet NoxDC++ decrypts,
 in bytes. A valid packet is also at least 32 bytes and a multiple of 16 bytes (the AES block size). Minimum:
 32 bytes. Default: 4096 bytes.</dd>
   <dt>Stored encrypted UDP key limit</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MAX_SUDP_KEYS">How many keys of your recent searches DC++ keeps to decrypt
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MAX_SUDP_KEYS">How many keys of your recent searches NoxDC++ keeps to decrypt
 encrypted search results; the oldest is dropped first. Minimum: 1. Default: 64.</dd>
   <dt>BBS boards per hub limit</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_BBS_MAX_BOARDS">The most bulletin boards (BBS0) kept for each hub. Further
@@ -394,7 +393,7 @@ boards the hub announces, or that its posts refer to, are ignored, with a single
 </dl>
 
 <h2 id="webserver">Web server</h2>
-<p>The web server is a DC++ Experimental feature that lets a browser, or a program written for its web API, control
+<p>The web server is a NoxDC++ feature that lets a browser, or a program written for its web API, control
 this client from this computer or from other devices. The web API is modeled on the Web API of
 <a href="https://airdcpp.net" target="_blank" class="external">AirDC++</a>, with credit to the AirDC++ Project, but it
 is not an exact replica: not everything written for AirDC++ works with it. It is off by default. Its own settings are kept in <code>web-server.json</code>
@@ -406,14 +405,14 @@ transfer speeds and sets away mode. Further pages (under <b>More</b> on a phone)
 own and download files and folders from them, show the running transfers, and manage the shared folders, the
 favorite hubs, the most used settings and the web accounts. Choosing a user in a hub's user list lets you send a
 message, browse their files or ignore them. A hub's page can add the hub to the favorite hubs. A favorite hub's
-address needs no <untranslated>dchub://</untranslated> in front, as in DC++ (an address with no scheme is an NMDC hub).</p>
+address needs no <untranslated>dchub://</untranslated> in front, as in NoxDC++ (an address with no scheme is an NMDC hub).</p>
 <p><b>Hubs and private chats in both.</b> A hub or a private chat opened in the web interface opens in a window of
-DC++ too, as if it had been opened there; the window doesn't take the focus, and its tab is marked. Closing a hub in
+NoxDC++ too, as if it had been opened there; the window doesn't take the focus, and its tab is marked. Closing a hub in
 the web interface closes its window, and following a redirect there moves the window to the new address. A private
 chat goes with its window: opening or closing one opens or closes the other, the web interface has the private chat
-windows opened in DC++, with the messages of direct encrypted chats, and a message sent from the web interface goes
+windows opened in NoxDC++, with the messages of direct encrypted chats, and a message sent from the web interface goes
 out as one typed in the window does (through its direct encrypted connection when it has one). A private message
-that arrives opens a window only as DC++'s own settings say (<b>Open private messages in their own window</b> and
+that arrives opens a window only as NoxDC++'s own settings say (<b>Open private messages in their own window</b> and
 the like in Settings > Windows); the web interface has the chat either way.</p>
 <p>An account sees only the pages its rights allow, apart from
 <b>Appearance</b>, which every account has: it chooses the style (Standard, Classic like the desktop program,
@@ -423,13 +422,13 @@ remembers the sign-in on that device until you sign out, so use it only on a dev
 files in the <code>web-resources</code> folder next to the program.</p>
 <dl style="margin-left: 40px;">
   <dt>Run the web server</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_ENABLED">Starts the web server, and starts it again with DC++ from now
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_ENABLED">Starts the web server, and starts it again with NoxDC++ from now
 on. The server needs at least one administrator account; turning this on with none asks for one. The status line
 shows the ports in use and the fingerprint of the server's HTTPS certificate. If the server can't start (for
 example a port is taken by another program) the reason is in the System Log. Default: off.</dd>
   <dt>HTTPS port, HTTP port</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_PORTS">The ports the server listens on. HTTPS is the port to
-use: passwords and everything else are encrypted. The certificate is made by DC++ for the server, so a browser
+use: passwords and everything else are encrypted. The certificate is made by NoxDC++ for the server, so a browser
 warns about it the first time (compare its fingerprint with the one shown here). The HTTP port sends
 everything unprotected and is only open to this computer unless you open it for testing (below); 0 turns a port
 off. Changing a port restarts the server and ends the sessions that are logged in. Defaults: HTTPS 5601, HTTP
@@ -484,7 +483,7 @@ message, or before it adds a download to the queue, and also before the web inte
 private message, a search result or the folders and files of a file list, and waits (a few seconds; the times are in <code>web-server.json</code>) for the program to
 allow it, change it or refuse it. A program that does not answer in time is skipped, and a note is written to
 the System Log. Hooks apply to what is done through the web API and to what web clients are shown, not to what you
-do in DC++'s own windows. A file list of an ADC user is asked for one folder at a time as it is browsed; that of an
+do in NoxDC++'s own windows. A file list of an ADC user is asked for one folder at a time as it is browsed; that of an
 NMDC user is always loaded whole. Programs can upload a file and share it temporarily with a hub or a user, stop a
 running share refresh, and listen for the searches other users send you.
 Programs can also add items to the context menus of a web interface that asks for them (the <em>menus</em>
@@ -525,14 +524,14 @@ Favorites. Default: 16 pixels.</dd>
 <h2>Other: System Log</h2>
 <dl style="margin-left: 40px;">
   <dt>Maximum System Log items</dt>
-  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MAX_SYSTEM_LOG_ITEMS">How many recent messages DC++ keeps for the System Log
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MAX_SYSTEM_LOG_ITEMS">How many recent messages NoxDC++ keeps for the System Log
 window, shown when it is opened or its style changes. Lowering it drops the oldest messages. The window itself
 also holds at most 96 KiB of text. Range: 1 to 1000 messages. Default: 100 messages.</dd>
 </dl>
 
 <h2 id="geoip">Other: country database</h2>
-<p>DC++ shows the country of users from a local GeoLite2 Country database, which covers IPv4 and IPv6. While
-<b>Guess user country from IP</b> (Settings &gt; Appearance) is on, DC++ downloads a new database once a day,
+<p>NoxDC++ shows the country of users from a local GeoLite2 Country database, which covers IPv4 and IPv6. While
+<b>Guess user country from IP</b> (Settings &gt; Appearance) is on, NoxDC++ downloads a new database once a day,
 and tries again six hours after a failed attempt; <b>File &gt; GeoIP database update</b> updates it at once.
 The download shows in the transfer view, where it can be canceled, and a failed update keeps the database in
 use. Changing the options below starts an update.</p>
@@ -540,7 +539,7 @@ use. Changing the options below starts an update.</p>
   <dt>Download URL</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_GEOIP_DOWNLOAD_URL">The HTTPS address of a Country .mmdb file, or of a
 .tar.gz archive containing one. Public GitHub release files work and need no login. Default: the GeoLite2
-Country database DC++ Experimental publishes on GitHub
+Country database NoxDC++ publishes on GitHub
 (https://github.com/iceman50/exp-geoip2/releases/latest/download/GeoLite2-Country.mmdb).</dd>
   <dt>Download directly from MaxMind (testing override)</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_GEOIP_USE_MAXMIND">Downloads the database from MaxMind with the account ID
@@ -556,35 +555,35 @@ file on another account or computer.</dd>
 </dl>
 
 <h2 id="lock">Other: password lock</h2>
-<p>The password lock hides DC++ behind a password while you are away from the computer. When DC++
+<p>The password lock hides NoxDC++ behind a password while you are away from the computer. When NoxDC++
 is locked, its window shows only a password box: the menu, the toolbar, the open tabs, the
 transfers and the status bar are hidden, keyboard shortcuts do nothing, the taskbar shows no tab
 previews, the window title doesn't name the hub or user in view, and balloon pop-ups say what
 happened without showing the message. Hubs, searches, uploads, downloads and hashing keep running
-as usual. Enter the password and press Enter, or click Unlock, to use DC++ again. Links, magnets and
+as usual. Enter the password and press Enter, or click Unlock, to use NoxDC++ again. Links, magnets and
 balloons you click while it is locked open once it is unlocked.</p>
-<p>Type <untranslated>/lock</untranslated> in any chat window to lock DC++ straight away.</p>
-<p>The lock keeps other people at your keyboard out of DC++. It doesn't encrypt anything: your
+<p>Type <untranslated>/lock</untranslated> in any chat window to lock NoxDC++ straight away.</p>
+<p>The lock keeps other people at your keyboard out of NoxDC++. It doesn't encrypt anything: your
 settings, logs and downloads stay readable to anyone who can use your Windows account, so lock
-Windows itself (Windows key + L) for real protection. If you forget the password, close DC++ and
-remove the <untranslated>LockPassword</untranslated> line from DCPlusPlus.xml in your settings
-folder; DC++ then starts without a lock password.</p>
+Windows itself (Windows key + L) for real protection. If you forget the password, close NoxDC++ and
+remove the <untranslated>LockPassword</untranslated> line from NoxDCPlusPlus.xml in your settings
+folder; NoxDC++ then starts without a lock password.</p>
 <dl style="margin-left: 40px;">
   <dt>Set password, Change password, Remove password</dt>
   <dd cshelp="IDH_SETTINGS_WINDOWS_LOCK_PASSWORD">Sets the lock password, which the options below need.
-Changing or removing it asks for the current password first. DC++ stores only a salted
+Changing or removing it asks for the current password first. NoxDC++ stores only a salted
 PBKDF2-SHA256 hash of the password, never the password itself. The change takes effect at once;
 removing the password also turns the options below off.</dd>
-  <dt>Lock DC++ when it is minimized</dt>
-  <dd cshelp="IDH_SETTINGS_WINDOWS_LOCK_ON_MINIMIZE">Locks DC++ whenever its window is minimized,
+  <dt>Lock NoxDC++ when it is minimized</dt>
+  <dd cshelp="IDH_SETTINGS_WINDOWS_LOCK_ON_MINIMIZE">Locks NoxDC++ whenever its window is minimized,
 to the taskbar or to the tray. Default: off.</dd>
-  <dt>Lock DC++ when it starts</dt>
-  <dd cshelp="IDH_SETTINGS_WINDOWS_LOCK_ON_STARTUP">Starts DC++ locked. Hubs you were connected to
+  <dt>Lock NoxDC++ when it starts</dt>
+  <dd cshelp="IDH_SETTINGS_WINDOWS_LOCK_ON_STARTUP">Starts NoxDC++ locked. Hubs you were connected to
 reconnect as usual behind the lock. Default: off.</dd>
   <dt>Ask for the lock password before exiting</dt>
-  <dd cshelp="IDH_SETTINGS_WINDOWS_LOCK_PASSWORD_TO_EXIT">Asks for the lock password whenever DC++ is
+  <dd cshelp="IDH_SETTINGS_WINDOWS_LOCK_PASSWORD_TO_EXIT">Asks for the lock password whenever NoxDC++ is
 closed, from the window, the tray or the taskbar, so nobody else can stop it. This applies whether
-or not DC++ is locked. Shutting down or signing out of Windows is never held up. Default: off.</dd>
+or not NoxDC++ is locked. Shutting down or signing out of Windows is never held up. Default: off.</dd>
 </dl>
 </body>
 </html>

@@ -24,7 +24,7 @@ class DistBuildTest(unittest.TestCase):
         self.write("dcpp/core/version.h", '#define VERSIONSTRING "0.8842"\n')
         self.write("dcpp/version-rev-id.inc", '#define DCPP_REVISION "[123abcd]"\n')
         self.write("changelog-bfe.txt", "Fixture changelog")
-        self.write("dcppboot.xml", "<Boot/>")
+        self.write("noxboot.xml", "<Boot/>")
         self.write("License.txt", "Fixture license")
         self.write("ThirdPartyLicenses.txt", "Fixture notices")
         self.write("Themes/sample.xml", "theme")
@@ -73,10 +73,10 @@ $global:LASTEXITCODE = 0
             self.write(build + "/CMakeCache.txt", "# fixture cache\n")
         marker = f"{backend}/{compiler}/{mode}"
         for suffix in ("exe", "pdb"):
-            self.write(directory + "/DCPlusPlus." + suffix, marker + "/" + suffix)
+            self.write(directory + "/NoxDCPlusPlus." + suffix, marker + "/" + suffix)
         if backend == "SCons":
             # Only SCons builds the help and translations (with i18n=1 help=1).
-            self.write(directory + "/DCPlusPlus.chm", "help")
+            self.write(directory + "/NoxDCPlusPlus.chm", "help")
             self.write(directory + "/cshelp.rtf", "context help")
             self.write(directory + "/locale/de/help/cshelp.rtf", "translated context help")
         return self.root / directory
@@ -110,7 +110,7 @@ $global:LASTEXITCODE = 0
                 self.assertNotIn("MSVCRT", archive.name)
             with zipfile.ZipFile(archive) as package:
                 for suffix in ("exe", "pdb"):
-                    self.assertEqual(package.read("DCPlusPlus." + suffix).decode(),
+                    self.assertEqual(package.read("NoxDCPlusPlus." + suffix).decode(),
                                      f"{backend}/{compiler}/{mode}/{suffix}")
                 self.assertIn("changelog-bfe.txt", package.namelist())
                 self.assertIn("Themes/sample.xml", package.namelist())
@@ -118,8 +118,8 @@ $global:LASTEXITCODE = 0
                 self.assertIn("IconPacks/Dark.dcico", package.namelist())
                 self.assertIn("web-resources/js/sample.js",
                               [name.replace("\\", "/") for name in package.namelist()])
-                self.assertIn("dcppboot.xml", package.namelist())
-                help_files = {"DCPlusPlus.chm", "cshelp.rtf", "locale/de/help/cshelp.rtf"}
+                self.assertIn("noxboot.xml", package.namelist())
+                help_files = {"NoxDCPlusPlus.chm", "cshelp.rtf", "locale/de/help/cshelp.rtf"}
                 if backend == "SCons":
                     self.assertLessEqual(help_files, set(package.namelist()))
                 else:
@@ -130,7 +130,7 @@ $global:LASTEXITCODE = 0
         self.run_builder("-Configuration", "Both", "-CompilerLabel", "MinGW-fixture", "-Jobs", "3")
         self.check_packages("SCons", "MinGW", ("debug", "release"))
         commands = (self.root / "commands.txt").read_text()
-        self.assertIn("tools=mingw|arch=x64|mode=debug|cpu=default|-j3|build/debug-mingw-x64/bin/DCPlusPlus.exe", commands)
+        self.assertIn("tools=mingw|arch=x64|mode=debug|cpu=default|-j3|build/debug-mingw-x64/bin/NoxDCPlusPlus.exe", commands)
         self.assertIn("mode=release", commands)
 
     def test_cmake_mingw_both_configurations(self):
@@ -155,19 +155,19 @@ $global:LASTEXITCODE = 0
         for backend, cpu in (("SCons", "x86-64-v3"), ("CMake", "x86-64-v2")):
             with self.subTest(backend=backend):
                 binary = self.outputs(backend, "MinGW", "release", cpu)
-                (binary / "DCPlusPlus.exe").write_text(cpu)
+                (binary / "NoxDCPlusPlus.exe").write_text(cpu)
                 self.run_builder("-Configuration", "Release", "-BuildSystem", backend,
                                  "-CpuTarget", cpu.upper(), "-CompilerLabel", "fixture")
                 commands = (self.root / "commands.txt").read_text()
                 if backend == "SCons":
                     self.assertIn("cpu=" + cpu, commands)
-                    self.assertIn("build/release-mingw-x64-" + cpu + "/bin/DCPlusPlus.exe", commands)
+                    self.assertIn("build/release-mingw-x64-" + cpu + "/bin/NoxDCPlusPlus.exe", commands)
                 else:
                     self.assertIn("-DDCPP_CPU_TARGET=" + cpu, commands)
                     self.assertIn("-B|" + str(self.root / ("build/cmake/mingw-release-" + cpu)), commands)
                 archive, = (self.root / "dist").glob("*" + cpu + "*.zip")
                 with zipfile.ZipFile(archive) as package:
-                    self.assertEqual(package.read("DCPlusPlus.exe").decode(), cpu)
+                    self.assertEqual(package.read("NoxDCPlusPlus.exe").decode(), cpu)
 
     def test_custom_cpu_no_build_never_falls_back_to_default_outputs(self):
         output = self.run_builder("-Configuration", "Release", "-CpuTarget", "x86-64-v3",
@@ -209,7 +209,7 @@ $global:LASTEXITCODE = 0
         self.assertFalse((self.root / "dist").exists())
 
     def test_missing_companion_is_an_error(self):
-        (self.root / "build/cmake/msvc/bin/Debug/DCPlusPlus.pdb").unlink()
+        (self.root / "build/cmake/msvc/bin/Debug/NoxDCPlusPlus.pdb").unlink()
         output = self.run_builder("-Configuration", "Debug", "-Compiler", "MSVC", "-NoBuild", success=False)
         self.assertIn("Debug companion PDB was not found", output)
         self.assertFalse((self.root / "dist").exists())
@@ -254,10 +254,10 @@ New-DistPackage -RepoRoot $PSScriptRoot -Mode release -OutputRoot (Join-Path $PS
         self.assertEqual(archive.read_bytes(), original)
         package("fail", False)
         self.assertEqual(archive.read_bytes(), original)
-        self.write("build/cmake/msvc/bin/Release/DCPlusPlus.exe", "replacement executable")
+        self.write("build/cmake/msvc/bin/Release/NoxDCPlusPlus.exe", "replacement executable")
         package("overwrite", True)
         with zipfile.ZipFile(archive) as contents:
-            self.assertEqual(contents.read("DCPlusPlus.exe"), b"replacement executable")
+            self.assertEqual(contents.read("NoxDCPlusPlus.exe"), b"replacement executable")
 
 
 if __name__ == "__main__":

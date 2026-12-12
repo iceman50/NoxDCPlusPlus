@@ -1,16 +1,16 @@
 <#
 .SYNOPSIS
-Interactively build and package x64 MinGW or MSVC DC++ artifacts.
+Interactively build and package x64 MinGW or MSVC NoxDC++ artifacts.
 
 .DESCRIPTION
 Interactive helper for producing a distribution zip. The zip contains the
-DCPlusPlus.exe, its matching GNU debug companion or native Microsoft PDB,
+NoxDCPlusPlus.exe, its matching GNU debug companion or native Microsoft PDB,
 changelog-bfe.txt, and the distributable theme, emoticon, and icon-pack collections.
-The help (DCPlusPlus.chm, cshelp.rtf) and locale folder are included when the build
+The help (NoxDCPlusPlus.chm, cshelp.rtf) and locale folder are included when the build
 produced them; only SCons with i18n=1 help=1 does.
 
 Package names use:
-DCPlusPlus-Experimental-VERSION-COMPILER-CONFIGURATION-RUNTIME-BUILDSYSTEM-gitrev-yyyyMMdd-HHmmssZ.zip
+NoxDCPlusPlus-VERSION-COMPILER-CONFIGURATION-RUNTIME-BUILDSYSTEM-gitrev-yyyyMMdd-HHmmssZ.zip
 
 By default the script prompts for the compiler and build configuration and writes packages
 to the root-level dist directory. It can also be used non-interactively:
@@ -312,7 +312,7 @@ function Invoke-DistBuild {
 	try {
 		if($BuildSystem -eq "SCons") {
 			$suffix = Get-CpuSuffix
-			$sconsArgs = @("tools=mingw", "arch=x64", "mode=$Mode", "cpu=$CpuTarget", "-j$Jobs", "build/$Mode-mingw-x64$suffix/bin/DCPlusPlus.exe")
+			$sconsArgs = @("tools=mingw", "arch=x64", "mode=$Mode", "cpu=$CpuTarget", "-j$Jobs", "build/$Mode-mingw-x64$suffix/bin/NoxDCPlusPlus.exe")
 			Write-Host "$SConsCommand $($sconsArgs -join ' ')"
 			& $SConsCommand @sconsArgs
 			if($LASTEXITCODE -ne 0) { throw "SCons failed for $Mode with exit code $LASTEXITCODE." }
@@ -358,8 +358,8 @@ function New-DistPackage {
 	$cpuSuffix = Get-CpuSuffix
 	$buildName = "$Mode-$Compiler-$BuildSystem-x64$cpuSuffix"
 	$binDir = Get-BinaryDirectory -RepoRoot $RepoRoot -Mode $Mode
-	$exePath = Join-Path $binDir "DCPlusPlus.exe"
-	$pdbPath = Join-Path $binDir "DCPlusPlus.pdb"
+	$exePath = Join-Path $binDir "NoxDCPlusPlus.exe"
+	$pdbPath = Join-Path $binDir "NoxDCPlusPlus.pdb"
 	$changelogPath = Join-Path $RepoRoot "changelog-bfe.txt"
 	$themesPath = Join-Path $RepoRoot "Themes"
 	$emoticonPath = Join-Path $RepoRoot "Emoticons"
@@ -385,7 +385,7 @@ function New-DistPackage {
 
 	$configurationName = Get-PackageConfigurationName -Mode $Mode
 	$runtimeName = if($Compiler -eq "MinGW") { "MSVCRT" } elseif($Mode -eq "debug") { "DebugCRT" } else { "UCRT" }
-	$zipName = "DCPlusPlus-Experimental-$VersionNumber-$CompilerName-$configurationName-$runtimeName-$BuildSystem$cpuSuffix-$GitRevision-$BuildTimestamp.zip"
+	$zipName = "NoxDCPlusPlus-$VersionNumber-$CompilerName-$configurationName-$runtimeName-$BuildSystem$cpuSuffix-$GitRevision-$BuildTimestamp.zip"
 	$zipPath = Join-Path $OutputRoot $zipName
 	$stageDir = Join-Path $OutputRoot ".stage-$buildName-$([Guid]::NewGuid().ToString('N'))"
 	$temporaryZip = "$stageDir.zip"
@@ -398,16 +398,16 @@ function New-DistPackage {
 	New-Item -ItemType Directory -Path $stageDir | Out-Null
 
 	try {
-		Copy-Item -LiteralPath $exePath -Destination (Join-Path $stageDir "DCPlusPlus.exe") -Force
-		Copy-Item -LiteralPath $pdbPath -Destination (Join-Path $stageDir "DCPlusPlus.pdb") -Force
-		Copy-Item -LiteralPath (Join-Path $RepoRoot "dcppboot.xml") -Destination $stageDir
+		Copy-Item -LiteralPath $exePath -Destination (Join-Path $stageDir "NoxDCPlusPlus.exe") -Force
+		Copy-Item -LiteralPath $pdbPath -Destination (Join-Path $stageDir "NoxDCPlusPlus.pdb") -Force
+		Copy-Item -LiteralPath (Join-Path $RepoRoot "noxboot.xml") -Destination $stageDir
 		foreach($notice in @("License.txt", "ThirdPartyLicenses.txt")) { Copy-Item -LiteralPath (Join-Path $RepoRoot $notice) -Destination $stageDir }
 		Copy-Item -LiteralPath $changelogPath -Destination (Join-Path $stageDir "changelog-bfe.txt") -Force
 		Copy-Item -LiteralPath $themesPath -Destination (Join-Path $stageDir "Themes") -Recurse -Force
 		Copy-Item -LiteralPath $emoticonPath -Destination (Join-Path $stageDir "Emoticons") -Recurse -Force
 		Copy-Item -LiteralPath $iconPacksPath -Destination (Join-Path $stageDir "IconPacks") -Recurse -Force
 		Copy-Item -LiteralPath (Join-Path $RepoRoot "web-resources") -Destination (Join-Path $stageDir "web-resources") -Recurse -Force
-		$helpFiles = @("DCPlusPlus.chm", "cshelp.rtf") | Where-Object { Test-Path -LiteralPath (Join-Path $binDir $_) -PathType Leaf }
+		$helpFiles = @("NoxDCPlusPlus.chm", "cshelp.rtf") | Where-Object { Test-Path -LiteralPath (Join-Path $binDir $_) -PathType Leaf }
 		if(@($helpFiles).Count -eq 2) {
 			foreach($file in $helpFiles) { Copy-Item -LiteralPath (Join-Path $binDir $file) -Destination $stageDir }
 		} else {

@@ -1,3 +1,4 @@
+# Copyright (C) 2026 iceman50
 # Build help files for DC++
 # Dependencies:
 # - Perl, in order to use po4a <https://www.po4a.org/>
@@ -96,7 +97,7 @@ if env["webhelp"]:
 
 # define which source files need to be copied to the build directory
 CHM_sources = Glob("*.html")
-CHM_sources.append(File("DCPlusPlus.hhp"))
+CHM_sources.append(File("NoxDCPlusPlus.hhp"))
 CHM_sources.append(File("external.png"))
 CHM_sources.append(File("index.hhk"))
 CHM_sources.append(File("office11.css"))
@@ -205,7 +206,7 @@ def gen_CHM(target, source, env):
 
     if lcid != 0x409:
         # edit the project file so it is set to the correct locale
-        set_hhp_locale(build_path + "DCPlusPlus.hhp", lcid)
+        set_hhp_locale(build_path + "NoxDCPlusPlus.hhp", lcid)
 
     # generate tables of contents
     toc_targets = [build_path + "toc.hhc"]
@@ -216,9 +217,9 @@ def gen_CHM(target, source, env):
     gen_toc(toc_targets, build_path + "index.html", lcid)
 
     # compile the CHM file in the build directory
-    CHM_path = build_path + "DCPlusPlus.chm"
+    CHM_path = build_path + "NoxDCPlusPlus.chm"
     log_path = build_path + "hhc.log"
-    HHP_path = build_path + "DCPlusPlus.hhp"
+    HHP_path = build_path + "NoxDCPlusPlus.hhp"
     ret = env.Execute(
         Action(
             'hhc "' + HHP_path + '" > "' + log_path + '"',
@@ -266,7 +267,7 @@ def gen_pot(target, source, env):
     cmd = env["po4a_cmd"](
         "po4a-gettextize",
         '-o "package-name=dcpp-help" -o "copyright-holder=Jacek Sieka" '
-        '-o "msgid-bugs-address=dcplusplus-devel@lists.sourceforge.net" '
+        '-o "msgid-bugs-address=https://github.com/iceman50/NoxDCPlusPlus/issues" '
         '-p "' + nixify(str(target[0])) + '"',
     )
     for node in source:
@@ -288,7 +289,7 @@ for po_node in po_list:
             + os.path.basename(po_node.path).replace(".po", "")
             + "/help/"
         )
-        targets = [target_path + "DCPlusPlus.chm", target_path + "cshelp.rtf"]
+        targets = [target_path + "NoxDCPlusPlus.chm", target_path + "cshelp.rtf"]
         env.Depends(targets, CHM_dependencies)
         env.CHMBuild(targets, [CHM_sources, po_node])
 
@@ -298,7 +299,7 @@ if not hasHHC:
 
 # compile the main (untranslated) help file
 target_path = dev.get_build_path("bin") + "/"
-targets = [target_path + "DCPlusPlus.chm", target_path + "cshelp.rtf"]
+targets = [target_path + "NoxDCPlusPlus.chm", target_path + "cshelp.rtf"]
 env.Depends(targets, CHM_dependencies)
 ret = env.CHMBuild(targets, [CHM_sources, potfile])
 

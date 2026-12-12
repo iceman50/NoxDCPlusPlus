@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: dcplusplus\n"
-"Report-Msgid-Bugs-To: dcplusplus-devel@lists.sourceforge.net\n"
+"Report-Msgid-Bugs-To: https://github.com/iceman50/NoxDCPlusPlus/issues\n"
 "POT-Creation-Date: 2025-08-17 13:46+0200\n"
 "PO-Revision-Date: 2025-08-19 11:29+0000\n"
 "Last-Translator: eMTee <Unknown>\n"
@@ -498,8 +498,8 @@ msgid "ADLSearch Properties"
 msgstr "ADL keresés tulajdonságai"
 
 #: win32\dialog\AboutDlg.cpp:173 win32\MainWindow.cpp:416
-msgid "About DC++"
-msgstr "A DC++-ról"
+msgid "About NoxDC++"
+msgstr "A NoxDC++-ról"
 
 #: win32\frames\settings\ACFrame.cpp:58 win32\MainWindow.cpp:375
 msgid "About:config"
@@ -518,7 +518,7 @@ msgid "Active mode (I have no router / I have configured my router)"
 msgstr "Aktív mód (Nincs routerem / magam állítom be a routerem)"
 
 #: win32\settings\ConnectivityManualPage.cpp:189
-msgid "Active mode (let DC++ configure my router with NAT-PMP / UPnP)"
+msgid "Active mode (let NoxDC++ configure my router with NAT-PMP / UPnP)"
 msgstr ""
 "Aktív mód (a router automatikus beállítása NAT-PMP v. UPnP használatával)"
 
@@ -669,9 +669,10 @@ msgid "Any"
 msgstr "Bármely"
 
 #: win32\util\LinkActions.cpp:126
-msgid "Any program that is launched will have the same access rights as DC++."
+msgid ""
+"Any program that is launched will have the same access rights as NoxDC++."
 msgstr ""
-"Minden elindított program a DC++-al megegyező elérési jogokkal fog "
+"Minden elindított program a NoxDC++-al megegyező elérési jogokkal fog "
 "rendelkezni."
 
 #: win32\settings\base\SettingsDialog.cpp:177
@@ -1230,8 +1231,8 @@ msgstr "DC Network Foundation alapítvány"
 
 #: win32\MainWindow.cpp:777
 #, boost-format
-msgid "DC++ - %1%"
-msgstr "DC++ - %1%"
+msgid "NoxDC++ - %1%"
+msgstr "NoxDC++ - %1%"
 
 #: win32\frames\search\MagnetDlg.cpp:70
 msgid ""
@@ -1346,8 +1347,8 @@ msgid "Display a balloon popup"
 msgstr "Értesítés-buborék megjelenítése"
 
 #: win32\settings\NotificationsPage.cpp:117
-msgid "Display the balloon only when DC++ is in the background"
-msgstr "A buborék csak akkor jelenjen meg ha a DC++ ablak a háttérben van"
+msgid "Display the balloon only when NoxDC++ is in the background"
+msgstr "A buborék csak akkor jelenjen meg ha a NoxDC++ ablak a háttérben van"
 
 #: win32\ChatCommands.cpp:80
 msgid ""
@@ -1360,12 +1361,12 @@ msgstr ""
 #: win32\frames\hub\HubFrame.cpp:542
 msgid ""
 "Displays the connectivity status information, auto detected or manually "
-"chosen connection mode, IP and ports that DC++ is currently using for "
+"chosen connection mode, IP and ports that NoxDC++ is currently using for "
 "connections with all users."
 msgstr ""
 "Kiírja a kapcsolódás állapotát, azt hogy kézi beállítású vagy automatikusan "
-"megállapított a kapcsolódás módja, ill. az IP-címet és portokat amit a DC++ "
-"jelenleg a felhasználókkal való kapcsolódáshoz használ."
+"megállapított a kapcsolódás módja, ill. az IP-címet és portokat amit a "
+"NoxDC++ jelenleg a felhasználókkal való kapcsolódáshoz használ."
 
 #: win32\settings\LogPage.cpp:99
 msgid "Do not log the direct encrypted secure private chat"
@@ -1596,8 +1597,8 @@ msgid "Enable away mode after"
 msgstr "Távollét mód engedélyezése"
 
 #: win32\settings\GeneralPage.cpp:106
-msgid "Enable away mode when DC++ is minimized"
-msgstr "Távollét mód engedélyezése ha a DC++ ablak minimalizálva van"
+msgid "Enable away mode when NoxDC++ is minimized"
+msgstr "Távollét mód engedélyezése ha a NoxDC++ ablak minimalizálva van"
 
 #: win32\settings\GeneralPage.cpp:110
 msgid "Enable away mode when the Windows session is locked"
@@ -1666,15 +1667,18 @@ msgstr "Hiba a verzió információ feldolgozása közben"
 
 #: win32\util\ShellIntegration.cpp:177
 msgid ""
-"Error registering DC++ for automatic startup (could not find or create key)"
+"Error registering NoxDC++ for automatic startup (could not find or create "
+"key)"
 msgstr ""
-"Hiba a DC++ automatikus indításának bejegyzésekor (a kulcs nem hozható létre "
-"vagy nem található)"
+"Hiba a NoxDC++ automatikus indításának bejegyzésekor (a kulcs nem hozható "
+"létre vagy nem található)"
 
 #: win32\util\ShellIntegration.cpp:188
-msgid "Error registering DC++ for automatic startup (could not set key value)"
+msgid ""
+"Error registering NoxDC++ for automatic startup (could not set key value)"
 msgstr ""
-"Hiba a DC++ automatikus indításának bejegyzésekor (a kulcs érték nem írható)"
+"Hiba a NoxDC++ automatikus indításának bejegyzésekor (a kulcs érték nem "
+"írható)"
 
 #: win32\util\ShellIntegration.cpp:116
 #, boost-format
@@ -1683,9 +1687,11 @@ msgstr "Hiba a %1% kezelő regisztrálásakor"
 
 #: win32\util\ShellIntegration.cpp:218
 msgid ""
-"Error unregistering DC++ for automatic startup (could not delete key value)"
+"Error unregistering NoxDC++ for automatic startup (could not delete key "
+"value)"
 msgstr ""
-"Hiba a DC++ automatikus indításának törlésekor (a kulcs érték nem törölhető)"
+"Hiba a NoxDC++ automatikus indításának törlésekor (a kulcs érték nem "
+"törölhető)"
 
 #: win32\frames\queue\QueueFrame.cpp:59
 msgid "Errors"
@@ -2495,12 +2501,12 @@ msgstr "A megadott URL-t megnyitja az alapértelmezett web böngészőben."
 
 #: win32\settings\ConnectivityManualPage.cpp:55 win32\settings\ConnectivityPage.cpp:64
 #: win32\settings\ProxyPage.cpp:56
-msgid "Let DC++ determine the best connectivity settings"
-msgstr "A DC++ állapítsa meg a legjobb kapcsolati beállításokat"
+msgid "Let NoxDC++ determine the best connectivity settings"
+msgstr "A NoxDC++ állapítsa meg a legjobb kapcsolati beállításokat"
 
 #: win32\settings\TabsPage.cpp:70
-msgid "Let DC++ draw tabs"
-msgstr "A DC++ rajzolja a füleket"
+msgid "Let NoxDC++ draw tabs"
+msgstr "A NoxDC++ rajzolja a füleket"
 
 #: win32\settings\DownloadPage.cpp:78
 msgid "Limits"
@@ -2629,15 +2635,15 @@ msgstr "Kézi beállítás"
 
 #: win32\ChatCommands.cpp:66
 msgid ""
-"Manually refreshes DC++'s share list by going through the shared directories "
-"and adding new folders and files. DC++ automatically refreshes once an hour "
-"by default, and also refreshes after the list of shared directories is "
-"changed."
+"Manually refreshes NoxDC++'s share list by going through the shared "
+"directories and adding new folders and files. NoxDC++ automatically "
+"refreshes once an hour by default, and also refreshes after the list of "
+"shared directories is changed."
 msgstr ""
 "Frissíti a megosztást, végig halad az összes megosztott könyvtáron és a "
-"megosztáshoz adja az új könyvtárakat és fájlokat. A DC++ alapértelmezetten "
-"automatikusan frissíti a megosztást óránként ill. ha a megosztott könyvtárak "
-"listája változik a megosztási beállításokban."
+"megosztáshoz adja az új könyvtárakat és fájlokat. A NoxDC++ "
+"alapértelmezetten automatikusan frissíti a megosztást óránként ill. ha a "
+"megosztott könyvtárak listája változik a megosztási beállításokban."
 
 #: win32\settings\UserMatchDlg.cpp:76 win32\settings\UserMatchPage.cpp:213
 msgid "Match bots"
@@ -2793,8 +2799,8 @@ msgid "Modify value"
 msgstr "Érték módosítása"
 
 #: win32\settings\CertificatesPage.cpp:106
-msgid "Most of these options require that you restart DC++."
-msgstr "A legtöbb beállítás a DC++ újraindítását igényli."
+msgid "Most of these options require that you restart NoxDC++."
+msgstr "A legtöbb beállítás a NoxDC++ újraindítását igényli."
 
 #: win32\frames\adl_search\ADLSearchFrame.cpp:103 win32\frames\favorites\FavHubsFrame.cpp:132
 #: win32\frames\favorites\FavHubsFrame.cpp:368 win32\settings\PluginPage.cpp:114 win32\settings\PluginPage.cpp:260
@@ -2962,7 +2968,7 @@ msgstr ""
 "keyprint nélküli hubokat."
 
 #: win32\settings\AppearancePage.cpp:116
-msgid "Note: some of these options require that you restart DC++"
+msgid "Note: some of these options require that you restart NoxDC++"
 msgstr ""
 "Megjegyzés: a legtöbb változtatás életbe lépése érdekében a programot újra "
 "kell indítani"
@@ -3217,11 +3223,11 @@ msgstr "Kérlek adj meg egy jelszót"
 
 #: win32\dialog\HashProgressDlg.cpp:66
 msgid ""
-"Please wait while DC++ indexes your files (they won't be shared until "
+"Please wait while NoxDC++ indexes your files (they won't be shared until "
 "they've been indexed)..."
 msgstr ""
-"Kérlek várj amíg a DC++ indexeli a fájljaidat (addig nem lesznek megosztva "
-"amíg nem lettek indexelve)..."
+"Kérlek várj amíg a NoxDC++ indexeli a fájljaidat (addig nem lesznek "
+"megosztva amíg nem lettek indexelve)..."
 
 #: win32\settings\PluginPage.cpp:127
 msgid "Plugin information"
@@ -3463,19 +3469,19 @@ msgstr "Régiós geolokációs adatbázis (%[region] használatához)"
 
 #: win32\settings\AdvancedPage.cpp:36
 msgid "Register with Windows to handle .dcext files"
-msgstr "A .dcext fájlok kezelésének DC++-hoz regisztrálása"
+msgstr "A .dcext fájlok kezelésének NoxDC++-hoz regisztrálása"
 
 #: win32\settings\AdvancedPage.cpp:34
 msgid ""
 "Register with Windows to handle adc://, adcs://, dchub:// and nmdcs:// URL "
 "links"
 msgstr ""
-"Az adc://, adcs://, dchub:// és nmdcs:// URL hivatkozások DC++-hoz "
+"Az adc://, adcs://, dchub:// és nmdcs:// URL hivatkozások NoxDC++-hoz "
 "regisztrálása"
 
 #: win32\settings\AdvancedPage.cpp:35
 msgid "Register with Windows to handle magnet: URI links"
-msgstr "A magnet: URI hivatkozások DC++-hoz regisztrálása"
+msgstr "A magnet: URI hivatkozások NoxDC++-hoz regisztrálása"
 
 #: win32\frames\adl_search\ADLSearchFrame.cpp:44 win32\frames\adl_search\ADLSProperties.cpp:67
 #: win32\settings\UserMatchPage.cpp:216 win32\components\DialogControls.cpp:89
@@ -3708,11 +3714,11 @@ msgstr "Ismeretlen /parancsok elküldése a hubnak"
 
 #: win32\ChatCommands.cpp:72
 msgid ""
-"Sends a random DC++ advertising message to the chat, including a link to the "
-"DC++ homepage and the version number."
+"Sends a random NoxDC++ advertising message to the chat, including a link to "
+"the NoxDC++ homepage and the version number."
 msgstr ""
 "Egy véletlenszerű (angol nyelvű) szöveget ír a közös chat-be, amely néha egy "
-"vicces üzenet vagy éppen egy link a DC++ honlapjára, esetleg az aktuális "
+"vicces üzenet vagy éppen egy link a NoxDC++ honlapjára, esetleg az aktuális "
 "verziószám."
 
 #: win32\settings\CommandDlg.cpp:86 win32\settings\UCPage.cpp:135 win32\settings\UCPage.cpp:194
@@ -3860,8 +3866,8 @@ msgstr ""
 "esetén"
 
 #: win32\StylesPage.cpp:138
-msgid "Show those generated by DC++"
-msgstr "Mutassa a DC++ által létrehozottakat is"
+msgid "Show those generated by NoxDC++"
+msgstr "Mutassa a NoxDC++ által létrehozottakat is"
 
 #: win32\settings\AppearancePage.cpp:40
 msgid "Show timestamps in chat by default"
@@ -3976,8 +3982,8 @@ msgid "Start"
 msgstr "Indítás"
 
 #: win32\settings\AdvancedPage.cpp:52
-msgid "Start DC++ when Windows starts"
-msgstr "A DC++ indítása a Windows indulásakor"
+msgid "Start NoxDC++ when Windows starts"
+msgstr "A NoxDC++ indítása a Windows indulásakor"
 
 #: win32\frames\private_chat\PrivateFrame.cpp:521
 msgid "Start a direct encrypted channel"
@@ -4580,7 +4586,7 @@ msgstr ""
 msgid ""
 "Warning: fraudulent hub list detected!\r\n"
 "\r\n"
-"The current hub list (%1%) has been blacklisted by DC++ for the following "
+"The current hub list (%1%) has been blacklisted by NoxDC++ for the following "
 "reason:\r\n"
 "%2%\r\n"
 "\r\n"
@@ -4592,7 +4598,7 @@ msgid ""
 msgstr ""
 "Figyelem: megtévesztő hublista észlelve!\r\n"
 "\r\n"
-"A kiválasztott hublistát (%1%) a DC++ feketelistára helyezte a következő "
+"A kiválasztott hublistát (%1%) a NoxDC++ feketelistára helyezte a következő "
 "okból:\r\n"
 "%2%\r\n"
 "\r\n"

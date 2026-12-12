@@ -177,9 +177,9 @@ void WebTlsContext::generate(const string& certPath, const string& keyPath) {
 
 	::X509_NAME* name = X509_get_subject_name(x.get());
 	WEBTLS_CHECK(X509_NAME_add_entry_by_txt(name, "O", MBSTRING_ASC,
-		reinterpret_cast<const unsigned char*>("DCPlusPlus (OSS/SelfSigned)"), -1, -1, 0) == 1);
+		reinterpret_cast<const unsigned char*>("NoxDCPlusPlus (OSS/SelfSigned)"), -1, -1, 0) == 1);
 	WEBTLS_CHECK(X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
-		reinterpret_cast<const unsigned char*>("DC++ web server"), -1, -1, 0) == 1);
+		reinterpret_cast<const unsigned char*>("NoxDC++ web server"), -1, -1, 0) == 1);
 	WEBTLS_CHECK(X509_set_issuer_name(x.get(), name) == 1);
 
 	string alt = "DNS:localhost,IP:127.0.0.1,IP:0:0:0:0:0:0:0:1";

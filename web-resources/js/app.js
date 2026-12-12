@@ -92,7 +92,7 @@ function updateFrame() {
 		[h('span', {}, `↓ ${formatSpeed(store.stats.speed_down)}`), h('span', {}, `↑ ${formatSpeed(store.stats.speed_up)}`)]);
 	shell.away.textContent = store.away ? 'Away' : 'Here';
 	shell.away.setAttribute('aria-pressed', String(store.away));
-	document.title = `${unread.messages ? `(${unread.messages}) ` : ''}DC++ Experimental`;
+	document.title = `${unread.messages ? `(${unread.messages}) ` : ''}NoxDC++`;
 }
 
 function showShell() {
@@ -119,7 +119,7 @@ function showShell() {
 
 	replace(root, h('div', { class: 'shell' },
 		h('header', { class: 'top' },
-			h('strong', { class: 'brand' }, 'DC++ Experimental'),
+			h('strong', { class: 'brand' }, 'NoxDC++'),
 			speeds,
 			away,
 			h('button', { type: 'button', onclick: async () => {
@@ -141,7 +141,7 @@ function closeShell() {
 	clearTimeout(reconnecting);
 	reconnecting = null;
 	resetSearch();
-	document.title = 'DC++ Experimental';
+	document.title = 'NoxDC++';
 }
 
 function showLogin(message) {
@@ -167,7 +167,7 @@ function showLogin(message) {
 			button.disabled = false;
 		}
 	} },
-		h('h1', {}, 'DC++ Experimental'),
+		h('h1', {}, 'NoxDC++'),
 		h('label', {}, 'Username', username),
 		h('label', {}, 'Password', password),
 		h('label', { class: 'check' }, keep, 'Keep me signed in on this device'),

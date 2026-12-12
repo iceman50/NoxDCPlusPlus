@@ -436,7 +436,7 @@ private:
 
 	bool isSet[SETTINGS_LAST];
 
-	static string getConfigFile() { return Util::getPath(Util::PATH_USER_CONFIG) + "DCPlusPlus.xml"; }
+	static string getConfigFile() { return Util::getPath(Util::PATH_USER_CONFIG) + "NoxDCPlusPlus.xml"; }
 
 	// Search types
 	SearchTypes searchTypes; // name, extlist

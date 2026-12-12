@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: dcplusplus\n"
-"Report-Msgid-Bugs-To: dcplusplus-devel@lists.sourceforge.net\n"
+"Report-Msgid-Bugs-To: https://github.com/iceman50/NoxDCPlusPlus/issues\n"
 "POT-Creation-Date: 2025-08-17 13:46+0300\n"
 "PO-Revision-Date: 2011-11-21 05:25+0000\n"
 "Last-Translator: Rostislav Liber <Unknown>\n"
@@ -21,14 +21,18 @@ msgstr ""
 #. type: Content of: <Strings><SECTION_DCPP>
 #: installer/Strings.xml:3
 #, no-wrap
-msgid "DC++ (required)"
-msgstr "DC++ (požadováno)"
+msgid "NoxDC++ (required)"
+msgstr "NoxDC++ (požadováno)"
 
 #. type: Content of: <Strings><BACKUP_QUESTION>
 #: installer/Strings.xml:4
 #, no-wrap
-msgid "A previous installation of DC++ has been found; backup settings and queue to '$R0'?"
-msgstr "Byla nalezena předchozí instalace DC++, zálohovat nastavení a fronty do '$R0'?"
+msgid ""
+"A previous installation of NoxDC++ has been found; backup settings and queue "
+"to '$R0'?"
+msgstr ""
+"Byla nalezena předchozí instalace NoxDC++, zálohovat nastavení a fronty do "
+"'$R0'?"
 
 #. type: Content of: <Strings><SECTION_START_MENU>
 #: installer/Strings.xml:5
@@ -51,8 +55,14 @@ msgstr ""
 #. type: Content of: <Strings><LOCAL_WARNING>
 #: installer/Strings.xml:8
 #, no-wrap
-msgid "Unchecking this box will make DC++ store its settings in the program directory. This is strongly discouraged on Windows Vista and later; settings or downloads might get lost."
-msgstr "Zrušení potvrzení tohoto pole způsobí, že DC++ uloží své nastavení v adresáři programu.Před tímto krokem důrazně varujeme na operačním systému Windows Vista a novějším; může dojít ke ztrátě nastavení a stahovaných dat."
+msgid ""
+"Unchecking this box will make NoxDC++ store its settings in the program "
+"directory. This is strongly discouraged on Windows Vista and later; settings "
+"or downloads might get lost."
+msgstr ""
+"Zrušení potvrzení tohoto pole způsobí, že NoxDC++ uloží své nastavení v "
+"adresáři programu.Před tímto krokem důrazně varujeme na operačním systému "
+"Windows Vista a novějším; může dojít ke ztrátě nastavení a stahovaných dat."
 
 #. type: Content of: <Strings><WARNING_LOCALE_ERASED>
 #: installer/Strings.xml:9
@@ -63,8 +73,8 @@ msgstr ""
 #. type: Content of: <Strings><SM_DCPP_DESCR>
 #: installer/Strings.xml:10
 #, no-wrap
-msgid "DC++ (file sharing application)"
-msgstr "DC++ (program pro sdílení souborů)"
+msgid "NoxDC++ (file sharing application)"
+msgstr "NoxDC++ (program pro sdílení souborů)"
 
 #. type: Content of: <Strings><SM_LICENSE>
 #: installer/Strings.xml:11
@@ -87,7 +97,7 @@ msgstr "Záznam změn"
 #. type: Content of: <Strings><EXECUTE_QUERY>
 #: installer/Strings.xml:14
 #, no-wrap
-msgid "Installation complete. Do you want to run DC++?"
+msgid "Installation complete. Do you want to run NoxDC++?"
 msgstr ""
 
 #. type: Content of: <Strings><SM_UNINSTALL>
@@ -99,8 +109,12 @@ msgstr "Odinstalovat"
 #. type: Content of: <Strings><UN_REMOVE_QUESTION>
 #: installer/Strings.xml:16
 #, no-wrap
-msgid "Also remove queue, settings and the whole DC++ program directory ($INSTDIR) with all of its sub-directories?"
-msgstr "Také odstranit frontu, nastavení a celý adresář DC++  ($INSTDIR)  se všemi podadresáři ?"
+msgid ""
+"Also remove queue, settings and the whole NoxDC++ program directory "
+"($INSTDIR) with all of its sub-directories?"
+msgstr ""
+"Také odstranit frontu, nastavení a celý adresář NoxDC++  ($INSTDIR)  se "
+"všemi podadresáři ?"
 
 #. type: Content of: <Strings><DONATION_INFO_1>
 #: installer/Strings.xml:17
@@ -141,11 +155,12 @@ msgstr ""
 #. type: Content of: <Strings><OSVERSION_WARNING>
 #: installer/Strings.xml:23
 #, no-wrap
-msgid "DC++ may not support this version of Windows. Do you want to continue?"
+msgid ""
+"NoxDC++ may not support this version of Windows. Do you want to continue?"
 msgstr ""
 
 #. type: Content of: <Strings><CPU_FATAL_ERROR>
 #: installer/Strings.xml:24
 #, no-wrap
-msgid "The CPU of this computer is too old to run DC++."
+msgid "The CPU of this computer is too old to run NoxDC++."
 msgstr ""

@@ -86,7 +86,7 @@ CryptoManager::CryptoManager()
 :
 	certsLoaded(false),
 	lock("EXTENDEDPROTOCOLABCABCABCABCABCABC"),
-	pk("DCPLUSPLUS" VERSIONSTRING)
+	pk("NOXDCPLUSPLUS" VERSIONSTRING)
 {
 	cs = new CriticalSection[CRYPTO_num_locks()];
 	CRYPTO_set_locking_callback(locking_function);
@@ -246,7 +246,7 @@ void CryptoManager::generateCertificate() {
 	CHECK((X509_NAME_add_entry_by_NID(nm, NID_commonName, MBSTRING_ASC, &fieldBytes[0], fieldBytes.size(), -1, 0)))
 
 	// Add an organisation
-	string org = "DCPlusPlus (OSS/SelfSigned)";
+	string org = "NoxDCPlusPlus (OSS/SelfSigned)";
 	fieldBytes.assign(org.begin(), org.end());
 	CHECK((X509_NAME_add_entry_by_NID(nm, NID_organizationName, MBSTRING_ASC, &fieldBytes[0], fieldBytes.size(), -1, 0)))
 

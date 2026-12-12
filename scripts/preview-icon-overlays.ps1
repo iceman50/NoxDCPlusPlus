@@ -30,7 +30,7 @@ $title = [Drawing.Font]::new('Segoe UI Semibold',24,[Drawing.FontStyle]::Bold,[D
 $font = [Drawing.Font]::new('Segoe UI',12,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Pixel)
 try {
     $g.Clear([Drawing.ColorTranslator]::FromHtml('#101522'))
-    $g.DrawString('DC++ / overlays at 16, 32 and 48 px', $title, [Drawing.Brushes]::White, 24, 18)
+    $g.DrawString('NoxDC++ / overlays at 16, 32 and 48 px', $title, [Drawing.Brushes]::White, 24, 18)
     for($col=0; $col -lt $examples.Count; $col++) { $g.DrawString($examples[$col].Label,$font,[Drawing.Brushes]::LightGray,(145+$col*180),76) }
     for($row=0; $row -lt $packs.Count; $row++) {
         $top=110+$row*128

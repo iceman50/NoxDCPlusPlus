@@ -1,3 +1,4 @@
+# Copyright (C) 2026 iceman50
 # @PydevCodeAnalysisIgnore
 
 
@@ -17,10 +18,10 @@ li { margin-left: auto; margin: 0em 0em 0em 0em; }
 </style>
 
 <h1>
-	<img src=\"Changelog.ico\" width=\"16\" height=\"16\" alt=\"DC++ Changelog\"/>
-	DC++ Changelog
+	<img src=\"Changelog.ico\" width=\"16\" height=\"16\" alt=\"NoxDC++ Changelog\"/>
+	NoxDC++ Changelog
 </h1>
-See the version history of DC++ below.
+See the version history of NoxDC++ below.
 
 """
     )

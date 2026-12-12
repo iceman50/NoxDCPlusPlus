@@ -37,7 +37,7 @@
     <Color Setting="ChatMentionBgColor" Value="#34321E" />
   </Colors>
   <UserStyles>
-    <Style Name="Favorite users (added by DC++)" TextColor="#8CCAFF" BgColor="#0D1508" />
-    <Style Name="Operators (added by DC++)" TextColor="#D8FFAD" BgColor="#0D1508" />
+    <Style Name="Favorite users (added by NoxDC++)" TextColor="#8CCAFF" BgColor="#0D1508" />
+    <Style Name="Operators (added by NoxDC++)" TextColor="#D8FFAD" BgColor="#0D1508" />
   </UserStyles>
 </DCPlusPlusTheme>

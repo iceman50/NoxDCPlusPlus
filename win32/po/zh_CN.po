@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: win32\n"
-"Report-Msgid-Bugs-To: dcplusplus-devel@lists.sourceforge.net\n"
+"Report-Msgid-Bugs-To: https://github.com/iceman50/NoxDCPlusPlus/issues\n"
 "POT-Creation-Date: 2025-08-17 13:46+0200\n"
 "PO-Revision-Date: 2021-09-05 08:03+0000\n"
 "Last-Translator: Eric Xu <Unknown>\n"
@@ -491,8 +491,8 @@ msgid "ADLSearch Properties"
 msgstr "ADL搜索选项"
 
 #: win32\dialog\AboutDlg.cpp:173 win32\MainWindow.cpp:416
-msgid "About DC++"
-msgstr "关于 DC++"
+msgid "About NoxDC++"
+msgstr "关于 NoxDC++"
 
 #: win32\frames\settings\ACFrame.cpp:58 win32\MainWindow.cpp:375
 msgid "About:config"
@@ -511,8 +511,8 @@ msgid "Active mode (I have no router / I have configured my router)"
 msgstr "主动模式(没有路由/已配置好路由)"
 
 #: win32\settings\ConnectivityManualPage.cpp:189
-msgid "Active mode (let DC++ configure my router with NAT-PMP / UPnP)"
-msgstr "主动模式(让DC++使用NAT-PMP/UPnP来配置路由)"
+msgid "Active mode (let NoxDC++ configure my router with NAT-PMP / UPnP)"
+msgstr "主动模式(让NoxDC++使用NAT-PMP/UPnP来配置路由)"
 
 #: win32\MainWindow.cpp:739
 msgid "Add"
@@ -646,8 +646,9 @@ msgid "Any"
 msgstr "任意"
 
 #: win32\util\LinkActions.cpp:126
-msgid "Any program that is launched will have the same access rights as DC++."
-msgstr "任何被启动的应用程序的权限均和 DC++ 相同"
+msgid ""
+"Any program that is launched will have the same access rights as NoxDC++."
+msgstr "任何被启动的应用程序的权限均和 NoxDC++ 相同"
 
 #: win32\settings\base\SettingsDialog.cpp:177
 msgid "Appearance"
@@ -1194,8 +1195,8 @@ msgstr "DC 网络基金会社区"
 
 #: win32\MainWindow.cpp:777
 #, boost-format
-msgid "DC++ - %1%"
-msgstr "DC++ - %1%"
+msgid "NoxDC++ - %1%"
+msgstr "NoxDC++ - %1%"
 
 #: win32\frames\search\MagnetDlg.cpp:70
 msgid ""
@@ -1308,8 +1309,8 @@ msgid "Display a balloon popup"
 msgstr "显示气泡提示"
 
 #: win32\settings\NotificationsPage.cpp:117
-msgid "Display the balloon only when DC++ is in the background"
-msgstr "当DC++后台运行时显示气泡提示"
+msgid "Display the balloon only when NoxDC++ is in the background"
+msgstr "当NoxDC++后台运行时显示气泡提示"
 
 #: win32\ChatCommands.cpp:80
 msgid ""
@@ -1320,11 +1321,9 @@ msgstr ""
 #: win32\frames\hub\HubFrame.cpp:542
 msgid ""
 "Displays the connectivity status information, auto detected or manually "
-"chosen connection mode, IP and ports that DC++ is currently using for "
+"chosen connection mode, IP and ports that NoxDC++ is currently using for "
 "connections with all users."
-msgstr ""
-"显示连接状态信息、自动检测或手动选择的连接模式、IP 及 DC++ 目前用来与所有用户"
-"的连接的端口"
+msgstr "显示连接状态信息、自动检测或手动选择的连接模式、IP 及 NoxDC++ 目前用来与所有用户的连接的端口"
 
 #: win32\settings\LogPage.cpp:99
 #, fuzzy
@@ -1553,8 +1552,8 @@ msgid "Enable away mode after"
 msgstr "接着启用离开模式"
 
 #: win32\settings\GeneralPage.cpp:106
-msgid "Enable away mode when DC++ is minimized"
-msgstr "当DC++最小化时启用离开模式"
+msgid "Enable away mode when NoxDC++ is minimized"
+msgstr "当NoxDC++最小化时启用离开模式"
 
 #: win32\settings\GeneralPage.cpp:110
 msgid "Enable away mode when the Windows session is locked"
@@ -1623,12 +1622,14 @@ msgstr "版本信息处理错误"
 
 #: win32\util\ShellIntegration.cpp:177
 msgid ""
-"Error registering DC++ for automatic startup (could not find or create key)"
-msgstr "为 DC++ 注册自动启动出错 (无法找到或创建注册表键)"
+"Error registering NoxDC++ for automatic startup (could not find or create "
+"key)"
+msgstr "为 NoxDC++ 注册自动启动出错 (无法找到或创建注册表键)"
 
 #: win32\util\ShellIntegration.cpp:188
-msgid "Error registering DC++ for automatic startup (could not set key value)"
-msgstr "为 DC++ 注册自动启动出错 (无法设置注册表键值)"
+msgid ""
+"Error registering NoxDC++ for automatic startup (could not set key value)"
+msgstr "为 NoxDC++ 注册自动启动出错 (无法设置注册表键值)"
 
 #: win32\util\ShellIntegration.cpp:116
 #, boost-format
@@ -1637,8 +1638,9 @@ msgstr "注册 %1% 协议出错"
 
 #: win32\util\ShellIntegration.cpp:218
 msgid ""
-"Error unregistering DC++ for automatic startup (could not delete key value)"
-msgstr "取消DC++ 自启动注册时出错 （无法删除注册表键值）"
+"Error unregistering NoxDC++ for automatic startup (could not delete key "
+"value)"
+msgstr "取消NoxDC++ 自启动注册时出错 （无法删除注册表键值）"
 
 #: win32\frames\queue\QueueFrame.cpp:59
 msgid "Errors"
@@ -2427,12 +2429,12 @@ msgstr "使用给定的 URL 启动默认的网络浏览器"
 
 #: win32\settings\ConnectivityManualPage.cpp:55 win32\settings\ConnectivityPage.cpp:64
 #: win32\settings\ProxyPage.cpp:56
-msgid "Let DC++ determine the best connectivity settings"
-msgstr "让DC++决定最好的连接设置"
+msgid "Let NoxDC++ determine the best connectivity settings"
+msgstr "让NoxDC++决定最好的连接设置"
 
 #: win32\settings\TabsPage.cpp:70
-msgid "Let DC++ draw tabs"
-msgstr "让DC++绘制标签页"
+msgid "Let NoxDC++ draw tabs"
+msgstr "让NoxDC++绘制标签页"
 
 #: win32\settings\DownloadPage.cpp:78
 msgid "Limits"
@@ -2559,13 +2561,13 @@ msgstr "手动配置"
 
 #: win32\ChatCommands.cpp:66
 msgid ""
-"Manually refreshes DC++'s share list by going through the shared directories "
-"and adding new folders and files. DC++ automatically refreshes once an hour "
-"by default, and also refreshes after the list of shared directories is "
-"changed."
+"Manually refreshes NoxDC++'s share list by going through the shared "
+"directories and adding new folders and files. NoxDC++ automatically "
+"refreshes once an hour by default, and also refreshes after the list of "
+"shared directories is changed."
 msgstr ""
-"手动刷新 DC++ 的共享列表，方法是浏览共享目录并添加新的文件夹和文件。默认情况"
-"下， DC++ 每小时自动刷新一次，在共享目录列表更改后也会刷新。"
+"手动刷新 NoxDC++ 的共享列表，方法是浏览共享目录并添加新的文件夹和文件。默认情况下， NoxDC++ "
+"每小时自动刷新一次，在共享目录列表更改后也会刷新。"
 
 #: win32\settings\UserMatchDlg.cpp:76 win32\settings\UserMatchPage.cpp:213
 msgid "Match bots"
@@ -2721,8 +2723,8 @@ msgid "Modify value"
 msgstr "修改(&o)"
 
 #: win32\settings\CertificatesPage.cpp:106
-msgid "Most of these options require that you restart DC++."
-msgstr "这些选项中的大多数都需要重新启动 DC++ 才能生效。"
+msgid "Most of these options require that you restart NoxDC++."
+msgstr "这些选项中的大多数都需要重新启动 NoxDC++ 才能生效。"
 
 #: win32\frames\adl_search\ADLSearchFrame.cpp:103 win32\frames\favorites\FavHubsFrame.cpp:132
 #: win32\frames\favorites\FavHubsFrame.cpp:368 win32\settings\PluginPage.cpp:114 win32\settings\PluginPage.cpp:260
@@ -2888,8 +2890,8 @@ msgid "Note: TLS might not protect search results and non-keyprinted hubs."
 msgstr "注：TLS 可能无法保护搜索结果和非 keyprinted 枢纽。"
 
 #: win32\settings\AppearancePage.cpp:116
-msgid "Note: some of these options require that you restart DC++"
-msgstr "注意：某些选项需要重启DC++"
+msgid "Note: some of these options require that you restart NoxDC++"
+msgstr "注意：某些选项需要重启NoxDC++"
 
 #: win32\settings\SearchTypesPage.cpp:102
 msgid "Note; Custom search types will only be applied to ADC hubs!"
@@ -3133,9 +3135,9 @@ msgstr "请输入一个密码"
 
 #: win32\dialog\HashProgressDlg.cpp:66
 msgid ""
-"Please wait while DC++ indexes your files (they won't be shared until "
+"Please wait while NoxDC++ indexes your files (they won't be shared until "
 "they've been indexed)..."
-msgstr "DC++正在为共享文件创建索引，请等待 (未索引过的文件不能被共享)......"
+msgstr "NoxDC++正在为共享文件创建索引，请等待 (未索引过的文件不能被共享)......"
 
 #: win32\settings\PluginPage.cpp:127
 msgid "Plugin information"
@@ -3614,9 +3616,9 @@ msgstr "发送未知的“/命令”到站点"
 
 #: win32\ChatCommands.cpp:72
 msgid ""
-"Sends a random DC++ advertising message to the chat, including a link to the "
-"DC++ homepage and the version number."
-msgstr "发送一条随机广告信息到聊天系统，包含DC++主页链接和版本号。"
+"Sends a random NoxDC++ advertising message to the chat, including a link to "
+"the NoxDC++ homepage and the version number."
+msgstr "发送一条随机广告信息到聊天系统，包含NoxDC++主页链接和版本号。"
 
 #: win32\settings\CommandDlg.cpp:86 win32\settings\UCPage.cpp:135 win32\settings\UCPage.cpp:194
 msgid "Separator"
@@ -3753,8 +3755,8 @@ msgid "Show testing release announcements and information"
 msgstr ""
 
 #: win32\StylesPage.cpp:138
-msgid "Show those generated by DC++"
-msgstr "显示DC++生产的"
+msgid "Show those generated by NoxDC++"
+msgstr "显示NoxDC++生产的"
 
 #: win32\settings\AppearancePage.cpp:40
 msgid "Show timestamps in chat by default"
@@ -3869,8 +3871,8 @@ msgid "Start"
 msgstr "启动"
 
 #: win32\settings\AdvancedPage.cpp:52
-msgid "Start DC++ when Windows starts"
-msgstr "当 Windows 开机时启动 DC++"
+msgid "Start NoxDC++ when Windows starts"
+msgstr "当 Windows 开机时启动 NoxDC++"
 
 #: win32\frames\private_chat\PrivateFrame.cpp:521
 msgid "Start a direct encrypted channel"
@@ -4451,7 +4453,7 @@ msgstr ""
 msgid ""
 "Warning: fraudulent hub list detected!\r\n"
 "\r\n"
-"The current hub list (%1%) has been blacklisted by DC++ for the following "
+"The current hub list (%1%) has been blacklisted by NoxDC++ for the following "
 "reason:\r\n"
 "%2%\r\n"
 "\r\n"
@@ -4463,12 +4465,10 @@ msgid ""
 msgstr ""
 "警告：检测到欺诈枢纽列表！\r\n"
 "\r\n"
-"当前枢纽列表 (%1%) 因以下原因被 DC++ 拉黑：\r\n"
+"当前枢纽列表 (%1%) 因以下原因被 NoxDC++ 拉黑：\r\n"
 "%2%\r\n"
 "\r\n"
-"强烈建议您不要连接这里列出的任何枢纽，并使用下面的“配置”按钮从您的集合中删除"
-"该枢纽列表。或者，你也可以去到设置/下载窗格，然后点击”重置公共枢纽列表”按钮，"
-"以获得最新已知的安全和有效的公共枢纽列表服务器的列表。"
+"强烈建议您不要连接这里列出的任何枢纽，并使用下面的“配置”按钮从您的集合中删除该枢纽列表。或者，你也可以去到设置/下载窗格，然后点击”重置公共枢纽列表”按钮，以获得最新已知的安全和有效的公共枢纽列表服务器的列表。"
 
 #: win32\plugins\PluginInfoDlg.cpp:92 win32\settings\PluginPage.cpp:237
 msgid "Website: "

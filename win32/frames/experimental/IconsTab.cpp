@@ -344,7 +344,7 @@ void IconsTab::markInUse() {
 		if(used) name = choices[i].name;
 	}
 	const auto statusText = name.empty() ? T_("The package in use can't be found; the built-in icons are shown.") :
-		str(TF_("In use: %1%. Windows that are already open keep their icons until DC++ restarts.") % name);
+		str(TF_("In use: %1%. Windows that are already open keep their icons until NoxDC++ restarts.") % name);
 	if(status->getText() != statusText) {
 		status->setText(statusText);
 	}
@@ -388,7 +388,7 @@ void IconsTab::useSelected() {
 
 void IconsTab::browse() {
 	auto path = Text::toT(IconManager::getDirectory());
-	if(!dwt::LoadDialog(this).addFilter(T_("DC++ icon packages"), _T("*.dcico"))
+	if(!dwt::LoadDialog(this).addFilter(T_("NoxDC++ icon packages"), _T("*.dcico"))
 		.addFilter(T_("All files"), _T("*.*")).open(path)) return;
 	try {
 		IconManager::inspectPackage(Text::fromT(path));

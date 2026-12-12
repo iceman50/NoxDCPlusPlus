@@ -174,7 +174,7 @@ void setApplicationStartupRegister()
 
 		if(ret != ERROR_SUCCESS)
 		{
-			LogManager::getInstance()->message(str(F_("Error registering DC++ for automatic startup (could not find or create key)")),
+			LogManager::getInstance()->message(str(F_("Error registering NoxDC++ for automatic startup (could not find or create key)")),
 				LogMessage::SEV_ERROR, _("Integration"));
 			return;
 		}
@@ -182,10 +182,10 @@ void setApplicationStartupRegister()
 
 	tstring app = _T("\"") + dwt::Application::instance().getModuleFileName() + _T("\"");
 
-	ret = ::RegSetValueEx(hk, _T("DC++"), 0, REG_SZ, (LPBYTE) app.c_str(), static_cast<DWORD>(sizeof(TCHAR) * (app.length() + 1)));
+	ret = ::RegSetValueEx(hk, _T("NoxDC++"), 0, REG_SZ, (LPBYTE) app.c_str(), static_cast<DWORD>(sizeof(TCHAR) * (app.length() + 1)));
 	if(ret != ERROR_SUCCESS)
 	{
-		LogManager::getInstance()->message(str(F_("Error registering DC++ for automatic startup (could not set key value)")),
+		LogManager::getInstance()->message(str(F_("Error registering NoxDC++ for automatic startup (could not set key value)")),
 			LogMessage::SEV_ERROR, _("Integration"));
 	}
 
@@ -206,16 +206,16 @@ void setApplicationStartupUnregister()
 	}
 
 	tstring app = _T("\"") + dwt::Application::instance().getModuleFileName() + _T("\"");
-	const auto registeredApp = readRegistryString(hk, _T("DC++"));
+	const auto registeredApp = readRegistryString(hk, _T("NoxDC++"));
 	if(!registeredApp.empty())
 	{
 		bool bEqualApplications = Util::stricmp(app, registeredApp) == 0;
 		if(bEqualApplications)
 		{
-			ret = ::RegDeleteValue(hk, _T("DC++"));
+			ret = ::RegDeleteValue(hk, _T("NoxDC++"));
 			if(ret != ERROR_SUCCESS)
 			{
-				LogManager::getInstance()->message(str(F_("Error unregistering DC++ for automatic startup (could not delete key value)")),
+				LogManager::getInstance()->message(str(F_("Error unregistering NoxDC++ for automatic startup (could not delete key value)")),
 					LogMessage::SEV_ERROR, _("Integration"));
 			}
 		}

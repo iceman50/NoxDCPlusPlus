@@ -512,7 +512,7 @@ void ConnectivityManager::firewallChecked(const FirewallJob& job, const WindowsF
 	if(job.fix) {
 		switch(fixResult) {
 		case WindowsFirewall::HELPER_OK:
-			log(_("Allowed DC++ in Windows Firewall on private and domain networks"));
+			log(_("Allowed NoxDC++ in Windows Firewall on private and domain networks"));
 			break;
 		case WindowsFirewall::HELPER_CANCELED:
 			log(_("Windows Firewall was not changed; administrator permission was not given"));
@@ -521,7 +521,7 @@ void ConnectivityManager::firewallChecked(const FirewallJob& job, const WindowsF
 			log(_("Windows Firewall could not be changed: access denied"), indeterminate, LogMessage::SEV_ERROR);
 			break;
 		case WindowsFirewall::HELPER_NOT_STARTED:
-			log(_("Windows Firewall could not be changed: DC++ could not be started with administrator permission"),
+			log(_("Windows Firewall could not be changed: NoxDC++ could not be started with administrator permission"),
 				indeterminate, LogMessage::SEV_ERROR);
 			break;
 		default:
@@ -549,7 +549,7 @@ void ConnectivityManager::firewallChecked(const FirewallJob& job, const WindowsF
 					severity = LogMessage::SEV_WARNING;
 					if(verdict.canFix) {
 						message += ' ';
-						message += _("To allow it, press \"Allow DC++ in Windows Firewall\" in Settings > Connectivity.");
+						message += _("To allow it, press \"Allow NoxDC++ in Windows Firewall\" in Settings > Connectivity.");
 					}
 				}
 			}

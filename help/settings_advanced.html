@@ -11,10 +11,10 @@
 	<dt>Automatically follow redirects</dt>
 	<dd cshelp="IDH_SETTINGS_ADVANCED_AUTO_FOLLOW">
 	A connected hub can send out a redirect request, asking your client to disconnect from the
-	current hub in order to join another one. When this setting is enabled, DC++ automatically
+	current hub in order to join another one. When this setting is enabled, NoxDC++ automatically
 	follows these requests and connects to the hubs it has been asked to be redirected to. When
-	this setting is disabled, DC++ displays a link one can click on to follow the redirect request.
-	Note that DC++ disconnects hubs that have sent a redirect request no matter what.
+	this setting is disabled, NoxDC++ displays a link one can click on to follow the redirect request.
+	Note that NoxDC++ disconnects hubs that have sent a redirect request no matter what.
 	</dd>
   <dt>Clear search box after each search</dt>
   <dd cshelp="IDH_SETTINGS_ADVANCED_CLEAR_SEARCH">After each search, your search terms will be cleared. The last
@@ -25,28 +25,28 @@ list them but subtract their size from your total reported share size.
 Duplicate files never count towards your share size, no matter what
 this is set to.</dd>
   <dt id="registrydchubadc">Register with Windows to handle adc://, adcs://, dchub:// and nmdcs:// URL links</dt>
-  <dd cshelp="IDH_SETTINGS_ADVANCED_URL_HANDLER">When set, DC++ will be the default handler for all
+  <dd cshelp="IDH_SETTINGS_ADVANCED_URL_HANDLER">When set, NoxDC++ will be the default handler for all
 adc://, adcs://, dchub:// and nmdcs:// links. These links can appear on web pages, internet shortcuts on your
 computer, or be typed and run as a program from the Start Menu. Disable this if you prefer for a different
-application to handle Direct Connect hub links. Disabling will make DC++ remove the keys from the Windows registry.
+application to handle Direct Connect hub links. Disabling will make NoxDC++ remove the keys from the Windows registry.
   </dd>
   <dt id="registrymagnet">Register with Windows to handle magnet: URI links</dt>
-  <dd cshelp="IDH_SETTINGS_ADVANCED_MAGNET_REGISTER">When set, DC++ will register itself to handle magnet: links.
+  <dd cshelp="IDH_SETTINGS_ADVANCED_MAGNET_REGISTER">When set, NoxDC++ will register itself to handle magnet: links.
 These links will let you search the Direct Connect network for a file
 matching a given file hash, given that the magnet link contains
 information appropriate for the Direct Connect network.
-Disabling will make DC++ remove the key from
+Disabling will make NoxDC++ remove the key from
 the Windows registry.
 </dd>
 
 <dt>Register with Windows to handle .dcext files</dt>
 <dd cshelp="IDH_SETTINGS_ADVANCED_DCEXT_REGISTER">
-Associate DC++ with the .dcext file extension in Windows. Those files are plugins that can be
-installed into DC++ to extend its functionality.
+Associate NoxDC++ with the .dcext file extension in Windows. Those files are plugins that can be
+installed into NoxDC++ to extend its functionality.
 </dd>
 
   <dt>Don't delete file lists when exiting</dt>
-  <dd cshelp="IDH_SETTINGS_ADVANCED_KEEP_LISTS">If this option is disabled, DC++ will delete the contents of the
+  <dd cshelp="IDH_SETTINGS_ADVANCED_KEEP_LISTS">If this option is disabled, NoxDC++ will delete the contents of the
 file list directory, where file lists are stored, when
 exiting. However, you can open already downloaded file lists
 instead of downloading them again. These file lists have a chance of
@@ -70,7 +70,7 @@ people downloading from you will not be disconnected.</em></dd>
   <dt id="sfvcheck">Enable automatic SFV checking</dt>
   <dd cshelp="IDH_SETTINGS_ADVANCED_SFV_CHECK">Simple File Verification (SFV) is a scheme in which a set of
 files are accompanied by a so-called sfv-file which contains CRC32
-checksums of each file. If there is an sfv-file included, DC++ will
+checksums of each file. If there is an sfv-file included, NoxDC++ will
 check that your download is free of corruption and retry the download
 that wasn't the case.</dd>
   <dt>Don't send the away message to bots</dt>
@@ -87,19 +87,19 @@ the first search it matches. If disabled, it may appear multiple times,
 if it matches more than one search. <i>Disable
 if unsure.</i></dd>
   <dt>Enable safe and compressed transfers</dt>
-  <dd cshelp="IDH_SETTINGS_ADVANCED_COMPRESS_TRANSFERS">When transfering data with a compatible client, DC++ will try to
+  <dd cshelp="IDH_SETTINGS_ADVANCED_COMPRESS_TRANSFERS">When transfering data with a compatible client, NoxDC++ will try to
 use ZLIB compression with integrity checks. This uses some CPU cycles,
 but can dramatically speed up transfers of uncompressed files as well
 as ensure file integrity (reduce the chance of corruption to near zero).<i>Enable if unsure.</i></dd>
   <dt>Accept custom user commands from hub</dt>
-  <dd cshelp="IDH_SETTINGS_ADVANCED_HUB_USER_COMMANDS">This option lets you enable or disable DC++'s ability to retrieve
+  <dd cshelp="IDH_SETTINGS_ADVANCED_HUB_USER_COMMANDS">This option lets you enable or disable NoxDC++'s ability to retrieve
 custom commands from a remote hub. Custom User Commands may show
 when you click on the hub's tab, or on a user in the Transfer View,
 Search Window, or User List, and can enable you to read the rules,
 perform operator functions, interact with hub bots, etcetera.</dd>
   <dt>Send unknown /commands to the hub</dt>
   <dd cshelp="IDH_SETTINGS_ADVANCED_SEND_UNKNOWN_COMMANDS">Enable this to send <a href="chat_commands.html">/commands</a>
-that DC++ does not recognize to the hub as normal chat.</dd>
+that NoxDC++ does not recognize to the hub as normal chat.</dd>
   <dt>Add finished files to share instantly (if shared)</dt>
   <dd cshelp="IDH_SETTINGS_ADVANCED_ADD_FINISHED_INSTANTLY">If you download files directly to a shared directory, enabling
 this option will add the files to your share as soon as they're
@@ -112,11 +112,11 @@ history. If not enabled, you can still use ALT.</dd>
   <dt>Don't automatically disconnect favorite users who leave the hub</dt>
   <dd cshelp="IDH_SETTINGS_ADVANCED_AUTO_KICK_NO_FAVS">With this option enabled, and <a href="window_settings_advanced.html#disconnect">Automatically disconnect users who leave the hub</a>, users who are in your <a href="favorite_users.html">Favorite users</a> page are not disconnected.</dd>
   <dt>Use extended menus with icons and titles</dt>
-  <dd cshelp="IDH_SETTINGS_ADVANCED_OWNER_DRAWN_MENUS">Have DC++ draw its own menus, which allows icons and titles to be added. Disable to revert to classic Windows menus.</dd>
+  <dd cshelp="IDH_SETTINGS_ADVANCED_OWNER_DRAWN_MENUS">Have NoxDC++ draw its own menus, which allows icons and titles to be added. Disable to revert to classic Windows menus.</dd>
   <dt>Use system icons when browsing files (slows browsing down a bit)</dt>
   <dd cshelp="IDH_SETTINGS_ADVANCED_USE_SYSTEM_ICONS">
   Ask Windows Explorer for per-extension file icons rather than using default ones distributed
-  with DC++. <i>Turning this option on might reduce file browsing performance.</i>
+  with NoxDC++. <i>Turning this option on might reduce file browsing performance.</i>
   </dd>
   <dt>Clickable chat links (disable on Wine)</dt>
   <dd cshelp="IDH_SETTINGS_CLICKABLE_CHAT_LINKS">
@@ -124,9 +124,9 @@ history. If not enabled, you can still use ALT.</dd>
   Wine) should chat links fail to show up.
   </dd>
   <dt id="segmented">Enable segmented downloads</dt>
-  <dd cshelp="IDH_SETTINGS_ADVANCED_SEGMENTED_DL">With this option enabled, DC++ uses segmented downloading. i.e. it downloads each file in many parts simultaneously from all available sources.</dd>
-  <dt id="systemstartup">Start DC++ when Windows starts</dt>
-  <dd cshelp="IDH_SETTINGS_ADVANCED_REGISTER_SYSTEM_STARTUP">With this option enabled, DC++ will start up automatically when Windows starts.</dd>
+  <dd cshelp="IDH_SETTINGS_ADVANCED_SEGMENTED_DL">With this option enabled, NoxDC++ uses segmented downloading. i.e. it downloads each file in many parts simultaneously from all available sources.</dd>
+  <dt id="systemstartup">Start NoxDC++ when Windows starts</dt>
+  <dd cshelp="IDH_SETTINGS_ADVANCED_REGISTER_SYSTEM_STARTUP">With this option enabled, NoxDC++ will start up automatically when Windows starts.</dd>
 
 </dl>
 </body>

@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: dcplusplus\n"
-"Report-Msgid-Bugs-To: dcplusplus-devel@lists.sourceforge.net\n"
+"Report-Msgid-Bugs-To: https://github.com/iceman50/NoxDCPlusPlus/issues\n"
 "POT-Creation-Date: 2025-08-17 13:46+0200\n"
 "PO-Revision-Date: 2024-02-20 18:12+0000\n"
 "Last-Translator: TiLTED <Unknown>\n"
@@ -496,8 +496,8 @@ msgid "ADLSearch Properties"
 msgstr "ADLSuche Eigenschaften"
 
 #: win32\dialog\AboutDlg.cpp:173 win32\MainWindow.cpp:416
-msgid "About DC++"
-msgstr "Über DC++"
+msgid "About NoxDC++"
+msgstr "Über NoxDC++"
 
 #: win32\frames\settings\ACFrame.cpp:58 win32\MainWindow.cpp:375
 msgid "About:config"
@@ -517,9 +517,10 @@ msgstr ""
 "Aktiver Modus (Ich habe keinen Router / Ich habe meinen Router konfiguriert)"
 
 #: win32\settings\ConnectivityManualPage.cpp:189
-msgid "Active mode (let DC++ configure my router with NAT-PMP / UPnP)"
+msgid "Active mode (let NoxDC++ configure my router with NAT-PMP / UPnP)"
 msgstr ""
-"Aktiver Modus (Lasse DC++ meinen Router mittels NAT-PMP / UPnP konfigurieren)"
+"Aktiver Modus (Lasse NoxDC++ meinen Router mittels NAT-PMP / UPnP "
+"konfigurieren)"
 
 #: win32\MainWindow.cpp:739
 msgid "Add"
@@ -667,10 +668,11 @@ msgid "Any"
 msgstr "Beliebig"
 
 #: win32\util\LinkActions.cpp:126
-msgid "Any program that is launched will have the same access rights as DC++."
+msgid ""
+"Any program that is launched will have the same access rights as NoxDC++."
 msgstr ""
-"Jedes Programm das ausgeführt wird, bekommt die selben Zugriffsrechte wie DC+"
-"+."
+"Jedes Programm das ausgeführt wird, bekommt die selben Zugriffsrechte wie "
+"NoxDC++."
 
 #: win32\settings\base\SettingsDialog.cpp:177
 msgid "Appearance"
@@ -1228,8 +1230,8 @@ msgstr "DC Network Foundation-Gemeinschaft"
 
 #: win32\MainWindow.cpp:777
 #, boost-format
-msgid "DC++ - %1%"
-msgstr "DC++ - %1%"
+msgid "NoxDC++ - %1%"
+msgstr "NoxDC++ - %1%"
 
 #: win32\frames\search\MagnetDlg.cpp:70
 msgid ""
@@ -1344,8 +1346,8 @@ msgid "Display a balloon popup"
 msgstr "Ein Sprechblasen-Popup anzeigen"
 
 #: win32\settings\NotificationsPage.cpp:117
-msgid "Display the balloon only when DC++ is in the background"
-msgstr "Sprechblase nur anzeigen, wenn DC++ im Hintergrund ist."
+msgid "Display the balloon only when NoxDC++ is in the background"
+msgstr "Sprechblase nur anzeigen, wenn NoxDC++ im Hintergrund ist."
 
 #: win32\ChatCommands.cpp:80
 msgid ""
@@ -1358,12 +1360,12 @@ msgstr ""
 #: win32\frames\hub\HubFrame.cpp:542
 msgid ""
 "Displays the connectivity status information, auto detected or manually "
-"chosen connection mode, IP and ports that DC++ is currently using for "
+"chosen connection mode, IP and ports that NoxDC++ is currently using for "
 "connections with all users."
 msgstr ""
 "Zeigt die Verbindungsstatus-Information an, automatisch festgestellter oder "
-"manuell gewählter Verbindungsmodus, IP und Ports, die DC++ zur Zeit für die "
-"Verbindung mit allen Benutzern nutzt."
+"manuell gewählter Verbindungsmodus, IP und Ports, die NoxDC++ zur Zeit für "
+"die Verbindung mit allen Benutzern nutzt."
 
 #: win32\settings\LogPage.cpp:99
 msgid "Do not log the direct encrypted secure private chat"
@@ -1597,8 +1599,8 @@ msgid "Enable away mode after"
 msgstr "Aktiviere Abwesenheit nach"
 
 #: win32\settings\GeneralPage.cpp:106
-msgid "Enable away mode when DC++ is minimized"
-msgstr "Aktiviere Abwesenheit, wenn DC++ minimiert ist"
+msgid "Enable away mode when NoxDC++ is minimized"
+msgstr "Aktiviere Abwesenheit, wenn NoxDC++ minimiert ist"
 
 #: win32\settings\GeneralPage.cpp:110
 msgid "Enable away mode when the Windows session is locked"
@@ -1667,16 +1669,18 @@ msgstr "Fehler bei der Bearbeitung der Versionsinformation"
 
 #: win32\util\ShellIntegration.cpp:177
 msgid ""
-"Error registering DC++ for automatic startup (could not find or create key)"
+"Error registering NoxDC++ for automatic startup (could not find or create "
+"key)"
 msgstr ""
-"Fehler beim Registrieren des Autostarts von DC++ (Kann Schlüssel nicht "
+"Fehler beim Registrieren des Autostarts von NoxDC++ (Kann Schlüssel nicht "
 "finden oder erstellen)"
 
 #: win32\util\ShellIntegration.cpp:188
-msgid "Error registering DC++ for automatic startup (could not set key value)"
+msgid ""
+"Error registering NoxDC++ for automatic startup (could not set key value)"
 msgstr ""
-"Fehler beim Registrieren des Autostarts von DC++ (Kann Schlüsselwert nicht  "
-"erstellen)"
+"Fehler beim Registrieren des Autostarts von NoxDC++ (Kann Schlüsselwert "
+"nicht  erstellen)"
 
 #: win32\util\ShellIntegration.cpp:116
 #, boost-format
@@ -1685,10 +1689,11 @@ msgstr "Fehler bei Registrierung des %1% Handlers"
 
 #: win32\util\ShellIntegration.cpp:218
 msgid ""
-"Error unregistering DC++ for automatic startup (could not delete key value)"
+"Error unregistering NoxDC++ for automatic startup (could not delete key "
+"value)"
 msgstr ""
-"Fehler beim de-registrieren von DC++ aus dem Autostart (kann Schlüsselwert "
-"nicht löschen)"
+"Fehler beim de-registrieren von NoxDC++ aus dem Autostart (kann "
+"Schlüsselwert nicht löschen)"
 
 #: win32\frames\queue\QueueFrame.cpp:59
 msgid "Errors"
@@ -2496,12 +2501,12 @@ msgstr "Öffnet den Standardbrowser mit der angegebenen URL."
 
 #: win32\settings\ConnectivityManualPage.cpp:55 win32\settings\ConnectivityPage.cpp:64
 #: win32\settings\ProxyPage.cpp:56
-msgid "Let DC++ determine the best connectivity settings"
-msgstr "DC++ die besten Verbindungseinstellungen feststellen lassen"
+msgid "Let NoxDC++ determine the best connectivity settings"
+msgstr "NoxDC++ die besten Verbindungseinstellungen feststellen lassen"
 
 #: win32\settings\TabsPage.cpp:70
-msgid "Let DC++ draw tabs"
-msgstr "DC++ Tabs anzeigen lassen"
+msgid "Let NoxDC++ draw tabs"
+msgstr "NoxDC++ Tabs anzeigen lassen"
 
 #: win32\settings\DownloadPage.cpp:78
 msgid "Limits"
@@ -2631,15 +2636,15 @@ msgstr "Manuelle Konfiguration"
 
 #: win32\ChatCommands.cpp:66
 msgid ""
-"Manually refreshes DC++'s share list by going through the shared directories "
-"and adding new folders and files. DC++ automatically refreshes once an hour "
-"by default, and also refreshes after the list of shared directories is "
-"changed."
+"Manually refreshes NoxDC++'s share list by going through the shared "
+"directories and adding new folders and files. NoxDC++ automatically "
+"refreshes once an hour by default, and also refreshes after the list of "
+"shared directories is changed."
 msgstr ""
-"Von Hand auslösen einer überarbeitung der DC++ Freigabeliste, dabei werden "
-"neue Ordner und Dateien in den freigegebenen Ordner gesucht und hinzugefügt. "
-"DC++ überarbeitet die Liste standartmässig alle Stunde, ebenfalls wenn neue "
-"Verzeichnisse zur Liste hinzugefügt werden."
+"Von Hand auslösen einer überarbeitung der NoxDC++ Freigabeliste, dabei "
+"werden neue Ordner und Dateien in den freigegebenen Ordner gesucht und "
+"hinzugefügt. NoxDC++ überarbeitet die Liste standartmässig alle Stunde, "
+"ebenfalls wenn neue Verzeichnisse zur Liste hinzugefügt werden."
 
 #: win32\settings\UserMatchDlg.cpp:76 win32\settings\UserMatchPage.cpp:213
 msgid "Match bots"
@@ -2795,8 +2800,8 @@ msgid "Modify value"
 msgstr "Wert ändern"
 
 #: win32\settings\CertificatesPage.cpp:106
-msgid "Most of these options require that you restart DC++."
-msgstr "Die meisten dieser Optionen benötigen einen Neustart von DC++."
+msgid "Most of these options require that you restart NoxDC++."
+msgstr "Die meisten dieser Optionen benötigen einen Neustart von NoxDC++."
 
 #: win32\frames\adl_search\ADLSearchFrame.cpp:103 win32\frames\favorites\FavHubsFrame.cpp:132
 #: win32\frames\favorites\FavHubsFrame.cpp:368 win32\settings\PluginPage.cpp:114 win32\settings\PluginPage.cpp:260
@@ -2966,10 +2971,10 @@ msgstr ""
 "schützen."
 
 #: win32\settings\AppearancePage.cpp:116
-msgid "Note: some of these options require that you restart DC++"
+msgid "Note: some of these options require that you restart NoxDC++"
 msgstr ""
-"Beachte: Einige dieser Einstellungen machen es notwendig, dass Sie DC++ neu "
-"starten"
+"Beachte: Einige dieser Einstellungen machen es notwendig, dass Sie NoxDC++ "
+"neu starten"
 
 #: win32\settings\SearchTypesPage.cpp:102
 msgid "Note; Custom search types will only be applied to ADC hubs!"
@@ -3220,11 +3225,11 @@ msgstr "Bitte Passwort eingeben"
 
 #: win32\dialog\HashProgressDlg.cpp:66
 msgid ""
-"Please wait while DC++ indexes your files (they won't be shared until "
+"Please wait while NoxDC++ indexes your files (they won't be shared until "
 "they've been indexed)..."
 msgstr ""
-"Bitte warten, während DC++ die Dateien indiziert (sie werden erst nach der "
-"Hash-Berechnung freigegeben)..."
+"Bitte warten, während NoxDC++ die Dateien indiziert (sie werden erst nach "
+"der Hash-Berechnung freigegeben)..."
 
 #: win32\settings\PluginPage.cpp:127
 msgid "Plugin information"
@@ -3475,7 +3480,7 @@ msgstr "dchub://, adc:// und adcs:// Protokolle mit Windows registrieren"
 
 #: win32\settings\AdvancedPage.cpp:35
 msgid "Register with Windows to handle magnet: URI links"
-msgstr "Behandlung von magnet: URI Links durch DC++ in Windows registrieren"
+msgstr "Behandlung von magnet: URI Links durch NoxDC++ in Windows registrieren"
 
 #: win32\frames\adl_search\ADLSearchFrame.cpp:44 win32\frames\adl_search\ADLSProperties.cpp:67
 #: win32\settings\UserMatchPage.cpp:216 win32\components\DialogControls.cpp:89
@@ -3706,11 +3711,11 @@ msgstr "Unbekannte /befehle zum Hub senden"
 
 #: win32\ChatCommands.cpp:72
 msgid ""
-"Sends a random DC++ advertising message to the chat, including a link to the "
-"DC++ homepage and the version number."
+"Sends a random NoxDC++ advertising message to the chat, including a link to "
+"the NoxDC++ homepage and the version number."
 msgstr ""
-"Sendet eine zufällige DC++ Werbebotschaft an den Mainchat, inkl. eines Links "
-"zur DC++ Homepage und der Versionnummer."
+"Sendet eine zufällige NoxDC++ Werbebotschaft an den Mainchat, inkl. eines "
+"Links zur NoxDC++ Homepage und der Versionnummer."
 
 #: win32\settings\CommandDlg.cpp:86 win32\settings\UCPage.cpp:135 win32\settings\UCPage.cpp:194
 msgid "Separator"
@@ -3853,8 +3858,8 @@ msgid "Show testing release announcements and information"
 msgstr "Testversionen und Informationen anzeigen"
 
 #: win32\StylesPage.cpp:138
-msgid "Show those generated by DC++"
-msgstr "Zeige die von DC++ generierten"
+msgid "Show those generated by NoxDC++"
+msgstr "Zeige die von NoxDC++ generierten"
 
 #: win32\settings\AppearancePage.cpp:40
 msgid "Show timestamps in chat by default"
@@ -3970,8 +3975,8 @@ msgid "Start"
 msgstr "Start"
 
 #: win32\settings\AdvancedPage.cpp:52
-msgid "Start DC++ when Windows starts"
-msgstr "Starte DC++ mit Windows"
+msgid "Start NoxDC++ when Windows starts"
+msgstr "Starte NoxDC++ mit Windows"
 
 #: win32\frames\private_chat\PrivateFrame.cpp:521
 msgid "Start a direct encrypted channel"
@@ -4572,7 +4577,7 @@ msgstr ""
 msgid ""
 "Warning: fraudulent hub list detected!\r\n"
 "\r\n"
-"The current hub list (%1%) has been blacklisted by DC++ for the following "
+"The current hub list (%1%) has been blacklisted by NoxDC++ for the following "
 "reason:\r\n"
 "%2%\r\n"
 "\r\n"
@@ -4584,7 +4589,7 @@ msgid ""
 msgstr ""
 "Warnung: Betrügerische Hub-Liste entdeckt!\r\n"
 "\r\n"
-"Die aktuelle Hub-Liste (%1%) wurde von DC++ aus folgendem Grund auf die "
+"Die aktuelle Hub-Liste (%1%) wurde von NoxDC++ aus folgendem Grund auf die "
 "schwarze Liste gesetzt:\r\n"
 "%2%\r\n"
 "\r\n"

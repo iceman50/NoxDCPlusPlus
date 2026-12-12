@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: dcplusplus\n"
-"Report-Msgid-Bugs-To: dcplusplus-devel@lists.sourceforge.net\n"
+"Report-Msgid-Bugs-To: https://github.com/iceman50/NoxDCPlusPlus/issues\n"
 "POT-Creation-Date: 2025-08-17 13:46+0300\n"
 "PO-Revision-Date: 2011-02-14 14:42+0000\n"
 "Last-Translator: Laurentiu <Unknown>\n"
@@ -21,13 +21,15 @@ msgstr ""
 #. type: Content of: <Strings><SECTION_DCPP>
 #: installer/Strings.xml:3
 #, no-wrap
-msgid "DC++ (required)"
-msgstr "DC++ (Necesar)"
+msgid "NoxDC++ (required)"
+msgstr "NoxDC++ (Necesar)"
 
 #. type: Content of: <Strings><BACKUP_QUESTION>
 #: installer/Strings.xml:4
 #, no-wrap
-msgid "A previous installation of DC++ has been found; backup settings and queue to '$R0'?"
+msgid ""
+"A previous installation of NoxDC++ has been found; backup settings and queue "
+"to '$R0'?"
 msgstr ""
 
 #. type: Content of: <Strings><SECTION_START_MENU>
@@ -51,8 +53,14 @@ msgstr ""
 #. type: Content of: <Strings><LOCAL_WARNING>
 #: installer/Strings.xml:8
 #, no-wrap
-msgid "Unchecking this box will make DC++ store its settings in the program directory. This is strongly discouraged on Windows Vista and later; settings or downloads might get lost."
-msgstr "Debifarea acestei casete va face ca DC++ sa stocheze setarile in directorul programului. Nerecomandat pe Windows Vista sau mai nou; setarile sau descarcarile s-ar putea pierde."
+msgid ""
+"Unchecking this box will make NoxDC++ store its settings in the program "
+"directory. This is strongly discouraged on Windows Vista and later; settings "
+"or downloads might get lost."
+msgstr ""
+"Debifarea acestei casete va face ca NoxDC++ sa stocheze setarile in "
+"directorul programului. Nerecomandat pe Windows Vista sau mai nou; setarile "
+"sau descarcarile s-ar putea pierde."
 
 #. type: Content of: <Strings><WARNING_LOCALE_ERASED>
 #: installer/Strings.xml:9
@@ -63,8 +71,8 @@ msgstr "Avertizare: directorul 'locale' ($INSTDIR\\locale) va fi complet sters!"
 #. type: Content of: <Strings><SM_DCPP_DESCR>
 #: installer/Strings.xml:10
 #, no-wrap
-msgid "DC++ (file sharing application)"
-msgstr "DC++ (aplicatie pentru distribuire de fisiere)"
+msgid "NoxDC++ (file sharing application)"
+msgstr "NoxDC++ (aplicatie pentru distribuire de fisiere)"
 
 #. type: Content of: <Strings><SM_LICENSE>
 #: installer/Strings.xml:11
@@ -87,7 +95,7 @@ msgstr ""
 #. type: Content of: <Strings><EXECUTE_QUERY>
 #: installer/Strings.xml:14
 #, no-wrap
-msgid "Installation complete. Do you want to run DC++?"
+msgid "Installation complete. Do you want to run NoxDC++?"
 msgstr ""
 
 #. type: Content of: <Strings><SM_UNINSTALL>
@@ -99,7 +107,9 @@ msgstr ""
 #. type: Content of: <Strings><UN_REMOVE_QUESTION>
 #: installer/Strings.xml:16
 #, no-wrap
-msgid "Also remove queue, settings and the whole DC++ program directory ($INSTDIR) with all of its sub-directories?"
+msgid ""
+"Also remove queue, settings and the whole NoxDC++ program directory "
+"($INSTDIR) with all of its sub-directories?"
 msgstr ""
 
 #. type: Content of: <Strings><DONATION_INFO_1>
@@ -141,11 +151,12 @@ msgstr ""
 #. type: Content of: <Strings><OSVERSION_WARNING>
 #: installer/Strings.xml:23
 #, no-wrap
-msgid "DC++ may not support this version of Windows. Do you want to continue?"
+msgid ""
+"NoxDC++ may not support this version of Windows. Do you want to continue?"
 msgstr ""
 
 #. type: Content of: <Strings><CPU_FATAL_ERROR>
 #: installer/Strings.xml:24
 #, no-wrap
-msgid "The CPU of this computer is too old to run DC++."
+msgid "The CPU of this computer is too old to run NoxDC++."
 msgstr ""

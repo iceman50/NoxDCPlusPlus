@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--exe", type=Path, default=ROOT / "build/release-mingw-x64/bin/DCPlusPlus.exe")
+    parser.add_argument("--exe", type=Path, default=ROOT / "build/release-mingw-x64/bin/NoxDCPlusPlus.exe")
     parser.add_argument("--snapshot", type=Path, help="Save a visible rebar screenshot during the isolated test")
     parser.add_argument("--maximized", action="store_true", help="Exercise the maximized main-window layout")
     parser.add_argument("--toolbar-size", type=int, default=48)
@@ -263,12 +263,12 @@ def main():
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=scratch) as directory:
         folder = Path(directory)
-        shutil.copy2(args.exe, folder / "DCPlusPlus.exe")
+        shutil.copy2(args.exe, folder / "NoxDCPlusPlus.exe")
         shutil.copytree(ROOT / "Themes", folder / "Themes")
         (folder / "profile").mkdir()
-        (folder / "dcppboot.xml").write_text("<Boot><LocalMode>1</LocalMode><ConfigPath>profile\\</ConfigPath></Boot>")
-        config = folder / "profile/DCPlusPlus.xml"
-        config.write_text(f'''<DCPlusPlus><Settings>
+        (folder / "noxboot.xml").write_text("<Boot><LocalMode>1</LocalMode><ConfigPath>profile\\</ConfigPath></Boot>")
+        config = folder / "profile/NoxDCPlusPlus.xml"
+        config.write_text(f'''<NoxDCPlusPlus><Settings>
 <ConfigVersion type="string">0.8842</ConfigVersion><Nick type="string">Theme selector test</Nick>
 <ConfirmExit type="int">0</ConfirmExit><ShowToolbar type="int">1</ShowToolbar>
 <MagnetRegister type="int">0</MagnetRegister><DcextRegister type="int">0</DcextRegister>
@@ -276,7 +276,7 @@ def main():
 <ToolbarSize type="int">{args.toolbar_size}</ToolbarSize>
 <MainFont type="string">Segoe UI,-24,400,0,1</MainFont>
 <ThemeMode type="int">1</ThemeMode><TestingStatus type="int">0</TestingStatus>
-</Settings><Windows><Window Id="SystemLog" /></Windows></DCPlusPlus>''')
+</Settings><Windows><Window Id="SystemLog" /></Windows></NoxDCPlusPlus>''')
         if args.icon_pack:
             pack = folder / args.icon_pack.name
             shutil.copy2(args.icon_pack, pack)
@@ -294,7 +294,7 @@ def main():
             startup = subprocess.STARTUPINFO()
             startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
             startup.wShowWindow = (3 if args.maximized else 4) if args.snapshot else 0
-            process = subprocess.Popen([str(folder / "DCPlusPlus.exe")], cwd=folder, startupinfo=startup)
+            process = subprocess.Popen([str(folder / "NoxDCPlusPlus.exe")], cwd=folder, startupinfo=startup)
             window = None
             try:
                 combo, window = wait_for(lambda: find_selector(process), process)

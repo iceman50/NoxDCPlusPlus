@@ -7,8 +7,8 @@
 </head>
 <body>
 <h1>System log</h1>
-<p>This window displays important and current information about DC++ and your interactions with the program. If DC++ behaves unexpectedly, you can look in this window for a possible explanation.</p>
-<p>There are two kinds of messages can appear in the System log : <u>events</u> and <u>errors</u>. While the first kind of messages are usual, you may want to pay more attention to the latter ones. Error messages shown in the log may come from some failed automatic operation or as a result of your latest interaction with the program interface. The very last message entry in the log is shown in the statusbar of the main DC++ window. You can check the tooltip of the status bar for the last few log entries.</p>
+<p>This window displays important and current information about NoxDC++ and your interactions with the program. If NoxDC++ behaves unexpectedly, you can look in this window for a possible explanation.</p>
+<p>There are two kinds of messages can appear in the System log : <u>events</u> and <u>errors</u>. While the first kind of messages are usual, you may want to pay more attention to the latter ones. Error messages shown in the log may come from some failed automatic operation or as a result of your latest interaction with the program interface. The very last message entry in the log is shown in the statusbar of the main NoxDC++ window. You can check the tooltip of the status bar for the last few log entries.</p>
 <p>Note that <i>not all</i> error messages appear in the System log. Some windows (like Download Queue or Search) have their own functional status bar and messages related to those windows may appear only on their own place.</p> 
 
 <h2>Context menu commands</h2>
@@ -47,11 +47,11 @@
 	<dt>MAGNET Link detected: [link]</dt>
 	<dd>The client received a <a href="settings_advanced.html#registrymagnet">magnet link</a> handle request.</dd>
 	<dt>Generated new TLS certificate</dt>
-	<dd>As <a href="settings_certs.html">Security certificates</a> enabled but no existing TLS certificate files found (or they are invalid), new certificate files generated in the 'Certificates' subfolder of the directory where DC++ configuraton files are stored.</dd>
+	<dd>As <a href="settings_certs.html">Security certificates</a> enabled but no existing TLS certificate files found (or they are invalid), new certificate files generated in the 'Certificates' subfolder of the directory where NoxDC++ configuraton files are stored.</dd>
 	<dt>Port mapping: Successfully created port mappings (Transfers: [port1], Searches: [port2], Encrypted transfers: [port3]) on the [router name] device with the [interface identification] interface</dt>
-	<dd>DC++ has managed to automatically create port forwarding rules on the router using <a href="faq_mapping.html">NAT-PMP or UPnP</a>.</dd>
+	<dd>NoxDC++ has managed to automatically create port forwarding rules on the router using <a href="faq_mapping.html">NAT-PMP or UPnP</a>.</dd>
 	<dt>Port mapping: Successfully removed port mappings from the [router name] device with the [interface identification] interface</dt>
-	<dd>DC++ has managed to remove the existing port forwarding rules from the router made by <a href="faq_mapping.html">NAT-PMP or UPnP</a>.</dd>
+	<dd>NoxDC++ has managed to remove the existing port forwarding rules from the router made by <a href="faq_mapping.html">NAT-PMP or UPnP</a>.</dd>
 	<dt>Connectivity: Determining the best connectivity settings...</dt>
 	<dd>This message signals that <a href="settings_connectivity.html#autoconn">Automatic connectivity setup</a> has started.</dd>
 	<dt>Connectivity: Public IP address detected, selecting active mode with direct connection</dt>
@@ -60,54 +60,54 @@
 	<dd><a href="settings_connectivity.html#autoconn">Automatic connectivity setup</a> determined that you have a <a href="non-routable.html">private</a> IP address and it started to discover for a possible gateway (router) capable of automatic port mapping.</dd>
 	<dt>Connectivity: Active mode could not be achieved; a manual configuration is recommended for better connectivity</dt>
 	<dd><a href="settings_connectivity.html#autoconn">Automatic connectivity setup</a> did not find any way to configure any kind of active connection so as a last resort it selected passive connection mode with <a href="https://en.wikipedia.org/wiki/NAT_traversal" target="_blank" class="external">NAT traversal</a> capability.</dd>
-	<dt>Windows Firewall blocks other users from connecting to DC++ ([ports]) on this network ([network]); blocked by: [rule names].</dt>
-	<dt>Windows Firewall has no rule that lets other users connect to DC++ ([ports]) on this network ([network]).</dt>
-	<dt>Windows Firewall blocks all incoming connections on this network ([network]), so other users can't connect to DC++. ...</dt>
-	<dt>This network ([network]) is set to public in Windows, and Windows Firewall doesn't let other users connect to DC++ ([ports]) on public networks. ...</dt>
-	<dd>DC++ is in active mode, but <a href="settings_connectivity.html#firewall">Windows Firewall</a> keeps other users from connecting to it, so downloads from them can time out and searches may not reach DC++. The <a href="settings_connectivity.html#firewall">Connectivity settings</a> page shows the same status and, when DC++ can fix it, the "Allow DC++ in Windows Firewall" button. Each of these messages is shown once when DC++ starts and again when the status changes.</dd>
+	<dt>Windows Firewall blocks other users from connecting to NoxDC++ ([ports]) on this network ([network]); blocked by: [rule names].</dt>
+	<dt>Windows Firewall has no rule that lets other users connect to NoxDC++ ([ports]) on this network ([network]).</dt>
+	<dt>Windows Firewall blocks all incoming connections on this network ([network]), so other users can't connect to NoxDC++. ...</dt>
+	<dt>This network ([network]) is set to public in Windows, and Windows Firewall doesn't let other users connect to NoxDC++ ([ports]) on public networks. ...</dt>
+	<dd>NoxDC++ is in active mode, but <a href="settings_connectivity.html#firewall">Windows Firewall</a> keeps other users from connecting to it, so downloads from them can time out and searches may not reach NoxDC++. The <a href="settings_connectivity.html#firewall">Connectivity settings</a> page shows the same status and, when NoxDC++ can fix it, the "Allow NoxDC++ in Windows Firewall" button. Each of these messages is shown once when NoxDC++ starts and again when the status changes.</dd>
 	<dt>Refused an incoming connection from [nick] ([IP address]) that no hub asked for; it names [hub address] as the hub that sent it</dt>
 	<dt>Refused an incoming connection from [nick] ([IP address]) that no hub asked for; it doesn't name the hub that sent it</dt>
-	<dd>A user connected to DC++ on an NMDC hub's behalf without any hub having asked for the connection, so DC++ closed it. DC++, AirDC++ and most other clients name the hub that sent them (the "Ref" of their $Lock), so that when a hub sends its users to flood an address with connections, the hub can be found. A single such connection is usually harmless: a user whose request to connect has expired, or who left the hub. Only the first connection that names a hub is shown; the ones after it are counted.</dd>
+	<dd>A user connected to NoxDC++ on an NMDC hub's behalf without any hub having asked for the connection, so NoxDC++ closed it. DC++, AirDC++ and most other clients name the hub that sent them (the "Ref" of their $Lock), so that when a hub sends its users to flood an address with connections, the hub can be found. A single such connection is usually harmless: a user whose request to connect has expired, or who left the hub. Only the first connection that names a hub is shown; the ones after it are counted.</dd>
 	<dt>Refused [number] more incoming connections that no hub asked for, which name [hub address] as the hub that sent them</dt>
 	<dt>Refused [number] more incoming connections that no hub asked for and that don't name the hub that sent them</dt>
 	<dt>Refused [number] more incoming connections that no hub asked for, which name yet other hubs</dt>
-	<dd>How many more such connections came in the last minute, for each hub that they name (DC++ counts up to 50 hubs apart, and the connections that name others together). From 10 in a minute, the message is a warning that adds "this many in a minute suggests that [hub address] is sending its users to flood you with connections": consider leaving that hub. The hub is named by the connecting users, so a user can name another hub falsely, but a flood of many users who name the same hub points at it.</dd>
-	<dt>Allowed DC++ in Windows Firewall on private and domain networks</dt>
-	<dd>The "Allow DC++ in Windows Firewall" button on the <a href="settings_connectivity.html#firewall">Connectivity settings</a> page added the rule that allows DC++.</dd>
+	<dd>How many more such connections came in the last minute, for each hub that they name (NoxDC++ counts up to 50 hubs apart, and the connections that name others together). From 10 in a minute, the message is a warning that adds "this many in a minute suggests that [hub address] is sending its users to flood you with connections": consider leaving that hub. The hub is named by the connecting users, so a user can name another hub falsely, but a flood of many users who name the same hub points at it.</dd>
+	<dt>Allowed NoxDC++ in Windows Firewall on private and domain networks</dt>
+	<dd>The "Allow NoxDC++ in Windows Firewall" button on the <a href="settings_connectivity.html#firewall">Connectivity settings</a> page added the rule that allows NoxDC++.</dd>
 	<dt>Windows Firewall was not changed; administrator permission was not given</dt>
 	<dt>Windows Firewall could not be changed: [reason]</dt>
-	<dd>The "Allow DC++ in Windows Firewall" button did not change Windows Firewall, because the Windows permission prompt was canceled or the change failed.</dd>
+	<dd>The "Allow NoxDC++ in Windows Firewall" button did not change Windows Firewall, because the Windows permission prompt was canceled or the change failed.</dd>
 </dl>
 
 <h2>Error messages</h2>
-<p>Some errors shown in the log contain additional system messages provided by the operating system. These messages usually tell you more about the exact problem; they are marked as [error message] in the description of possible logged errors below. Note that system messages are always shown in the language of your operating system even if you have chosen another one for DC++.</p>
+<p>Some errors shown in the log contain additional system messages provided by the operating system. These messages usually tell you more about the exact problem; they are marked as [error message] in the description of possible logged errors below. Note that system messages are always shown in the language of your operating system even if you have chosen another one for NoxDC++.</p>
 <dl style="margin-left: 40px;">
 	<dt>Error registering dchub:// link handler</dt>
 	<dt>Error registering adc(s):// link handler</dt>
 	<dt>Error registering Magnet link handler</dt>
-	<dd>These errors mean that DC++ was unable to register the appropriate link handler(s) in Windows, per the <a href="settings_advanced.html#registrymagnet">Register with Windows to handle magnet: URI links</a> and <a href="settings_advanced.html#registrydchubadc">Register with Windows to handle adc://, adcs://, dchub:// and nmdcs:// URL links</a> settings. The most common reason of an unsuccesful registration is that the user account under which DC++ is running does not have appropriate rights for (write) access the required parts of the Windows Registry.</dd>
+	<dd>These errors mean that NoxDC++ was unable to register the appropriate link handler(s) in Windows, per the <a href="settings_advanced.html#registrymagnet">Register with Windows to handle magnet: URI links</a> and <a href="settings_advanced.html#registrydchubadc">Register with Windows to handle adc://, adcs://, dchub:// and nmdcs:// URL links</a> settings. The most common reason of an unsuccesful registration is that the user account under which NoxDC++ is running does not have appropriate rights for (write) access the required parts of the Windows Registry.</dd>
 	<dt>Port mapping: Failed to get external IP</dt>
-	<dd>This error message can appear when DC++ tries to map ports for incoming connections via NAT-PMP / UPnP and means that although port mappings were successful, DC++ couldn't get the external IP address from the gateway (router) device. If this message persists, it may be because of broken NAT-PMP / UPnP support of the device. This is not very important, since DC++ can still gather the external IP from connected hubs <a href="settings_connectivity_manual.html#noipoverride">if it is allowed to do so</a>.</dd>
+	<dd>This error message can appear when NoxDC++ tries to map ports for incoming connections via NAT-PMP / UPnP and means that although port mappings were successful, NoxDC++ couldn't get the external IP address from the gateway (router) device. If this message persists, it may be because of broken NAT-PMP / UPnP support of the device. This is not very important, since NoxDC++ can still gather the external IP from connected hubs <a href="settings_connectivity_manual.html#noipoverride">if it is allowed to do so</a>.</dd>
 	<dt>Port mapping: Another port mapping attempt is in progress...</dt>
-	<dd>This means that an <a href="settings_connectivity.html#autoconn">Automatic connectivity setup</a> attempt was started too soon (the previous operation has not been finished). Try restarting DC++ if this message persists. If restart DC++ does not help the most probable reason is broken NAT-PMP / UPnP support of your (router) device.</dd>
+	<dd>This means that an <a href="settings_connectivity.html#autoconn">Automatic connectivity setup</a> attempt was started too soon (the previous operation has not been finished). Try restarting NoxDC++ if this message persists. If restart NoxDC++ does not help the most probable reason is broken NAT-PMP / UPnP support of your (router) device.</dd>
 	<dt>Port mapping: Failed to initalize the [interface identification] interface</dt>
-	<dd>DC++ failed to initalize one of its NAT-PMP or UPnP interfaces and will try to use the next one in the row.</dd>
+	<dd>NoxDC++ failed to initalize one of its NAT-PMP or UPnP interfaces and will try to use the next one in the row.</dd>
 	<dt>Port mapping: Failed to map the [Transfer/Encrypted transfer/Search] port ([port number] [TCP/UDP]) with the [interface identification] interface</dt>
-	<dd>The currently used port mapping interface failed to map the shown port. This error message can appear when DC++ tries to map ports for incoming connections via NAT-PMP / UPnP. It means that no compatible device could be found or that the device in question is not responding. DC++ will try to use the next automatic port mapper interface in the row. This message can occur during <a href="settings_connectivity.html#autoconn">Automatic connectivity setup</a>, when DC++ is trying to discover a possible NAT-PMP / UPnP device for setting up active mode. This message is a real problem only if you selected the 'Let DC++ configure my router (NAT-PMP / UPnP)' option manually in <a href="settings_connectivity_manual.html#connection">Incoming connection settings</a>. In this case, refer to the <a href="faq_mapping.html">port mapping FAQ</a> for more information.</dd>
+	<dd>The currently used port mapping interface failed to map the shown port. This error message can appear when NoxDC++ tries to map ports for incoming connections via NAT-PMP / UPnP. It means that no compatible device could be found or that the device in question is not responding. NoxDC++ will try to use the next automatic port mapper interface in the row. This message can occur during <a href="settings_connectivity.html#autoconn">Automatic connectivity setup</a>, when NoxDC++ is trying to discover a possible NAT-PMP / UPnP device for setting up active mode. This message is a real problem only if you selected the 'Let NoxDC++ configure my router (NAT-PMP / UPnP)' option manually in <a href="settings_connectivity_manual.html#connection">Incoming connection settings</a>. In this case, refer to the <a href="faq_mapping.html">port mapping FAQ</a> for more information.</dd>
 	<dt>Port mapping: Failed to remove port mappings from the [router name] device with the [interface identification] interface</dt>
-	<dd>DC++ has failed to remove the existing port forwarding rules from the router made by <a href="faq_mapping.html">NAT-PMP or UPnP</a>. This message can appear at shutdown or during an <a href="settings_connectivity.html#autoconn">Automatic connectivity setup</a> attempt and it means that existing port mappings created earlier couldn't be removed successfully. If this message persists the most probable reason is broken NAT-PMP / UPnP support of the (router) device.</dd>
+	<dd>NoxDC++ has failed to remove the existing port forwarding rules from the router made by <a href="faq_mapping.html">NAT-PMP or UPnP</a>. This message can appear at shutdown or during an <a href="settings_connectivity.html#autoconn">Automatic connectivity setup</a> attempt and it means that existing port mappings created earlier couldn't be removed successfully. If this message persists the most probable reason is broken NAT-PMP / UPnP support of the (router) device.</dd>
 	<dt>Connectivity: Unable to open TCP/UDP/TLS port(s); connectivity settings must be configured manually</dt>
-	<dd>You can get this message only when <a href="settings_connectivity.html#autoconn">Automatic connectivity setup</a> is enabled and DC++ failed to open port(s) before trying to determine the available conncetion types. Possible reasons include the choosen port(s) are already occupied by another application or <a href="faq_unblock.html">DC++ is blocked by a software firewall</a>.</dd>
+	<dd>You can get this message only when <a href="settings_connectivity.html#autoconn">Automatic connectivity setup</a> is enabled and NoxDC++ failed to open port(s) before trying to determine the available conncetion types. Possible reasons include the choosen port(s) are already occupied by another application or <a href="faq_unblock.html">NoxDC++ is blocked by a software firewall</a>.</dd>
 	<dt>The encrypted transfer port cannot be the same as the transfer port, encrypted transfers will be disabled</dt>
 	<dd>The two kind of transfers cannot use the same port therfore the secure one had to be disabled. You have to specify different TCP port for the different transfers in the <a href="settings_connectivity_manual.html#connection">Incoming connection settings</a> or review the current <a href="settings_connectivity.html">connectivity setup</a>.</dd>
-	<dt>Not listening for connections - please restart DC++</dt>
-	<dd>An unrecoverable low level networking error keeps DC++ from listening for connections. Search and download won't work until you restart DC++.</dd>
+	<dt>Not listening for connections - please restart NoxDC++</dt>
+	<dd>An unrecoverable low level networking error keeps NoxDC++ from listening for connections. Search and download won't work until you restart NoxDC++.</dd>
 	<dt>Connectivity error: [error message]</dt>
 	<dt>Connectivity restored</dt>
-	<dd>Because of a low level networking error DC++ does not listen for file transfer connections. The problem lasts until the next 'Connectivity restored' message.</dd>
+	<dd>Because of a low level networking error NoxDC++ does not listen for file transfer connections. The problem lasts until the next 'Connectivity restored' message.</dd>
 	<dt>Search disabled: [error message]</dt>
 	<dt>Search enabled again</dt>
-	<dd>Because of a low level networking error DC++ does not listen for search results. The problem lasts until the next 'Search enabled again' message.</dd>
+	<dd>Because of a low level networking error NoxDC++ does not listen for search results. The problem lasts until the next 'Search enabled again' message.</dd>
 	<dt>Failed to load certificate file</dt>
 	<dd>There was a problem loading your own certificate file, its contents are damaged or invalid.</dd>
 	<dt>Failed to load private key</dt>
@@ -115,7 +115,7 @@
 	<dt>Failed to load trusted certificate from [path]</dt>
 	<dd>There was a problem loading one of the trusted certificate files, its contents are damaged or invalid.</dd>
 	<dt>TLS disabled, failed to generate certificate: [error message]</dt>
-	<dd>TLS certificate files are missing or could not be opened. DC++ tried to regenrerate them but it wasn't successful, either. Make sure you have write access rights to the 'Certificates' subfolder of the directory where DC++ configuraton files are stored.</dd>
+	<dd>TLS certificate files are missing or could not be opened. NoxDC++ tried to regenrerate them but it wasn't successful, either. Make sure you have write access rights to the 'Certificates' subfolder of the directory where NoxDC++ configuraton files are stored.</dd>
 	<dt>TLS disabled, no certificate file set</dt>
 	<dd>TLS can't be used because no certificate files set. You should set or generate them properly in the <a href="settings_certs.html">Security &amp; certificates</a> page.</dd>
 	<dt>Certificate verification for [CA name] failed with error: [error message] (certificate KeyPrint: [keyprint])</dt>
@@ -133,29 +133,29 @@
 	<dt>Error saving hash data: [error message]</dt>
 	<dd>Error when creating, updating or checkpointing the SQLite hash database (HashStore.sqlite3 and its sidecar files). This message appearing repeatedly may indicate hash database corruption or issues accessing the <a href="faq_settings_files.html">settings folder or files</a>.</dd>
 	<dt>Error loading hash data: [error message]</dt>
-	<dd>Error when opening or reading the SQLite hash database. DC++ will clear the in-memory hash index and rehash files as needed.</dd>
+	<dd>Error when opening or reading the SQLite hash database. NoxDC++ will clear the in-memory hash index and rehash files as needed.</dd>
 	<dt>Hash database migration failed: [error message]</dt>
-	<dd>Error while migrating the legacy HashIndex.xml and HashData.dat files into HashStore.sqlite3. DC++ will clear the in-memory hash index and rehash files as needed.</dd>
+	<dd>Error while migrating the legacy HashIndex.xml and HashData.dat files into HashStore.sqlite3. NoxDC++ will clear the in-memory hash index and rehash files as needed.</dd>
 	<dt>Error loading legacy hash database [path]: [error message]</dt>
 	<dd>Error while reading the old HashIndex.xml file during first-run migration to the SQLite hash database.</dd>
 	<dt>Hash database loaded with [x] invalid tree records, [y] invalid file records and [z] file records without matching trees</dt>
-	<dd>DC++ skipped invalid or incomplete rows while loading HashStore.sqlite3. This usually means the database was partially corrupted or interrupted during a previous update.</dd>
+	<dd>NoxDC++ skipped invalid or incomplete rows while loading HashStore.sqlite3. This usually means the database was partially corrupted or interrupted during a previous update.</dd>
 	<dt>Legacy hash database migration skipped [x] invalid trees and [y] file records without matching trees</dt>
-	<dd>DC++ migrated the valid parts of the old hash database and skipped entries that could not be safely verified.</dd>
+	<dd>NoxDC++ migrated the valid parts of the old hash database and skipped entries that could not be safely verified.</dd>
 	<dt>Invalid hash tree metadata / Missing hash tree leaf data / Invalid hash tree leaf data / Hash tree root mismatch</dt>
-	<dd>DC++ found a corrupt or inconsistent tree entry in HashStore.sqlite3 and ignored it. The affected file can be rehashed if it is still shared or queued.</dd>
+	<dd>NoxDC++ found a corrupt or inconsistent tree entry in HashStore.sqlite3 and ignored it. The affected file can be rehashed if it is still shared or queued.</dd>
 	<dt>Error removing stale hash database entry for [path]: [error message]</dt>
-	<dd>DC++ could not remove an outdated hash entry after detecting that a file changed or disappeared.</dd>
+	<dd>NoxDC++ could not remove an outdated hash entry after detecting that a file changed or disappeared.</dd>
 	<dt>Hash database integrity check failed: [error message]</dt>
-	<dd>SQLite reported hash database corruption or inconsistency during a quick or full integrity check. DC++ will rehash affected files as needed.</dd>
+	<dd>SQLite reported hash database corruption or inconsistency during a quick or full integrity check. NoxDC++ will rehash affected files as needed.</dd>
 	<dt>Hash database optimized / Hash database compacted</dt>
 	<dd>The requested hash database maintenance action completed successfully.</dd>
 	<dt>[path] not shared; calculated CRC32 does not match the one found in SFV file.</dt>
-	<dd>Before sharing files DC++ will automatically check them against an .SFV file (if one exists in the same directory) to make sure that no corrupted files will be shared. If you get this error then either your file(s) are corrupted or the control data in the corresponding .SFV file is outdated or damaged.</dd>
+	<dd>Before sharing files NoxDC++ will automatically check them against an .SFV file (if one exists in the same directory) to make sure that no corrupted files will be shared. If you get this error then either your file(s) are corrupted or the control data in the corresponding .SFV file is outdated or damaged.</dd>
 	<dt>Unable to move [path1] to [path2] ([error message]); renamed to [path3]</dt>
 	<dd>Moving a finished download [path1] from the unfinished downloads folder to its target place [path2] wasn't successful because of [error message] so the file is left in the unfinished downloads folder and renamed to its orginal name ([path3]).</dd>
 	<dt>Unable to move [path1] to [path2] ([error message1]) nor to rename to [path3] ([error message2])</dt>
-	<dd>Moving a finished download [path1] from the unfinished downloads folder to its target place [path2] wasn't successful because of [error message1] so the file is left in the unfinished downloads folder. DC++ tried to rename it to its orginal name [path3] but the rename operation has failed either, because of [error message2].</dd>
+	<dd>Moving a finished download [path1] from the unfinished downloads folder to its target place [path2] wasn't successful because of [error message1] so the file is left in the unfinished downloads folder. NoxDC++ tried to rename it to its orginal name [path3] but the rename operation has failed either, because of [error message2].</dd>
 	<dt>Unable to open filelist: [filename]</dt>
 	<dd>There were problems opening a downloaded filelist, its corrupted or its size is <a href="settings_expert.html#maxlistsize">bigger than the maximum size allowed to open</a>.</dd>
 	<dt>Unable to send file [path]: [error message]</dt>

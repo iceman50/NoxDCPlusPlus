@@ -160,7 +160,7 @@ class Dev:
 
     def finalize(self):
         if self.env["msvcproj"]:
-            path = self.msvcproj_path + "DCPlusPlus" + self.env["MSVSSOLUTIONSUFFIX"]
+            path = self.msvcproj_path + "NoxDCPlusPlus" + self.env["MSVSSOLUTIONSUFFIX"]
             self.env.Precious(path)
             self.env.MSVSSolution(
                 target=path,

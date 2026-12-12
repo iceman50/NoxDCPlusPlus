@@ -1,4 +1,5 @@
-DC++ - A client for the Direct Connect / Advanced Direct Connect network.
+NoxDC++ - A client for the Direct Connect / Advanced Direct Connect network.
+Based on DC++.
 Copyright (C) 2001-2025 Jacek Sieka, arnetheduck at gmail dot com
 Copyright (C) 2026 iceman50 (modifications)
 

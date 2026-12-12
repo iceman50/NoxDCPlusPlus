@@ -128,7 +128,7 @@ int dwtMain(dwt::Application& app) {
 		dwt::Window::Seed seed;
 		seed.style &= ~WS_VISIBLE;
 		window->create(seed);
-		window->setText(L"DC++ taskbar lifecycle test");
+		window->setText(L"NoxDC++ taskbar lifecycle test");
 		window->resize(dwt::Rectangle(-32000, -32000, 600, 300));
 		Calls calls;
 		Host host(window, calls, shell);

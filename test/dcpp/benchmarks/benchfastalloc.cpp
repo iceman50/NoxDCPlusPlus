@@ -625,7 +625,7 @@ void printScenario(const char* name, size_t pairs, const std::array<NamedMeasure
 template<class T>
 void benchmarkDcppRawType(const char* typeName) {
 	const size_t count = std::min<size_t>(250000, std::max<size_t>(32768, 16 * 1024 * 1024 / sizeof(T)));
-	const string name = string("Raw DC++ storage: ") + typeName + " (" + std::to_string(sizeof(T)) + " bytes)";
+	const string name = string("Raw NoxDC++ storage: ") + typeName + " (" + std::to_string(sizeof(T)) + " bytes)";
 	printScenario(name.c_str(), count, std::array<NamedMeasurement, 4>{{
 		{ "C++ new/delete", measure([count] { return runRawBatch<T, DefaultRawStorage>(count); }) },
 		{ WINDOWS_ALLOCATOR_NAME, measure([count] { return runRawBatch<T, WindowsRawStorage>(count); }) },
@@ -661,7 +661,7 @@ void benchmarkDcppTypes() {
 	const CID cid;
 	const HintedUser hintedUser;
 	const Style style;
-	std::cout << "\nConstructed DC++ objects with production FastAlloc (50000 objects per run)\n";
+	std::cout << "\nConstructed NoxDC++ objects with production FastAlloc (50000 objects per run)\n";
 	std::cout << std::left << std::setw(38) << "Type"
 		<< std::right << std::setw(9) << "Bytes"
 		<< std::setw(12) << "Cold ms"

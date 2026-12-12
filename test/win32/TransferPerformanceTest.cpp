@@ -202,7 +202,7 @@ int dwtMain(dwt::Application&) {
 		seed.style &= ~WS_VISIBLE;
 		window->create(seed);
 		if(visiblePaint) {
-			window->setText(L"DC++ transfer painting profile (synthetic updates)");
+			window->setText(L"NoxDC++ transfer painting profile (synthetic updates)");
 			SetWindowPos(window->handle(), HWND_TOP, 80, 80, 1040, 480, SWP_NOACTIVATE);
 			ShowWindow(window->handle(), SW_SHOWNOACTIVATE);
 		}

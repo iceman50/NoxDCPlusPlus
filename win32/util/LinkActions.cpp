@@ -159,7 +159,7 @@ bool parseLink(const tstring& str, bool followExternal) {
 									T_(
 									"Warning: Allowing content to open a program can be useful, but it can potentially harm your computer. "
 									"Do not allow it unless you trust the source of the content.") + _T("\n\n") +
-									T_("Any program that is launched will have the same access rights as DC++.") + _T("\n\n") +
+									T_("Any program that is launched will have the same access rights as NoxDC++.") + _T("\n\n") +
 									T_("The requested link is ") + str + _T("\n\n") +
 									T_("Do you still want to allow to open a program on your computer?"),
 									T_("External protocol request"),

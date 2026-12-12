@@ -1,7 +1,7 @@
 <?
 function error()
 {
-	exit('Error. <a href="https://dcplusplus.sourceforge.io/">Click here to go back to the main DC++ site.</a>');
+	exit('Error. <a href="https://github.com/iceman50/NoxDCPlusPlus">Click here to go to the NoxDC++ project page.</a>');
 }
 
 if (!isset($_SERVER) || !isset($_SERVER['SCRIPT_URL']))

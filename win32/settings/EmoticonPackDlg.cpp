@@ -176,7 +176,7 @@ void EmoticonPackDlg::browseIcon() {
 
 void EmoticonPackDlg::importPackage(tstring path) {
 	if(path.empty() && !dwt::LoadDialog(this)
-		.addFilter(T_("DC++ emoticon packages"), _T("*.dcemo"))
+		.addFilter(T_("NoxDC++ emoticon packages"), _T("*.dcemo"))
 		.addFilter(T_("XML emoticon packages"), _T("*.xml"))
 		.addFilter(T_("All files"), _T("*.*")).open(path)) return;
 
@@ -229,7 +229,7 @@ void EmoticonPackDlg::exportPackage() {
 		}
 
 		tstring target = defaultExportPath;
-		if(!dwt::SaveDialog(this).addFilter(T_("DC++ emoticon packages"), _T("*.dcemo"))
+		if(!dwt::SaveDialog(this).addFilter(T_("NoxDC++ emoticon packages"), _T("*.dcemo"))
 			.setDefaultExtension(_T("dcemo")).open(target)) return;
 		EmoticonManager::exportPackage(Text::fromT(target), Text::fromT(packageName->getText()), items);
 		exportedPath = target;

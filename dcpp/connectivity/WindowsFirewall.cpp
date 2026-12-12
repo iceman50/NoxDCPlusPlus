@@ -35,8 +35,8 @@
 
 namespace dcpp {
 
-const string WindowsFirewall::RULE_NAME = "DC++ Experimental";
-const string WindowsFirewall::RULE_GROUP = "DC++ Experimental";
+const string WindowsFirewall::RULE_NAME = "NoxDC++";
+const string WindowsFirewall::RULE_GROUP = "NoxDC++";
 
 const WindowsFirewall::ProfileState& WindowsFirewall::Policy::state(int profile) const {
 	switch(profile) {
@@ -322,38 +322,38 @@ string WindowsFirewall::describe(const Verdict& verdict) {
 		ret = str(F_("Windows Firewall could not be checked: %1%") % verdict.error);
 		break;
 	case STATUS_ALLOWED:
-		ret = str(F_("Windows Firewall lets other users connect to DC++ on this network (%1%).") % network);
+		ret = str(F_("Windows Firewall lets other users connect to NoxDC++ on this network (%1%).") % network);
 		break;
 	case STATUS_OFF:
 		ret = str(F_("Windows Firewall is turned off on this network (%1%).") % network);
 		break;
 	case STATUS_OTHER_FIREWALL:
 		ret = str(F_("Windows Firewall is turned off on this network (%1%) and %2% is the firewall instead; "
-			"make sure that it lets other users connect to DC++.") % network % verdict.otherFirewall);
+			"make sure that it lets other users connect to NoxDC++.") % network % verdict.otherFirewall);
 		break;
 	case STATUS_BLOCK_ALL:
 		ret = str(F_("Windows Firewall blocks all incoming connections on this network (%1%), so other users can't "
-			"connect to DC++. Turn off \"Blocks all incoming connections\" in the firewall settings of Windows "
+			"connect to NoxDC++. Turn off \"Blocks all incoming connections\" in the firewall settings of Windows "
 			"Security, or use passive mode.") % network);
 		break;
 	case STATUS_BLOCKED:
-		ret = str(F_("Windows Firewall blocks other users from connecting to DC++ (%1%) on this network (%2%); "
+		ret = str(F_("Windows Firewall blocks other users from connecting to NoxDC++ (%1%) on this network (%2%); "
 			"blocked by: %3%.") % closed % network % Util::toString(", ", verdict.blockRules));
 		break;
 	case STATUS_NOT_ALLOWED:
-		ret = str(F_("Windows Firewall has no rule that lets other users connect to DC++ (%1%) on this network (%2%).") %
+		ret = str(F_("Windows Firewall has no rule that lets other users connect to NoxDC++ (%1%) on this network (%2%).") %
 			closed % network);
 		break;
 	case STATUS_PUBLIC:
 		ret = str(F_("This network (%1%) is set to public in Windows, and Windows Firewall doesn't let other users "
-			"connect to DC++ (%2%) on public networks. If this is a home or work network, set it to private in "
+			"connect to NoxDC++ (%2%) on public networks. If this is a home or work network, set it to private in "
 			"the network settings of Windows.") % network % closed);
 		break;
 	}
 
 	if(verdict.managed && verdict.problem()) {
 		ret += ' ';
-		ret += _("Windows Firewall is managed by your organization; ask your administrator to allow DC++.");
+		ret += _("Windows Firewall is managed by your organization; ask your administrator to allow NoxDC++.");
 	}
 
 	return ret;
@@ -840,8 +840,8 @@ long WindowsFirewall::allowProgram(const string& program) {
 	}
 
 	Bstr name(RULE_NAME), group(RULE_GROUP), path(program),
-		description("Lets other users connect to DC++ on private and domain networks. "
-			"Added by DC++; removed when DC++ is uninstalled.");
+		description("Lets other users connect to NoxDC++ on private and domain networks. "
+			"Added by NoxDC++; removed when NoxDC++ is uninstalled.");
 	if(FAILED(hr = rule->put_Name(name.get())) ||
 		FAILED(hr = rule->put_Grouping(group.get())) ||
 		FAILED(hr = rule->put_Description(description.get())) ||

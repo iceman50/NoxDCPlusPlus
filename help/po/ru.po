@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: dcplusplus\n"
-"Report-Msgid-Bugs-To: dcplusplus-devel@lists.sourceforge.net\n"
+"Report-Msgid-Bugs-To: https://github.com/iceman50/NoxDCPlusPlus/issues\n"
 "POT-Creation-Date: 2025-08-17 13:46+0300\n"
 "PO-Revision-Date: 2024-08-11 02:39+0000\n"
 "Last-Translator: Andrey Ivanov <Unknown>\n"
@@ -64,11 +64,11 @@ msgstr "Переключает видимость списка пользова�
 #: help/chat_commands.html:27
 msgid ""
 "Displays the connectivity status information, auto detected or manually "
-"chosen connection mode, IP and ports that DC++ is currently using for "
+"chosen connection mode, IP and ports that NoxDC++ is currently using for "
 "connections with all users."
 msgstr ""
 "Показывает информацию о текущих соединениях, определенном или выставленном "
-"вручную типе соединения, IP адресе и портах, которые DC++ использует в "
+"вручную типе соединения, IP адресе и портах, которые NoxDC++ использует в "
 "настоящее время для связи со всеми пользователями."
 
 #. type: Content of: <html><body><dl><dd>
@@ -206,14 +206,14 @@ msgstr "Основной чат и личные сообщения"
 #. type: Content of: <html><body><dl><dd>
 #: help/chat_commands.html:75
 msgid ""
-"Manually refreshes DC++'s share list by going through the shared directories "
-"and adding new folders and files. DC++ automatically refreshes once an hour "
-"by default, and also refreshes after the list of shared directories is "
-"changed."
+"Manually refreshes NoxDC++'s share list by going through the shared "
+"directories and adding new folders and files. NoxDC++ automatically "
+"refreshes once an hour by default, and also refreshes after the list of "
+"shared directories is changed."
 msgstr ""
-"Вручную обновляет список общедоступных ресурсов DC++, добавляя новые папки и "
-"файлы. По умолчанию DC++ автоматически  обновляет список 1 раз в час, а "
-"также после изменения списка общедоступных папок."
+"Вручную обновляет список общедоступных ресурсов NoxDC++, добавляя новые "
+"папки и файлы. По умолчанию NoxDC++ автоматически  обновляет список 1 раз в "
+"час, а также после изменения списка общедоступных папок."
 
 #. type: Content of: <html><body><dl><dd>
 #: help/chat_commands.html:80
@@ -264,11 +264,11 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/chat_commands.html:99
 msgid ""
-"Sends a random DC++ advertising message to the chat, including a link to the "
-"DC++ homepage and the version number."
+"Sends a random NoxDC++ advertising message to the chat, including a link to "
+"the NoxDC++ homepage and the version number."
 msgstr ""
-"Посылает в основной чат произвольное рекламное сообщение DC++, включая "
-"ссылку на домашнюю страницу DC++ и номер версии."
+"Посылает в основной чат произвольное рекламное сообщение NoxDC++, включая "
+"ссылку на домашнюю страницу NoxDC++ и номер версии."
 
 #. type: Content of: <html><body><dl><dd>
 #: help/chat_commands.html:102
@@ -721,9 +721,9 @@ msgstr "Выделить дополнительный слот"
 #, fuzzy
 msgid ""
 "In addition to your regular upload slots, an extra upload slot will be given "
-"to the selected users until the end of the current DC++ session."
+"to the selected users until the end of the current NoxDC++ session."
 msgstr ""
-"Помимо установленных вами слотов, до завершения работы DC++ выбранным "
+"Помимо установленных вами слотов, до завершения работы NoxDC++ выбранным "
 "пользователям будет выделен дополнительный слот на отдачу."
 
 #. type: Content of: <html><body><dl><dt>
@@ -1241,11 +1241,11 @@ msgstr "Настройка панели инструментов"
 #: help/dialog_customize_tb.html:10
 msgid ""
 "You can use a standard Windows toolbar customizaton dialog box to customize "
-"(add, remove, and rearrange) the toolbar items in the main DC++ window."
+"(add, remove, and rearrange) the toolbar items in the main NoxDC++ window."
 msgstr ""
 "Вы можете использовать стандартное диалоговое окно Windows настройки панели "
 "инструментов, чтобы настроить (добавить, удалить, переместить) иконки панели "
-"в главном окне DC++."
+"в главном окне NoxDC++."
 
 #. type: Content of: <html><body><h2>
 #: help/dialog_customize_tb.html:12
@@ -1635,28 +1635,28 @@ msgstr "Прогресс хэширования"
 #. type: Content of: <html><body><p>
 #: help/dialog_indexing_progress.html:11
 msgid ""
-"This window will display what file is currently being indexed (hashed) by DC+"
-"+, at what rate and approximately how long time there is left."
+"This window will display what file is currently being indexed (hashed) by "
+"NoxDC++, at what rate and approximately how long time there is left."
 msgstr ""
-"Это окно покажет, какой файл индексируется (хэшируется) DC++ в настоящее "
+"Это окно покажет, какой файл индексируется (хэшируется) NoxDC++ в настоящее "
 "время, статистику хэширования, и приблизительное время до окончания операции."
 
 #. type: Content of: <html><body><p>
 #: help/dialog_indexing_progress.html:14
 msgid ""
-"With this window open, DC++ will index at the priority level of \"normal\". "
-"If DC++ index in the background, the priority level is \"lowest\" (below "
-"\"normal\"). The priority level affect how much access time DC++ should get "
-"for indexing files. A higher priority mean that DC++ will index more "
-"frequent, but will also put on more strain on the computer and it will "
-"possibly perform slower."
+"With this window open, NoxDC++ will index at the priority level of "
+"\"normal\". If NoxDC++ index in the background, the priority level is "
+"\"lowest\" (below \"normal\"). The priority level affect how much access "
+"time NoxDC++ should get for indexing files. A higher priority mean that "
+"NoxDC++ will index more frequent, but will also put on more strain on the "
+"computer and it will possibly perform slower."
 msgstr ""
-"Когда открыто это окно, DC++ будет индексировать с нормальным приоритетом. В "
-"фоне DC++ индексирует с самым низким приоритетом (ниже нормального). Уровень "
-"приоритета влияет на время, которое потребуется для индексирования файлов. "
-"Более высокий уровень приоритета означает, что DC++ будет индексировать "
-"значительно быстрее, но также увеличится нагрузка на компьютер и возможно, "
-"что его производительность снизится."
+"Когда открыто это окно, NoxDC++ будет индексировать с нормальным "
+"приоритетом. В фоне NoxDC++ индексирует с самым низким приоритетом (ниже "
+"нормального). Уровень приоритета влияет на время, которое потребуется для "
+"индексирования файлов. Более высокий уровень приоритета означает, что "
+"NoxDC++ будет индексировать значительно быстрее, но также увеличится "
+"нагрузка на компьютер и возможно, что его производительность снизится."
 
 #. type: Content of: <html><body><p>
 #: help/dialog_indexing_progress.html:17
@@ -2413,7 +2413,7 @@ msgstr "Как настроить подключение вручную?"
 #. type: Content of: <html><body><p>
 #: help/faq_connection.html:12
 msgid ""
-"In most cases DC++ should be able to automatically detect the appropriate "
+"In most cases NoxDC++ should be able to automatically detect the appropriate "
 "connection method. This FAQ gives detailed information how to set up your "
 "incoming connection manually in case of the <a po4a-id=0> automatic "
 "detection</a> fails or its result isn't acceptable for you."
@@ -2421,14 +2421,14 @@ msgstr ""
 
 #. type: Content of: <html><body><h2>
 #: help/faq_connection.html:17
-msgid "Understanding DC++ connectivity"
-msgstr "Понимание соединения DC++"
+msgid "Understanding NoxDC++ connectivity"
+msgstr "Понимание соединения NoxDC++"
 
 #. type: Content of: <html><body><p>
 #: help/faq_connection.html:19
 #, fuzzy
 msgid ""
-"To make your life easier while using DC++ your connection must be set up "
+"To make your life easier while using NoxDC++ your connection must be set up "
 "correctly.  In other words your incoming connection type must be correctly "
 "chosen for searches and downloads to work. The available connection modes "
 "depend on the structure of your network and the way you access the Internet. "
@@ -2438,13 +2438,13 @@ msgid ""
 "mode connection. For a more in-depth explanation, read <a po4a-id=0>Why do I "
 "need active mode?</a>"
 msgstr ""
-"Чтобы облегчить жизнь при использовании DC++, необходимо определить, какой "
-"режим подключения у вас работает. В рамках протокола есть два доступных "
-"режима подключения: <b>активный</b> и <b>пассивный</b>. В то время как "
-"пассивный режим будет работать практически гарантированно, он не работает "
-"так же хорошо как активный режим подключения, сконфигурированный должным "
-"образом. Для более глубокого понимания, читайте <a po4a-id=0>\"Почему мне "
-"нужен активный режим?\"</a>"
+"Чтобы облегчить жизнь при использовании NoxDC++, необходимо определить, "
+"какой режим подключения у вас работает. В рамках протокола есть два "
+"доступных режима подключения: <b>активный</b> и <b>пассивный</b>. В то время "
+"как пассивный режим будет работать практически гарантированно, он не "
+"работает так же хорошо как активный режим подключения, сконфигурированный "
+"должным образом. Для более глубокого понимания, читайте <a "
+"po4a-id=0>\"Почему мне нужен активный режим?\"</a>"
 
 #. type: Content of: <html><body><p>
 #: help/faq_connection.html:28
@@ -2460,18 +2460,18 @@ msgstr ""
 #. type: Content of: <html><body><p><ul><li>
 #: help/faq_connection.html:34
 msgid ""
-"Make sure DC++ isn't blocked by any firewall and similar security software. "
-"For tips how to workaround this situation and unblock DC++ please follow <a "
-"po4a-id=0> this guide</a>."
+"Make sure NoxDC++ isn't blocked by any firewall and similar security "
+"software. For tips how to workaround this situation and unblock NoxDC++ "
+"please follow <a po4a-id=0> this guide</a>."
 msgstr ""
 
 #. type: Content of: <html><body><p><ul><li>
 #: help/faq_connection.html:37
 msgid ""
-"Check that DC++ uses the correct network interface for accessing the "
+"Check that NoxDC++ uses the correct network interface for accessing the "
 "Internet, especially if you use multiple Internet connections or any IP "
 "tunneling (<a po4a-id=0>VPN</a>)  software. You can specify the correct "
-"interface to use with DC++ <a po4a-id=1> here</a>."
+"interface to use with NoxDC++ <a po4a-id=1> here</a>."
 msgstr ""
 
 #. type: Content of: <html><body><h2>
@@ -2553,7 +2553,7 @@ msgstr ""
 #: help/faq_connection.html:76
 msgid ""
 "To manually configure your connectivity settings, uncheck <a po4a-id=0> Let "
-"DC++ determine the best connectivity settings</a> in the Connectivity "
+"NoxDC++ determine the best connectivity settings</a> in the Connectivity "
 "settings pane of the settings dialog. This will enable the controls on the "
 "<a po4a-id=1>Manual configuration</a> pane where you can alter connectivity "
 "settings manually."
@@ -2584,8 +2584,8 @@ msgstr ""
 msgid ""
 "If you <b>connecting through a router/gateway you can choose between the 1st "
 "or the 2nd option</b> : <i>Active mode (I have no router / I have configured "
-"my router)</i> or <i>Active mode (let DC++ configure my router with NAT-"
-"PMP / UPnP)</i>."
+"my router)</i> or <i>Active mode (let NoxDC++ configure my router with "
+"NAT-PMP / UPnP)</i>."
 msgstr ""
 "Если у вас <b>есть маршрутизатор/шлюз вы можете использовать ТОЛЬКО 2-ю или "
 "3-ю опции</b>: <i>\"Файрвол с ручным перенаправлением портов\"</i> или <i>"
@@ -2611,23 +2611,23 @@ msgstr ""
 #: help/faq_connection.html:100
 #, fuzzy
 msgid ""
-"Select the <b>Active mode (I have no router / I have configured my router)</"
-"b> radio button. Leave the fields in the 'External / WAN IP' box blank. This "
-"will make DC++ use the current IP assigned to your network card.  You must "
-"NOT have an internal IP address for this to work."
+"Select the <b>Active mode (I have no router / I have configured my "
+"router)</b> radio button. Leave the fields in the 'External / WAN IP' box "
+"blank. This will make NoxDC++ use the current IP assigned to your network "
+"card.  You must NOT have an internal IP address for this to work."
 msgstr ""
 "Выберите <b>Прямое соединение</b>.  Оставьте поле IP-адреса пустым. Это "
-"заставит DC++ использовать текущий IP, присвоенный вашей сетевой карте. НЕ "
-"указывайте здесь свой внутренний IP-адрес, это не заработает."
+"заставит NoxDC++ использовать текущий IP, присвоенный вашей сетевой карте. "
+"НЕ указывайте здесь свой внутренний IP-адрес, это не заработает."
 
 #. type: Content of: <html><body><p><ul><li>
 #: help/faq_connection.html:105 help/faq_connection.html:154
 #, fuzzy
 msgid ""
-"Leave the transfers and search port fields blank also. This will make DC++ "
-"randomize the port it uses each time."
+"Leave the transfers and search port fields blank also. This will make "
+"NoxDC++ randomize the port it uses each time."
 msgstr ""
-"Оставьте также пустыми поля портов TCP/UDP/TLS. Это завставит DC++ "
+"Оставьте также пустыми поля портов TCP/UDP/TLS. Это завставит NoxDC++ "
 "использовать случайные порты при каждом запуске."
 
 #. type: Content of: <html><body><p><ul><li>
@@ -2652,7 +2652,7 @@ msgid ""
 "Test active mode by joining several hubs and doing a search for a common "
 "term. You should get results back.  If not, then you are likely behind a "
 "router, have an internal IP address or haven't properly configured your <a "
-"po4a-id=0>security software to unblock DC++</a>."
+"po4a-id=0>security software to unblock NoxDC++</a>."
 msgstr ""
 "Проверьте активный режим путём присоединения к различным хабам и поиском "
 "чего-нибудь очень распространённого. Вам должны прийти результаты. Если "
@@ -2662,9 +2662,9 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/faq_connection.html:118
 msgid ""
-"Note hat this is the proper connection mode to choose if you're <b>using DC+"
-"+ to connect to local hubs</b> and you plan to connect to users in your "
-"local network only."
+"Note hat this is the proper connection mode to choose if you're <b>using "
+"NoxDC++ to connect to local hubs</b> and you plan to connect to users in "
+"your local network only."
 msgstr ""
 
 #. type: Content of: <html><body><h2>
@@ -2679,14 +2679,14 @@ msgid ""
 "separate local network so connections coming from the Internet must find "
 "their way into your computer</b> that resides in a private network. For "
 "successful connectivity <b>the router must be set up</b> to open the "
-"communication ports DC++ uses and forward the incoming information from the "
-"Internet to the correct computer (the one that runs DC++).  This is called "
-"<b>port forwarding</b> or <b>port mapping</b> and it requires configuration "
-"in the router device.  There are ways to do port mapping <i>automatically</"
-"i> if your router supports one of the automatic port mapping protocols "
-"available in DC++. If none of the automatic port mapping ways are supported "
-"by the router, the configuration should be done manually to achieve a "
-"working active connection mode."
+"communication ports NoxDC++ uses and forward the incoming information from "
+"the Internet to the correct computer (the one that runs NoxDC++).  This is "
+"called <b>port forwarding</b> or <b>port mapping</b> and it requires "
+"configuration in the router device.  There are ways to do port mapping "
+"<i>automatically</i> if your router supports one of the automatic port "
+"mapping protocols available in NoxDC++. If none of the automatic port "
+"mapping ways are supported by the router, the configuration should be done "
+"manually to achieve a working active connection mode."
 msgstr ""
 
 #. type: Content of: <html><body><h3>
@@ -2716,16 +2716,16 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/faq_connection.html:142
 msgid ""
-"Currently, DC++ includes support for both UPnP and NAT-PMP. If automatic "
-"port mapping is enabled in the connectivity configuration DC++ will try to "
-"map the ports with all the available mapper interfaces until a successful "
+"Currently, NoxDC++ includes support for both UPnP and NAT-PMP. If automatic "
+"port mapping is enabled in the connectivity configuration NoxDC++ will try "
+"to map the ports with all the available mapper interfaces until a successful "
 "attempt. To enable automatic port mapping"
 msgstr ""
 
 #. type: Content of: <html><body><p><ul><li>
 #: help/faq_connection.html:151
 msgid ""
-"Select the <b>Active mode (let DC++ configure my router with NAT-PMP / "
+"Select the <b>Active mode (let NoxDC++ configure my router with NAT-PMP / "
 "UPnP)</b> radio button. Leave the fields in the &quot;External / WAN "
 "IP&quot; box blank."
 msgstr ""
@@ -2755,21 +2755,21 @@ msgstr ""
 #: help/faq_connection.html:172
 msgid ""
 "Make absolutely sure you have properly configured your <a po4a-id=0>security "
-"software to unblock DC++</a>"
+"software to unblock NoxDC++</a>"
 msgstr ""
 
 #. type: Content of: <html><body><p><ul><li>
 #: help/faq_connection.html:173
 msgid ""
-"When automatic port mapping is selected DC++ tries all the included mapping "
-"interfaces one by one, until a successful result. The default order of the "
-"implementations is pre-determined but you can force what mapper DC++ should "
-"try first. It's possible that DC++ gets a successful signal from a certain "
-"mapping interface (you see successful port mapping results in the <a po4a-"
-"id=0>System Log</a> window) but searches and downloads still don't work as "
-"the port mapping operation is actually failed. In this case you can <a po4a-"
-"id=1>select another mapping interface to try first</a> in a hope of a better "
-"result."
+"When automatic port mapping is selected NoxDC++ tries all the included "
+"mapping interfaces one by one, until a successful result. The default order "
+"of the implementations is pre-determined but you can force what mapper "
+"NoxDC++ should try first. It's possible that NoxDC++ gets a successful "
+"signal from a certain mapping interface (you see successful port mapping "
+"results in the <a po4a-id=0>System Log</a> window) but searches and "
+"downloads still don't work as the port mapping operation is actually failed. "
+"In this case you can <a po4a-id=1>select another mapping interface to try "
+"first</a> in a hope of a better result."
 msgstr ""
 
 #. type: Content of: <html><body><p><ul><li>
@@ -2919,23 +2919,24 @@ msgstr "Пользователь является оператором"
 
 #. type: Content of: <html><body><h1>
 #: help/faq_install.html:9
-msgid "How do I install DC++?"
-msgstr "Как установить DC++?"
+msgid "How do I install NoxDC++?"
+msgstr "Как установить NoxDC++?"
 
 #. type: Content of: <html><body><p>
 #: help/faq_install.html:11
 #, fuzzy
 msgid ""
-"Just run the installer and fire up DC++, then enter the settings to set it "
-"up according to your preferences (the most important are <a po4a-id=0>nick</"
-"a>, <a po4a-id=1>download location</a> and <a po4a-id=2>shared directories</"
-"a>). When using the installer, DC++ will store its settings and create the "
-"default downloads directory in the current user's profile directory."
+"Just run the installer and fire up NoxDC++, then enter the settings to set "
+"it up according to your preferences (the most important are <a "
+"po4a-id=0>nick</a>, <a po4a-id=1>download location</a> and <a "
+"po4a-id=2>shared directories</a>). When using the installer, NoxDC++ will "
+"store its settings and create the default downloads directory in the current "
+"user's profile directory."
 msgstr ""
-"Просто запустите инсталлятор и оживите DC++, далее введите настройки в "
+"Просто запустите инсталлятор и оживите NoxDC++, далее введите настройки в "
 "соответствии с Вашими предпочтениями (самые важные это <a po4a-id=0>ник</a>, "
-"<a po4a-id=1>тип подключения</a>, <a po4a-id=2>место загрузки</a> и <a po4a-"
-"id=3>расшаренные папки</a>). При запуске инсталлятора, DC++ сохранит "
+"<a po4a-id=1>тип подключения</a>, <a po4a-id=2>место загрузки</a> и <a "
+"po4a-id=3>расшаренные папки</a>). При запуске инсталлятора, NoxDC++ сохранит "
 "настройки и создаст папку загрузок в текущем каталоге пользователя."
 
 #. type: Content of: <html><body><p>
@@ -2962,20 +2963,20 @@ msgstr ""
 #: help/faq_install.html:17
 #, fuzzy
 msgid ""
-"Note: if you use the portable (.zip) version of DC++, then it's not "
+"Note: if you use the portable (.zip) version of NoxDC++, then it's not "
 "recommended to unpack it to the Program Files directory. Doing so may cause "
 "loss of settings and/or unfinished downloads due to the <a po4a-id=0>User "
 "Account Control Data Redirection</a> technology."
 msgstr ""
-"Замечание: если вы используете переносимую (.zip) версию DC++ под Windows "
+"Замечание: если вы используете переносимую (.zip) версию NoxDC++ под Windows "
 "Vista или более новой операционной системой, то мы не рекомендуем "
 "распаковывать архив в папку Program Files. Это может вызвать потерю настроек "
 "и/или незаконченных закачек."
 
 #. type: Content of: <html><body><h1>
 #: help/faq_install.html:20
-msgid "How do I uninstall DC++?"
-msgstr "Как мне удалить DC++?"
+msgid "How do I uninstall NoxDC++?"
+msgstr "Как мне удалить NoxDC++?"
 
 #. type: Content of: <html><body><p>
 #: help/faq_install.html:22
@@ -2992,27 +2993,27 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/faq_install.html:23
 msgid ""
-"If you didn't use the installer (you use the portable DC++ version): you can "
-"safely delete your DC++ directory, but be aware that adc://, adcs://, "
+"If you didn't use the installer (you use the portable NoxDC++ version): you "
+"can safely delete your NoxDC++ directory, but be aware that adc://, adcs://, "
 "dchub://, nmdcs:// and magnet: links will remain in the registry and will "
-"point to the nonexistent application. If you disable the <a po4a-"
-"id=0>Register with Windows to Handle adc://, adcs://, dchub://, nmdcs:// URL "
-"Links</a> and <a po4a-id=1>Register with Windows to Handle magnet: URI "
-"Links</a> options before removing DC++ then these registry settings will be "
-"also removed."
+"point to the nonexistent application. If you disable the <a "
+"po4a-id=0>Register with Windows to Handle adc://, adcs://, dchub://, "
+"nmdcs:// URL Links</a> and <a po4a-id=1>Register with Windows to Handle "
+"magnet: URI Links</a> options before removing NoxDC++ then these registry "
+"settings will be also removed."
 msgstr ""
 
 #. type: Content of: <html><body><p>
 #: help/faq_install.html:24
 msgid ""
-"If you want to move your settings, unfinished downloads and other DC++ data "
-"to another computer, follow the <a po4a-id=0>Settings files guide</a>."
+"If you want to move your settings, unfinished downloads and other NoxDC++ "
+"data to another computer, follow the <a po4a-id=0>Settings files guide</a>."
 msgstr ""
 
 #. type: Content of: <html><body><h1>
 #: help/faq_install.html:27
-msgid "How do I upgrade DC++?"
-msgstr "Как мне обновить DC++?"
+msgid "How do I upgrade NoxDC++?"
+msgstr "Как мне обновить NoxDC++?"
 
 #. type: Content of: <html><body><p>
 #: help/faq_install.html:29
@@ -3117,9 +3118,9 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/faq_mapping.html:13
 msgid ""
-"When DC++ detects a working NAT-PMP or UPnP implementation, it leverages it "
-"to automatically create the required port mappings and gather your external "
-"IP address; this allows DC++ to fully operate in Active mode."
+"When NoxDC++ detects a working NAT-PMP or UPnP implementation, it leverages "
+"it to automatically create the required port mappings and gather your "
+"external IP address; this allows NoxDC++ to fully operate in Active mode."
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -3128,11 +3129,11 @@ msgstr ""
 msgid ""
 "If you are unable to have your router support NAT-PMP or UPnP, follow the <a "
 "po4a-id=0>Manual port forwarding</a> guide for information on how to "
-"manually set up the ports that DC++ needs for its active mode."
+"manually set up the ports that NoxDC++ needs for its active mode."
 msgstr ""
 "Если Ваш маршрутизатор не проходит UPnP тест, следуйте инструкциям в "
 "руководстве <a po4a-id=0>Ручное перенаправление портов</a> для возможности "
-"использовать DC++ в активном режиме."
+"использовать NoxDC++ в активном режиме."
 
 #. type: Content of: <html><body><ul><li><ul><li><placeholder><a>
 #: help/faq_nosearch.html:9 help/index.html:129
@@ -3257,13 +3258,13 @@ msgstr ""
 #: help/faq_nosearch.html:54
 #, fuzzy
 msgid ""
-"If you still can't search (in passive mode) then probably your DC++ blocked "
-"by a software firewall. Please follow the <a po4a-id=0>guide how to unblock "
-"DC++ in firewalls and other types of security sofware</a>."
+"If you still can't search (in passive mode) then probably your NoxDC++ "
+"blocked by a software firewall. Please follow the <a po4a-id=0>guide how to "
+"unblock NoxDC++ in firewalls and other types of security sofware</a>."
 msgstr ""
 "Если вы всё-равно не можете искать (в пассивном режиме), тогда, вероятно ваш "
-"DC++ блокируется фаерволом. Следуйте указаниям <a po4a-id=0>Руководства по "
-"настройке фаервола</a>."
+"NoxDC++ блокируется фаерволом. Следуйте указаниям <a po4a-id=0>Руководства "
+"по настройке фаервола</a>."
 
 #. type: Content of: <html><body><ol><li>
 #: help/faq_nosearch.html:59
@@ -3361,10 +3362,10 @@ msgstr "O(ткрыть дополнительный слот если скоро
 
 #. type: Content of: <html><body><div><dl><dd>
 #: help/faq_plusplus_tag.html:43
-msgid "x = if total upload is below this value DC++ will open another slot"
+msgid "x = if total upload is below this value NoxDC++ will open another slot"
 msgstr ""
-"x = если суммарная отдача меньше этого значения, DC++ откроет дополнительный "
-"слот"
+"x = если суммарная отдача меньше этого значения, NoxDC++ откроет "
+"дополнительный слот"
 
 #. type: Content of: <html><body><div><dl><dd>
 #: help/faq_plusplus_tag.html:45
@@ -3431,7 +3432,7 @@ msgstr "Настройка активного режима"
 #. type: Content of: <html><body><p>
 #: help/faq_portforward.html:11
 msgid ""
-"In most cases DC++ should be able to automatically detect the appropriate "
+"In most cases NoxDC++ should be able to automatically detect the appropriate "
 "connection method for the user, however, there can still be cases when there "
 "are no ways to map the port automatically so a manual configuration required "
 "to achieve active mode. This FAQ gives detailed information how to set up "
@@ -3448,7 +3449,7 @@ msgstr ""
 #. type: Content of: <html><body><p><ul><li>
 #: help/faq_portforward.html:21
 #, fuzzy
-msgid "You're familiar with <a po4a-id=0>DC++ connectivity concepts</a>"
+msgid "You're familiar with <a po4a-id=0>NoxDC++ connectivity concepts</a>"
 msgstr "<a po4a-id=0>Соединения</a>"
 
 #. type: Content of: <html><body><p><ul><li>
@@ -3475,13 +3476,13 @@ msgstr ""
 #: help/faq_portforward.html:29
 #, fuzzy
 msgid ""
-"For DC++ to work properly in active mode, it requires access on <acronym "
+"For NoxDC++ to work properly in active mode, it requires access on <acronym "
 "po4a-id=0> TCP</acronym> and <acronym po4a-id=1>UDP</acronym> listening "
 "ports, as well as outgoing access on all ports for both TCP and UDP. If you "
 "are in a private network behind a NAT device the incoming information to the "
 "listening ports should be forwarded to the proper computer."
 msgstr ""
-"Чтобы DC++ работал правильно в активном режиме, требуется возможность "
+"Чтобы NoxDC++ работал правильно в активном режиме, требуется возможность "
 "прослушивания (приёма) соединений на <acronym po4a-id=0>TCP</acronym> и "
 "<acronym po4a-id=1>UDP</acronym> портах, так же, как и возможность исходящих "
 "соединений как на порты TCP, так и на порты UDP."
@@ -3507,13 +3508,13 @@ msgstr ""
 #: help/faq_portforward.html:40
 msgid ""
 "First you need to set up the router to forward the connections to the "
-"computer with DC++. This is could be called Port mapping, port redirecting, "
-"port forwarding or something like that in your router configuration.  Find "
-"out how to do this with your router / <acronym po4a-id=0>NAT</acronym> in "
-"the user manual came with your device."
+"computer with NoxDC++. This is could be called Port mapping, port "
+"redirecting, port forwarding or something like that in your router "
+"configuration.  Find out how to do this with your router / <acronym "
+"po4a-id=0>NAT</acronym> in the user manual came with your device."
 msgstr ""
 "Для начала вам нужно настроить маршрутизатор для перенаправления входящих "
-"соединений на компьютер с DC++. Это может называться \"Port mapping\", "
+"соединений на компьютер с NoxDC++. Это может называться \"Port mapping\", "
 "\"port redirecting\", \"port forwarding\" или каким-то похожим названием, в "
 "зависимости от настроек вашего маршрутизатора.  Выяснить как это делается с "
 "вашим маршрутизатором / <acronym po4a-id=0>NAT</acronym> можно в "
@@ -3542,27 +3543,27 @@ msgstr ""
 #: help/faq_portforward.html:52
 msgid ""
 "The IP that you are forwarding to should be the <b>internal</b> IP address "
-"of your computer running DC++.  It usually begins with <a po4a-id=0>"
-"\"192.168\", \"172.16.\" or \"10.x.\"</a>. To see your internal IP address "
-"go to the command prompt and type: <i>ipconfig</i> (Start Menu -&gt; Run -"
-"&gt; <i>cmd /k ipconfig</i>)"
+"of your computer running NoxDC++.  It usually begins with <a "
+"po4a-id=0>\"192.168\", \"172.16.\" or \"10.x.\"</a>. To see your internal IP "
+"address go to the command prompt and type: <i>ipconfig</i> (Start Menu -&gt; "
+"Run -&gt; <i>cmd /k ipconfig</i>)"
 msgstr ""
 "IP-адрес, на который вы перенаправляете порты, должен быть <b>внутренним</b> "
-"IP-адресом вашего компьютера, на котором запущен DC++.  Обычно он начинается "
-"с <a po4a-id=0>\"192.168\", \"172.16.\" или \"10.x.\"</a>. Чтобы посмотреть "
-"ваш внутренний IP-адрес запустите в командной строке: <i>ipconfig</i> (Меню "
-"Пуск -&gt; Выполнить -&gt; <i>cmd /k ipconfig</i>)"
+"IP-адресом вашего компьютера, на котором запущен NoxDC++.  Обычно он "
+"начинается с <a po4a-id=0>\"192.168\", \"172.16.\" или \"10.x.\"</a>. Чтобы "
+"посмотреть ваш внутренний IP-адрес запустите в командной строке: "
+"<i>ipconfig</i> (Меню Пуск -&gt; Выполнить -&gt; <i>cmd /k ipconfig</i>)"
 
 #. type: Content of: <html><body><ol><li>
 #: help/faq_portforward.html:57
 #, fuzzy
 msgid ""
-"When you have mapped the port(s) on the router, open up DC++ and go to <a "
+"When you have mapped the port(s) on the router, open up NoxDC++ and go to <a "
 "po4a-id=0>Manual configuration settings</a>.  Select <b>Active mode (I have "
 "no router / I have configured my router)</b>. In the port fields, enter the "
 "port number(s) that you forwarded on the router."
 msgstr ""
-"После настройки перенаправления портов на маршрутизаторе откройте DC++ и "
+"После настройки перенаправления портов на маршрутизаторе откройте NoxDC++ и "
 "перейдите в <a po4a-id=0>\"Настройки соединения\"</a>.  Выберите <b>Файрвол "
 "с ручн. переадр. порта</b>. В полях для портов укажите тот номер(а) "
 "порта(ов), который(е) вы настроили для перенаправления на маршрутизаторе."
@@ -3580,33 +3581,34 @@ msgstr ""
 #, fuzzy
 msgid ""
 "Active mode should now be working. For checking or troubleshooting if you "
-"have properly forwarded the port(s) to DC++, use <a po4a-id=0>www."
-"canyouseeme.org</a>. Make sure DC++ is open. Then, in the site, enter the "
-"port you're forwarded and click Check. If everything has been properly set "
-"up, the site should say Success. If you get an error message in red, then "
-"you need to double-check the port forwarding on the router, DC++ settings "
-"and possibly your <a po4a-id=1>built-in or 3rd party software firewall</a> "
-"settings."
+"have properly forwarded the port(s) to NoxDC++, use <a "
+"po4a-id=0>www.canyouseeme.org</a>. Make sure NoxDC++ is open. Then, in the "
+"site, enter the port you're forwarded and click Check. If everything has "
+"been properly set up, the site should say Success. If you get an error "
+"message in red, then you need to double-check the port forwarding on the "
+"router, NoxDC++ settings and possibly your <a po4a-id=1>built-in or 3rd "
+"party software firewall</a> settings."
 msgstr ""
 "Активный режим теперь должен работать. Для проверки или поиска "
-"неисправностей, если вы правильно настроили перенаправление портов для DC++, "
-"воспользуйтесь <a po4a-id=0>www.canyouseeme.org</a>.  Убедитесь, что DC++ "
-"запущен.  Далее на сайте введите порт, который хотите проверить, и нажмите "
-"Check. Если всё было настроено правильно, сайт должен сказать Success.  Если "
-"вы получили сообщение об ошибке красного цвета, вам следует ещё раз "
-"перепроверить перенаправление портов на маршрутизаторе, настройки DC++ и, "
-"возможно, настройки вашего <a po4a-id=1>программного брандмауэра</a>."
+"неисправностей, если вы правильно настроили перенаправление портов для "
+"NoxDC++, воспользуйтесь <a po4a-id=0>www.canyouseeme.org</a>.  Убедитесь, "
+"что NoxDC++ запущен.  Далее на сайте введите порт, который хотите проверить, "
+"и нажмите Check. Если всё было настроено правильно, сайт должен сказать "
+"Success.  Если вы получили сообщение об ошибке красного цвета, вам следует "
+"ещё раз перепроверить перенаправление портов на маршрутизаторе, настройки "
+"NoxDC++ и, возможно, настройки вашего <a po4a-id=1>программного "
+"брандмауэра</a>."
 
 #. type: Content of: <html><body><p>
 #: help/faq_portforward.html:70
 msgid ""
 "<u>TIP:</u>Before you fill out the required settings it may worth to check "
-"if DC++ is able to automatically detect some of the required parameters. To "
-"do this, go to the Connectivity pane in the Settings, enable <a po4a-id=0> "
-"automatic connectivity detection</a>, click 'Detect Now' and when the "
-"detection is finished click 'Edit detected settings'.  Depending on the "
-"results this way you may speed up setting up manual port forwarding if DC++ "
-"is able to detect any subset of the required settings."
+"if NoxDC++ is able to automatically detect some of the required parameters. "
+"To do this, go to the Connectivity pane in the Settings, enable <a "
+"po4a-id=0> automatic connectivity detection</a>, click 'Detect Now' and when "
+"the detection is finished click 'Edit detected settings'.  Depending on the "
+"results this way you may speed up setting up manual port forwarding if "
+"NoxDC++ is able to detect any subset of the required settings."
 msgstr ""
 
 #. type: Content of: <html><body><h2>
@@ -3620,57 +3622,58 @@ msgid ""
 "If you have problems finding the correct port forwarding settings in your "
 "gateway setup you may get detailed help, how-to guide and screen shots for "
 "various router models at <a po4a-id=0>www.portforward.com</a>. There is a "
-"huge list of models there, click on your model name, then select DC++ from "
-"the list of applications. An interactive guide will appear to help you how "
-"to access your router's configuration page and how to set up port forwarding "
-"for DC++."
+"huge list of models there, click on your model name, then select NoxDC++ "
+"from the list of applications. An interactive guide will appear to help you "
+"how to access your router's configuration page and how to set up port "
+"forwarding for NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><p>
 #: help/faq_portforward.html:83
 msgid ""
-"If active mode is working for a while, but <u>the next time when you use DC+"
-"+</u>, you only get <i>Connection Timeout</i>s or no results when searching, "
-"your IP (either <b>external</b> or <b>internal</b>) is likely to have "
-"changed. Of course you can update your IP settings manually each time they "
-"changed, but there are better solutions to avoid constant IP address updates:"
+"If active mode is working for a while, but <u>the next time when you use "
+"NoxDC++</u>, you only get <i>Connection Timeout</i>s or no results when "
+"searching, your IP (either <b>external</b> or <b>internal</b>) is likely to "
+"have changed. Of course you can update your IP settings manually each time "
+"they changed, but there are better solutions to avoid constant IP address "
+"updates:"
 msgstr ""
-"Если активный режим работает некоторое время, а <u>при следующем запуске DC+"
-"+</u> только ошибки <i>Таймаут соединения</i>, или не получаете результатов "
-"поиска, значит у вас, вероятно, поменялся IP-адрес (<b>внешний</b> или "
-"<b>внутренний</b>). Конечно, вы можете обновлять настройку IP-адреса вручную "
-"каждый раз, когда он поменялся, однако есть лучшее решение для борьбы с "
-"постоянной сменой IP-адреса:"
+"Если активный режим работает некоторое время, а <u>при следующем запуске "
+"NoxDC++</u> только ошибки <i>Таймаут соединения</i>, или не получаете "
+"результатов поиска, значит у вас, вероятно, поменялся IP-адрес "
+"(<b>внешний</b> или <b>внутренний</b>). Конечно, вы можете обновлять "
+"настройку IP-адреса вручную каждый раз, когда он поменялся, однако есть "
+"лучшее решение для борьбы с постоянной сменой IP-адреса:"
 
 #. type: Content of: <html><body><ul><li>
 #: help/faq_portforward.html:88
 #, fuzzy
 msgid ""
 "If you find the external IP is constantly changing, you can sign up to a "
-"free dynamic DNS service such as <a po4a-id=0>No-IP</a> or <a po4a-"
-"id=1>FreeDNS</a> and put your dynamic DNS address into the External / WAN IP "
-"field in DC++ <a po4a-id=2>Connection Settings</a>. Each DDNS provider has a "
-"downloadable IP updater software what updates the dynamic name service with "
-"your latest IP. Make sure you download, configure and run this program while "
-"using DC++. Many router models have DDNS client software included for "
-"specific DDNS provider(s) so it worth a check in your router configurations "
-"before choosing a provider. After you setup the built-in DDNS client you "
-"won't need to run any IP updater software, your router will automatically "
-"take care of updating your DNS name."
+"free dynamic DNS service such as <a po4a-id=0>No-IP</a> or <a "
+"po4a-id=1>FreeDNS</a> and put your dynamic DNS address into the External / "
+"WAN IP field in NoxDC++ <a po4a-id=2>Connection Settings</a>. Each DDNS "
+"provider has a downloadable IP updater software what updates the dynamic "
+"name service with your latest IP. Make sure you download, configure and run "
+"this program while using NoxDC++. Many router models have DDNS client "
+"software included for specific DDNS provider(s) so it worth a check in your "
+"router configurations before choosing a provider. After you setup the "
+"built-in DDNS client you won't need to run any IP updater software, your "
+"router will automatically take care of updating your DNS name."
 msgstr ""
 "Если вы выяснили, что ваш внешний IP-адрес постоянно меняется, вы можете "
 "подписаться на бесплатный сервис, предоставляющий динамический DNS, например "
 "<a po4a-id=0>No-IP</a> , <a po4a-id=1>Dynip</a> или <a po4a-id=2>DynDns</a> "
 "и поместить ваш динамический (будет выглядеть как доменное имя) адрес в поле "
-"\"Внешний/WAN IP\" в DC++ в <a po4a-id=3>\"Настройках соединения\"</a>. У "
+"\"Внешний/WAN IP\" в NoxDC++ в <a po4a-id=3>\"Настройках соединения\"</a>. У "
 "любого поставщика DDNS можно загрузить программу, которая будет обновлять "
 "ваш динамический адрес вашим последним актуальным адресом. Убедитесь, что "
 "эта программа загружена, настроена и работает в то время, как у вас запущен "
-"DC++. Многие модели маршрутизаторов имеют встроенное клиентское программное "
-"обеспечение для работы с каким-то конкретным поставщиком DDNS, так что имеет "
-"смысл сначала проверить возможности вашего маршрутизатора, а уж потом "
-"выбирать поставщика. После настройки встроенного DDNS-клиента вам не "
-"придётся запускать какие-либо программы у себя на компьютере, ваш "
+"NoxDC++. Многие модели маршрутизаторов имеют встроенное клиентское "
+"программное обеспечение для работы с каким-то конкретным поставщиком DDNS, "
+"так что имеет смысл сначала проверить возможности вашего маршрутизатора, а "
+"уж потом выбирать поставщика. После настройки встроенного DDNS-клиента вам "
+"не придётся запускать какие-либо программы у себя на компьютере, ваш "
 "маршрутизатор автоматически позаботится об обновлении вашего DDNS имени."
 
 #. type: Content of: <html><body><ul><li>
@@ -3710,12 +3713,12 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/faq_portforward.html:97
 msgid ""
-"Besides normal file transfers DC++ is capable of <a po4a-id=0>secure</a> (<a "
-"po4a-id=1>SSL encrypted</a>) way of receiving and transmitting files on ADC "
-"hubs. If you're able to download in NMDC hubs but not in ADC ones then most "
-"probably you have a problem with the secure transfer port. You should check "
-"if the secure transfer port is forwarded correctly to be able to download "
-"from ADC users who have secure transfers enabled."
+"Besides normal file transfers NoxDC++ is capable of <a po4a-id=0>secure</a> "
+"(<a po4a-id=1>SSL encrypted</a>) way of receiving and transmitting files on "
+"ADC hubs. If you're able to download in NMDC hubs but not in ADC ones then "
+"most probably you have a problem with the secure transfer port. You should "
+"check if the secure transfer port is forwarded correctly to be able to "
+"download from ADC users who have secure transfers enabled."
 msgstr ""
 
 #. type: Content of: <html><body><ul><li><ul><li><placeholder><a>
@@ -3734,11 +3737,11 @@ msgstr ""
 #. type: Content of: <html><body><ul><li>
 #: help/faq_secret.html:13
 msgid ""
-"If DC++ receives \"banned\" during the login phase, it'll stop automatically "
-"reconnecting"
+"If NoxDC++ receives \"banned\" during the login phase, it'll stop "
+"automatically reconnecting"
 msgstr ""
-"Если DC++ получает статус \"забанен\" во время захода на хаб, он прекращает "
-"переподключаться автоматически."
+"Если NoxDC++ получает статус \"забанен\" во время захода на хаб, он "
+"прекращает переподключаться автоматически."
 
 #. type: Content of: <html><body><ul><li>
 #: help/faq_secret.html:14
@@ -3751,8 +3754,8 @@ msgstr ""
 #: help/faq_secret.html:15
 #, fuzzy
 msgid ""
-"Pressing the Shift key on startup will prevent DC++ from reopening previous "
-"hub windows."
+"Pressing the Shift key on startup will prevent NoxDC++ from reopening "
+"previous hub windows."
 msgstr ""
 "Нажатие Shift при запуске предотвратит от автоматического соединения с "
 "хабами."
@@ -3775,7 +3778,7 @@ msgstr "Вы можете перетащить закладки в любую п
 #. type: Content of: <html><body><ul><li>
 #: help/faq_secret.html:18
 msgid ""
-"You can drag and drop text to and from any input boxes of the DC++ user "
+"You can drag and drop text to and from any input boxes of the NoxDC++ user "
 "interface and between any other capable Windows application."
 msgstr ""
 
@@ -3828,25 +3831,25 @@ msgstr ""
 
 #. type: Content of: <html><body><ul><li><ul><li><placeholder><a>
 #: help/faq_settings_files.html:9 help/index.html:136
-msgid "DC++ settings files guide"
-msgstr "Справочник по файлам настройки DC++"
+msgid "NoxDC++ settings files guide"
+msgstr "Справочник по файлам настройки NoxDC++"
 
 #. type: Content of: <html><body><p>
 #: help/faq_settings_files.html:10
 msgid ""
-"Unlike most of the applications DC++ does not use the Windows Registry to "
+"Unlike most of the applications NoxDC++ does not use the Windows Registry to "
 "store its settings. Instead, most of the settings and application data are "
-"saved into individual files. Settings are stored in various files in <a po4a-"
-"id=0>XML</a> format. This is a real advantage since XML files can be opened "
-"with any text editor so in case of any problems the settings are accessible "
-"outside of the program as well."
+"saved into individual files. Settings are stored in various files in <a "
+"po4a-id=0>XML</a> format. This is a real advantage since XML files can be "
+"opened with any text editor so in case of any problems the settings are "
+"accessible outside of the program as well."
 msgstr ""
-"В отличие от большинства приложений, DC++ не использует реестр Windows для "
-"хранения своих параметров. Вместо этого большинство параметров и данных "
-"хранятся в отдельных файлах. Параметры хранятся в файлах формата <a po4a-"
-"id=0>XML</a>. Это реальное преимущество, поскольку файлы XML можно открывать "
-"в любом текстовом редакторе, так что при возникновения каких-либо проблем "
-"параметры можно изменить, не запуская программы."
+"В отличие от большинства приложений, NoxDC++ не использует реестр Windows "
+"для хранения своих параметров. Вместо этого большинство параметров и данных "
+"хранятся в отдельных файлах. Параметры хранятся в файлах формата <a "
+"po4a-id=0>XML</a>. Это реальное преимущество, поскольку файлы XML можно "
+"открывать в любом текстовом редакторе, так что при возникновения каких-либо "
+"проблем параметры можно изменить, не запуская программы."
 
 #. type: Content of: <html><body><p>
 #: help/faq_settings_files.html:11
@@ -3861,30 +3864,30 @@ msgstr ""
 
 #. type: Content of: <html><body><h2>
 #: help/faq_settings_files.html:13
-msgid "What are the different DC++ settings files for?"
-msgstr "Для чего нужны различные файлы c настройками DC++?"
+msgid "What are the different NoxDC++ settings files for?"
+msgstr "Для чего нужны различные файлы c настройками NoxDC++?"
 
 #. type: Content of: <html><body><p>
 #: help/faq_settings_files.html:14
 msgid ""
-"DC++ has many files in purpose of store its different kinds of application "
-"data and settings. Here's the complete list of settings files created and "
-"used by DC++:"
+"NoxDC++ has many files in purpose of store its different kinds of "
+"application data and settings. Here's the complete list of settings files "
+"created and used by NoxDC++:"
 msgstr ""
-"Для хранения различных данных и параметров DC++ использует множество файлов. "
-"Вот полный список файлов с настройками, создаваемых и используемых "
-"программой DC++:"
+"Для хранения различных данных и параметров NoxDC++ использует множество "
+"файлов. Вот полный список файлов с настройками, создаваемых и используемых "
+"программой NoxDC++:"
 
 #. type: Content of: <html><body><dl><dd>
 #: help/faq_settings_files.html:17
 msgid ""
-"This is the main settings file of DC++, it stores everything what you can "
+"This is the main settings file of NoxDC++, it stores everything what you can "
 "set in the Settings dialog including the list of shared folders.  "
 "Additionally it stores all the visibility settings of the GUI, size and "
 "position of columns and window splitters and the list of recently opened "
 "windows."
 msgstr ""
-"Это основной файл с настройками DC++. В нём хранится всё, что вы можете "
+"Это основной файл с настройками NoxDC++. В нём хранится всё, что вы можете "
 "изменить в разделе Настройки, включая список общих папок. В добавок в нём "
 "хранятся настройки пользовательского интерфейса, размер и положение колонок "
 "и разделителей, а также список недавно открытых окон."
@@ -3949,7 +3952,7 @@ msgstr ""
 #: help/faq_settings_files.html:35
 msgid ""
 "This file is accessed only at startup and it stores information about where "
-"should DC++ find the rest of the settings files. It also determines the "
+"should NoxDC++ find the rest of the settings files. It also determines the "
 "default path of the <a po4a-id=0>default finished and unfinished download "
 "folders</a>."
 msgstr ""
@@ -3957,11 +3960,11 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/faq_settings_files.html:37
 msgid ""
-"Note that the information above is vaild for the most recent versions of DC+"
-"+. Older versions may miss some files or behave otherwise."
+"Note that the information above is vaild for the most recent versions of "
+"NoxDC++. Older versions may miss some files or behave otherwise."
 msgstr ""
 "Заметьте, что вышеизложенная информация верна только для самых последних "
-"версий  DC++. Старшие версии могут вести себя иначе или в них может "
+"версий  NoxDC++. Старшие версии могут вести себя иначе или в них может "
 "недоставать некоторых файлов."
 
 #. type: Content of: <html><body><h2>
@@ -3972,43 +3975,43 @@ msgstr "Где находятся фалы установок?"
 #. type: Content of: <html><body><p>
 #: help/faq_settings_files.html:40
 msgid ""
-"There are the three possible locations of DC++ settings files (the most "
+"There are the three possible locations of NoxDC++ settings files (the most "
 "probable location listed first):"
 msgstr ""
-"Всего возможно три местонахождения файлов с настройками DC++ (наиболее "
+"Всего возможно три местонахождения файлов с настройками NoxDC++ (наиболее "
 "вероятное приведено первым):"
 
 #. type: Content of: <html><body><ol><li><p>
 #: help/faq_settings_files.html:42
 msgid ""
-"The DC++ subfolder of the Application Data directory of your user profile. "
-"This is the most probable location of the settings files if you used the "
-"installer (.exe) to install or upgrade your DC++. In a typical case the path "
-"is"
+"The NoxDC++ subfolder of the Application Data directory of your user "
+"profile. This is the most probable location of the settings files if you "
+"used the installer (.exe) to install or upgrade your NoxDC++. In a typical "
+"case the path is"
 msgstr ""
-"Подпапка DC++ папки Application Data вашего пользовательского профиля. Это "
-"наиболее вероятное место файлов с настройками, если для установки или "
+"Подпапка NoxDC++ папки Application Data вашего пользовательского профиля. "
+"Это наиболее вероятное место файлов с настройками, если для установки или "
 "обнвления программы вы пользвались установщиком (.exe). В типичном случае "
 "путь -"
 
 #. type: Content of: <html><body><ol><li><ul><li>
 #: help/faq_settings_files.html:45
 #, fuzzy
-msgid "<i>C:\\Users\\[your username]\\AppData\\Roaming\\DC++\\</i>"
+msgid "<i>C:\\Users\\[your username]\\AppData\\Roaming\\NoxDC++\\</i>"
 msgstr ""
-"<i>C:\\Users\\[ваше пользовательское имя]\\AppData\\Roaming\\DC++\\</i> в "
+"<i>C:\\Users\\[ваше пользовательское имя]\\AppData\\Roaming\\NoxDC++\\</i> в "
 "случае <u>Windows Vista или Windows 7</u>."
 
 #. type: Content of: <html><body><ol><li>
 #: help/faq_settings_files.html:49
 msgid ""
-"The same folder where the DC++ executable (DCPlusPlus.exe) resides. This is "
-"will be the default location of the settings files if you picked the zipped "
-"archive (portable) version from the download page."
+"The same folder where the NoxDC++ executable (NoxDCPlusPlus.exe) resides. "
+"This is will be the default location of the settings files if you picked the "
+"zipped archive (portable) version from the download page."
 msgstr ""
-"Та же папка, где находится исполняемый файл DC++ (DCPlusPlus.exe). Она будет "
-"местом по-умолчанию для файлов с настройками, если на странице загрузки вы "
-"выбрали упакованную архивную (переносную) версию."
+"Та же папка, где находится исполняемый файл NoxDC++ (NoxDCPlusPlus.exe). Она "
+"будет местом по-умолчанию для файлов с настройками, если на странице "
+"загрузки вы выбрали упакованную архивную (переносную) версию."
 
 #. type: Content of: <html><body><ol><li>
 #: help/faq_settings_files.html:50
@@ -4041,11 +4044,11 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/faq_settings_files.html:54
 msgid ""
-"Note that the information above is vaild for the most recent versions of DC+"
-"+. Older versions may behave otherwise."
+"Note that the information above is vaild for the most recent versions of "
+"NoxDC++. Older versions may behave otherwise."
 msgstr ""
-"Заметьте, что информация, приведённая выше, верна для последних версий DC++. "
-"Поведение более старых версий может отличаться."
+"Заметьте, что информация, приведённая выше, верна для последних версий "
+"NoxDC++. Поведение более старых версий может отличаться."
 
 #. type: Content of: <html><body><h2>
 #: help/faq_settings_files.html:56
@@ -4058,12 +4061,12 @@ msgstr ""
 msgid ""
 "In short, backup the settings files listed above, and then in the new "
 "installation, copy all of them to the same location where you've found them. "
-"If you place them to the correct location, DC++ will automatically use them. "
-"This can be done by the following easy steps:"
+"If you place them to the correct location, NoxDC++ will automatically use "
+"them. This can be done by the following easy steps:"
 msgstr ""
 "Вкратце, сохраните файлы настроек, которые перечислены выше, а затем, после "
 "новой установки, скопируйте их назад в те же папки, где они находились "
-"раньше. Если вы скопируете файлы настроек в правильную папку, то DC++ сам "
+"раньше. Если вы скопируете файлы настроек в правильную папку, то NoxDC++ сам "
 "автоматически станет их использовать. Все это можно сделать в несколько "
 "простых этапов:"
 
@@ -4086,62 +4089,63 @@ msgstr ""
 #. type: Content of: <html><body><ol><li>
 #: help/faq_settings_files.html:61
 msgid ""
-"Install DC++ to the new operating system. Run it once so it'll create the "
+"Install NoxDC++ to the new operating system. Run it once so it'll create the "
 "necessary folders."
 msgstr ""
-"Установите DC++ в новой операционной системе. Запустите приложение, чтобы "
+"Установите NoxDC++ в новой операционной системе. Запустите приложение, чтобы "
 "оно могло создать необходимые папки."
 
 #. type: Content of: <html><body><ol><li>
 #: help/faq_settings_files.html:62
-msgid "Close DC++!"
-msgstr "Закройте DC++!"
+msgid "Close NoxDC++!"
+msgstr "Закройте NoxDC++!"
 
 #. type: Content of: <html><body><ol><li>
 #: help/faq_settings_files.html:63
 msgid ""
-"If you <u>used the installer (.exe)</u> to install DC++ then place your "
-"archived settings files to the DC++ subfolder in Application Data directory "
-"of your <u>user profile</u> (see the exact path for your OS above). If you "
-"downloaded the <u>zipped binary of DC++</u> (.zip, portable version) then "
-"place your archived settings files to <u>the folder where you unpacked</u> "
-"the binary. If it asks then overwrite the default files with your archived "
-"ones."
+"If you <u>used the installer (.exe)</u> to install NoxDC++ then place your "
+"archived settings files to the NoxDC++ subfolder in Application Data "
+"directory of your <u>user profile</u> (see the exact path for your OS "
+"above). If you downloaded the <u>zipped binary of NoxDC++</u> (.zip, "
+"portable version) then place your archived settings files to <u>the folder "
+"where you unpacked</u> the binary. If it asks then overwrite the default "
+"files with your archived ones."
 msgstr ""
-"Если вы <u>использовали установочный файл (.exe)</u> для инсталяции DC++, то "
-"тогда просто поместите сохраненые ранее файлы настроек DC++ в подпапки в "
-"директории Application Data вашей <u>учетной записи</u> (для конкретной ОС "
+"Если вы <u>использовали установочный файл (.exe)</u> для инсталяции NoxDC++, "
+"то тогда просто поместите сохраненые ранее файлы настроек NoxDC++ в подпапки "
+"в директории Application Data вашей <u>учетной записи</u> (для конкретной ОС "
 "смотрите путь к папке выше). Если же вы скачали <u>архивированные исходники "
-"DC++</u> (.zip, портативная версия), тогда поместите сохраненые ранее файлы "
-"настроек в <u>папку, куда вы разархивировали</u> исходники. Если вам "
+"NoxDC++</u> (.zip, портативная версия), тогда поместите сохраненые ранее "
+"файлы настроек в <u>папку, куда вы разархивировали</u> исходники. Если вам "
 "предложат перезаписать уже существующие файлы, то соглашайтесь."
 
 #. type: Content of: <html><body><ol><li>
 #: help/faq_settings_files.html:64
-msgid "Restart DC++. You're done."
-msgstr "Перезагрузите DC++"
+msgid "Restart NoxDC++. You're done."
+msgstr "Перезагрузите NoxDC++"
 
 #. type: Content of: <html><body><p>
 #: help/faq_settings_files.html:66
 #, fuzzy
 msgid ""
-"<u>Warning</u>: do not unpack the portable (zipped) version of DC++ under "
+"<u>Warning</u>: do not unpack the portable (zipped) version of NoxDC++ under "
 "the Program Files folder unless you have the UAC service completely "
 "disabled. Doing so may cause loss of settings and/or unfinished downloads "
 "due to <a po4a-id=0>Microsoft's User Account Control Data Redirection "
 "technology</a>."
 msgstr ""
-"<u>Предупреждение</u>: не распаковывайте портативную (zipped) версию DC++ в "
-"папку Program Files, если вы используете <u>Windows Vista или более позднюю "
-"версию</u>, в случае если вы не отключили полностью UAC . В противном случае "
-"вы можете потерять сохраненные настройки и/или незавершенный загрузки, из-за "
-"<a po4a-id=0>Microsoft's Data Redirection technology</a>."
+"<u>Предупреждение</u>: не распаковывайте портативную (zipped) версию NoxDC++ "
+"в папку Program Files, если вы используете <u>Windows Vista или более "
+"позднюю версию</u>, в случае если вы не отключили полностью UAC . В "
+"противном случае вы можете потерять сохраненные настройки и/или "
+"незавершенный загрузки, из-за <a po4a-id=0>Microsoft's Data Redirection "
+"technology</a>."
 
 #. type: Content of: <html><body><h2>
 #: help/faq_settings_files.html:68
 msgid ""
 "How do I move my incomplete downloads, plugins configuration and other "
-"(temporary) data of DC++ to another installation?"
+"(temporary) data of NoxDC++ to another installation?"
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -4149,20 +4153,20 @@ msgstr ""
 msgid ""
 "To be able to continue your unfinished downloads you must copy the "
 "unfinished (.dctmp) files to the new installation. The location of these "
-"files depend on the <a po4a-id=0>Unfinished downloads directory settings</"
-"a>. You must put the unfinished files to the default unfinished folder of "
-"the new DC++ installation or copy them to any folder you like and set it as "
-"a directory for <a po4a-id=1>Unfinished downloads</a> in DC++ settings. "
-"Close DC++ while you copy the files!"
+"files depend on the <a po4a-id=0>Unfinished downloads directory "
+"settings</a>. You must put the unfinished files to the default unfinished "
+"folder of the new NoxDC++ installation or copy them to any folder you like "
+"and set it as a directory for <a po4a-id=1>Unfinished downloads</a> in "
+"NoxDC++ settings. Close NoxDC++ while you copy the files!"
 msgstr ""
 "Для того, чтобы продолжить незаконченные загрузки, вы должны скопировать "
 "файлы незавершенных загрузок (.dctmp) в новую папку с программой. "
 "Местонахождение этих файлов зависит от <a po4a-id=0>настройки Папка для "
 "незавершенных загрузок</a>. Вы должны скопировать файлы незавершенных "
-"загрузок в стандартную папку незавершенных загрузок новой версии DC++ или же "
-"скопировать их в любую нужную вам папку, а затем выбрать эту директорию в <a "
-"po4a-id=1>Незавершенные загрузки</a> в настройках DC++. Не забудьте выйти из "
-"DC++ при копировании файлов!"
+"загрузок в стандартную папку незавершенных загрузок новой версии NoxDC++ или "
+"же скопировать их в любую нужную вам папку, а затем выбрать эту директорию в "
+"<a po4a-id=1>Незавершенные загрузки</a> в настройках NoxDC++. Не забудьте "
+"выйти из NoxDC++ при копировании файлов!"
 
 #. type: Content of: <html><body><p>
 #: help/faq_settings_files.html:70
@@ -4209,25 +4213,25 @@ msgid ""
 "some of your old hublists with the new installation (they can be permanently "
 "unavailable, discontinued, etc...). To avoid loss of your favourite hublists "
 "you can copy their cached versions. You can find them in in a subfolder "
-"named 'HubLists' located at the DC++ temporary data folder (see below)."
+"named 'HubLists' located at the NoxDC++ temporary data folder (see below)."
 msgstr ""
 "<u>Кешированные списки хабов</u> : имеется возможность не скачивать заново "
 "ваши старые списки хабов в новую установку (к тому же, они могут быть "
 "недоступны, отключены и т.д.). Достаточно скопировать ваш кешированный "
 "список хабов. Вы можете найти их в директории 'HubLists', расположенной в "
-"папке временных файлов DC++ (смотри ниже)."
+"папке временных файлов NoxDC++ (смотри ниже)."
 
 #. type: Content of: <html><body><ul><li>
 #: help/faq_settings_files.html:75
 msgid ""
 "<u>Saved filelists</u> : if you keep downloaded filelists you can move them "
 "as well. Just copy the contents of the subfolder named 'FileLists' located "
-"at the DC++ temporary data folder (see below)."
+"at the NoxDC++ temporary data folder (see below)."
 msgstr ""
 "<u>Сохраненный список файлов</u> : если у вас есть список загруженных "
 "файлов, то вы можете перенести его в новую установку. Просто скопируйте "
-"содержимое директории 'FileLists' расположенной в папке временных файлов DC+"
-"+ (смотри ниже)."
+"содержимое директории 'FileLists' расположенной в папке временных файлов "
+"NoxDC++ (смотри ниже)."
 
 #. type: Content of: <html><body><ul><li>
 #: help/faq_settings_files.html:76
@@ -4270,9 +4274,9 @@ msgstr ""
 #. type: Content of: <html><body><ul><li><ul><li>
 #: help/faq_settings_files.html:84
 #, fuzzy
-msgid "<i>C:\\Users\\[your username]\\AppData\\Local\\DC++\\</i>"
+msgid "<i>C:\\Users\\[your username]\\AppData\\Local\\NoxDC++\\</i>"
 msgstr ""
-"<i>C:\\Users\\[Имя пользователя]\\AppData\\Local\\DC++\\</i> в <u>Windows "
+"<i>C:\\Users\\[Имя пользователя]\\AppData\\Local\\NoxDC++\\</i> в <u>Windows "
 "Vista или Windows 7</u>."
 
 #. type: Content of: <html><body><h1>
@@ -4368,10 +4372,10 @@ msgid ""
 "all support upload limiting.  This type of speed limiting <i>only</i> "
 "restricts the uploading of files, including user lists. It does not limit "
 "chat, private messages, or searches. From version 0.760 DC++ also has "
-"internal file transfer limiting capability. If enabled, DC++ shows the "
+"internal file transfer limiting capability. If enabled, NoxDC++ shows the "
 "upload limiting rate in the <a po4a-id=0>Connection coloumn</a> of a hub's "
 "user list. Other (older) clients may show this value in L: or B: part of the "
-"<a po4a-id=1>DC++ tag</a>."
+"<a po4a-id=1>NoxDC++ tag</a>."
 msgstr ""
 "Часто люди с ограниченными возможностями по скорости передачи файлов "
 "вынуждены устанавливать соотношение загрузки и отдачи файлов. (например, "
@@ -4394,8 +4398,8 @@ msgstr ""
 "Пользователи так же могут использовать сторонние программы для ограничения "
 "скорости трафика. Этот тип ограничения скорости будет влиять на все загрузки "
 "пользователя, поиск, чат и т.д. Так как данный тип ограничения не регулирует "
-"скорость загрузки:отгрузки данных, то он нарушает условия использования DC+"
-"+. За необычайно медленную передачу файлов - 1 кбит/сек или меньше - "
+"скорость загрузки:отгрузки данных, то он нарушает условия использования NoxDC++"
+". За необычайно медленную передачу файлов - 1 кбит/сек или меньше - "
 "<b>могут</b> последовать штрафы."
 
 #. type: Content of: <html><body><ol><li>
@@ -4495,7 +4499,7 @@ msgstr "Медленная загрузка с любого пользовате
 
 #. type: Content of: <html><body><p>
 #: help/faq_slowdownload.html:97
-msgid "Slow downloads within DC++ may be caused by the following:"
+msgid "Slow downloads within NoxDC++ may be caused by the following:"
 msgstr ""
 
 #. type: Content of: <html><body><ol><li>
@@ -4539,7 +4543,7 @@ msgid ""
 "<a po4a-id=0> DDoS flood</a> attempt and tries to defend your computer from "
 "it.  Try to disable or even uninstall these applications temporarily and "
 "test your downloads again.  If it helps refer the application's "
-"documentation how to make exception rules for DC++.  If you have a router "
+"documentation how to make exception rules for NoxDC++.  If you have a router "
 "its also possible that it has some anti-DDoS or flood protection feature and "
 "it may enabled by default. Check the router's documentation or configuration "
 "page for a possible option of this kind."
@@ -4579,10 +4583,10 @@ msgstr ""
 msgid ""
 "If you aren't allowed to use upload limiting you can also experiment with "
 "changing the size of <a po4a-id=0>Socket Write Buffer</a> in Experts Only "
-"panel of DC++ settings. It defaults to 8 KiB and you can try to change it to "
-"a smaller value. You should specify the value in bytes and you may have to "
-"try several values to test what size suits your connection best. Note that "
-"you should restart DC++ to changes take effect."
+"panel of NoxDC++ settings. It defaults to 8 KiB and you can try to change it "
+"to a smaller value. You should specify the value in bytes and you may have "
+"to try several values to test what size suits your connection best. Note "
+"that you should restart NoxDC++ to changes take effect."
 msgstr ""
 
 #. type: Content of: <html><body><ol><li>
@@ -4609,7 +4613,8 @@ msgstr ""
 
 #. type: Content of: <html><body><h1>
 #: help/faq_unblock.html:10
-msgid "How to unblock DC++ in firewalls and other installed security software?"
+msgid ""
+"How to unblock NoxDC++ in firewalls and other installed security software?"
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -4618,20 +4623,21 @@ msgid ""
 "Under Windows, using security software and certain operating system features "
 "to prevent the computer from various attacks and security hazards is a "
 "common and highly recommended practice. However, any misconfigured security "
-"feature can cause cause problems using DC++ ranging from partial feature "
+"feature can cause cause problems using NoxDC++ ranging from partial feature "
 "blocking to a complety blocked network access.  If you experience connection "
 "problems (can't connect to <b>any</b> hub or download <b>any</b> hublist, "
 "file transfers aren't possible in any direction, <b>neither downloads nor "
 "uploads</b>)  <u>while your other installed programs are able to access the "
-"Internet without problems</u> then it's possible that something blocks DC++."
+"Internet without problems</u> then it's possible that something blocks "
+"NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><p>
 #: help/faq_unblock.html:21
 msgid ""
 "Whether it is the operating system's built-in firewall or any installed 3rd "
-"party security software that keeps DC++ from work, you must find out why's "
-"the blocking and how to unblock DC++."
+"party security software that keeps NoxDC++ from work, you must find out "
+"why's the blocking and how to unblock NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><h2>
@@ -4643,8 +4649,8 @@ msgstr "Блокировка портов"
 #. type: Content of: <html><body><p>
 #: help/faq_unblock.html:25
 msgid ""
-"You might suspect that DC++ is blocked if you experience any combination of "
-"the following:"
+"You might suspect that NoxDC++ is blocked if you experience any combination "
+"of the following:"
 msgstr ""
 
 #. type: Content of: <html><body><ul><li>
@@ -4670,7 +4676,7 @@ msgstr ""
 
 #. type: Content of: <html><body><ul><li>
 #: help/faq_unblock.html:31
-msgid "cannot start DC++ itself at all"
+msgid "cannot start NoxDC++ itself at all"
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -4694,16 +4700,16 @@ msgstr ""
 msgid ""
 "<u>Important:</u> If you have problems with <b>searches and/or file "
 "downloads only</b>, while uploads and other functions are working properly "
-"then most likely the problem is with the <a po4a-id=0>connectivity settings</"
-"a> instead. While it does not hurt to go on with this FAQ and check if DC++ "
-"is properly allowed in various places, if the case above applies to you, you "
-"may solve the problem sooner if you follow the <a po4a-id=1>Connection setup "
-"guide</a> instead."
+"then most likely the problem is with the <a po4a-id=0>connectivity "
+"settings</a> instead. While it does not hurt to go on with this FAQ and "
+"check if NoxDC++ is properly allowed in various places, if the case above "
+"applies to you, you may solve the problem sooner if you follow the <a "
+"po4a-id=1>Connection setup guide</a> instead."
 msgstr ""
 
 #. type: Content of: <html><body><h2>
 #: help/faq_unblock.html:47
-msgid "What OS components or software can block DC++?"
+msgid "What OS components or software can block NoxDC++?"
 msgstr ""
 
 #. type: Content of: <html><body><ul><li>
@@ -4767,8 +4773,8 @@ msgstr ""
 #: help/faq_unblock.html:67
 msgid ""
 "If the above doesn't help its wise to enable logging of packets that the "
-"firewall drops for troubleshooting DC++ (or any other applications') access. "
-"To do this,"
+"firewall drops for troubleshooting NoxDC++ (or any other applications') "
+"access. To do this,"
 msgstr ""
 
 #. type: Content of: <html><body><p><ul><li>
@@ -4781,7 +4787,7 @@ msgstr ""
 
 #. type: Content of: <html><body><h2>
 #: help/faq_unblock.html:74
-msgid "Unblock DC++ in various 3rd party security software"
+msgid "Unblock NoxDC++ in various 3rd party security software"
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -4790,26 +4796,26 @@ msgstr ""
 msgid ""
 "The method for unblocking programs in 3rd party security software varies "
 "from product to product.  Check the program's help or manual for proper "
-"instructions. The best general practice is to exit DC++ and remove ALL the "
-"rules for DC++ in the appropriate configuration place of your security "
-"software. If you run a complete security suite you may have to unblock DC++ "
-"in more parts of the application (eg. in the firewall part and the "
-"application control part)."
+"instructions. The best general practice is to exit NoxDC++ and remove ALL "
+"the rules for NoxDC++ in the appropriate configuration place of your "
+"security software. If you run a complete security suite you may have to "
+"unblock NoxDC++ in more parts of the application (eg. in the firewall part "
+"and the application control part)."
 msgstr ""
 "Конкретный способ разблокирования программ в брандмауэрах меняется от "
 "продукта к продукту. Для получения инструкций проверьте раздел помощи или "
-"руководство вашего брандмауэра. Лучший способ – выйти из DC++ и удалить ВСЕ "
-"правила для DC++ в конфигурации брандмауэра. В большинстве случаев во время "
-"следующего запуска DC++, будет показано всплывающее окно, где вы сможете "
-"отменить блокировку DC++. Вы можете найти инструкции по конфигурации для "
-"некоторых популярных брандмауэров <a po4a-id=0>здесь</a>."
+"руководство вашего брандмауэра. Лучший способ – выйти из NoxDC++ и удалить "
+"ВСЕ правила для NoxDC++ в конфигурации брандмауэра. В большинстве случаев во "
+"время следующего запуска NoxDC++, будет показано всплывающее окно, где вы "
+"сможете отменить блокировку NoxDC++. Вы можете найти инструкции по "
+"конфигурации для некоторых популярных брандмауэров <a po4a-id=0>здесь</a>."
 
 #. type: Content of: <html><body><p>
 #: help/faq_unblock.html:82
 msgid ""
-"After deleting the rules restart DC++. In most cases you'll be shown a popup "
-"window or a taskbar alert from the security software where you can properly "
-"enable (make an exception rule for) DC++."
+"After deleting the rules restart NoxDC++. In most cases you'll be shown a "
+"popup window or a taskbar alert from the security software where you can "
+"properly enable (make an exception rule for) NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -4851,14 +4857,16 @@ msgstr "Что означают единицы измерений?"
 
 #. type: Content of: <html><body><p>
 #: help/faq_units.html:11
+#, fuzzy
 msgid ""
-"DC++ has always measured file sizes and speeds with the understanding that "
-"1024 of something make the next unit up. Using SI prefixes, kilo means 1000, "
-"so one kilobyte should imply 1000 bytes. In popular usage, one kilobyte "
-"nearly always means 1024 bytes, which means that \"kilo\" has multiple "
-"definitions depending on context. The International Electrotechnical "
-"Commission (IEC) created new prefixes to remove the ambiguity, so kilo could "
-"always mean 1000 (and so on). In v0.402, DC++ adopted these prefixes."
+"NoxDC++ has always measured file sizes and speeds with the understanding "
+"that 1024 of something make the next unit up. Using SI prefixes, kilo means "
+"1000, so one kilobyte should imply 1000 bytes. In popular usage, one "
+"kilobyte nearly always means 1024 bytes, which means that \"kilo\" has "
+"multiple definitions depending on context. The International "
+"Electrotechnical Commission (IEC) created new prefixes to remove the "
+"ambiguity, so kilo could always mean 1000 (and so on). In v0.402, DC++ "
+"adopted these prefixes."
 msgstr ""
 
 #. type: Content of: <html><body><table><tbody><tr><td>
@@ -4986,10 +4994,10 @@ msgstr ""
 #. type: Content of: <html><body><h1>
 #: help/faq_university.html:9
 msgid ""
-"My ISP, University, company, etc blocks or throttles DC++. What can I do?"
+"My ISP, University, company, etc blocks or throttles NoxDC++. What can I do?"
 msgstr ""
-"Мой провайдер, университет или компания блокирует или ограничивает DC++. Что "
-"я могу сделать?"
+"Мой провайдер, университет или компания блокирует или ограничивает NoxDC++. "
+"Что я могу сделать?"
 
 #. type: Content of: <html><body><h2>
 #: help/faq_university.html:10
@@ -5013,11 +5021,11 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/faq_university.html:22
 msgid ""
-"If you use DC++ from an organization and you're behind such a block, please "
-"learn to live with it. Circumventing the block by proxying is detectable, is "
-"probably against your <acronym po4a-id=0>AUP</acronym>, is technically "
-"difficult, and impossible to do without help from someone outside the "
-"firewall."
+"If you use NoxDC++ from an organization and you're behind such a block, "
+"please learn to live with it. Circumventing the block by proxying is "
+"detectable, is probably against your <acronym po4a-id=0>AUP</acronym>, is "
+"technically difficult, and impossible to do without help from someone "
+"outside the firewall."
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -5034,13 +5042,13 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/faq_university.html:31
 msgid ""
-"You can also try to log on to hubs using the <acronym po4a-id=0>ADC</"
-"acronym> protocol. Since this protocol is fairly new you have a high chance "
-"that the blocking hardware or software can't recongnize it. You can find ADC "
-"hubs in the <a po4a-id=1>configured hublists</a> come with DC++ by default.  "
-"The address of an ADC hub always starts with adc:// or adcs:// so puting "
-"these to the Filter box in the hublist window will show you the available "
-"ADC hubs right away."
+"You can also try to log on to hubs using the <acronym "
+"po4a-id=0>ADC</acronym> protocol. Since this protocol is fairly new you have "
+"a high chance that the blocking hardware or software can't recongnize it. "
+"You can find ADC hubs in the <a po4a-id=1>configured hublists</a> come with "
+"NoxDC++ by default.  The address of an ADC hub always starts with adc:// or "
+"adcs:// so puting these to the Filter box in the hublist window will show "
+"you the available ADC hubs right away."
 msgstr ""
 
 #. type: Content of: <html><body><h2>
@@ -5075,17 +5083,17 @@ msgstr "Блокировка портов"
 #. type: Content of: <html><body><p>
 #: help/faq_university.html:52
 msgid ""
-"A few organizations use simple port blocking, where common ports used by DC+"
-"+ and other p2p applications are blocked. DC++ uses a wide range of ports "
-"for outgoing traffic and incoming traffic by default. If the school blocks "
-"port 411 outgoing connections, then that effectively cuts you off from all "
-"DC hubs since that is the default hub port. Hub lists contain the full "
-"address of many hubs and those that run on non-standard ports (<i>i.e.  hub."
-"example.com:1411</i>) may work. Some ISPs (according to the <a po4a-"
-"id=0>IANA recommendations</a>) may not allow all ports for incoming P2P "
+"A few organizations use simple port blocking, where common ports used by "
+"NoxDC++ and other p2p applications are blocked. NoxDC++ uses a wide range of "
+"ports for outgoing traffic and incoming traffic by default. If the school "
+"blocks port 411 outgoing connections, then that effectively cuts you off "
+"from all DC hubs since that is the default hub port. Hub lists contain the "
+"full address of many hubs and those that run on non-standard ports (<i>i.e.  "
+"hub.example.com:1411</i>) may work. Some ISPs (according to the <a "
+"po4a-id=0>IANA recommendations</a>) may not allow all ports for incoming P2P "
 "transfers. In this case you need to choose any port within the region of "
-"49152 - 65535 for the port fields in the <a po4a-id=1>Connection Settings</"
-"a>."
+"49152 - 65535 for the port fields in the <a po4a-id=1>Connection "
+"Settings</a>."
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -5103,20 +5111,20 @@ msgstr "Зачем мне нужен активный режим?"
 #. type: Content of: <html><body><p>
 #: help/faq_whyactive.html:11
 msgid ""
-"In passive connection mode, DC++ will only make outbound connections to "
+"In passive connection mode, NoxDC++ will only make outbound connections to "
 "other users. All searches will be sent through the hub, and search results "
-"will be returned through the hub as well. DC++ will return a maximum of 5 "
+"will be returned through the hub as well. NoxDC++ will return a maximum of 5 "
 "search hits for a passive user. <b>Passive users may not able to download "
 "from other passive users.</b> <u>Passive mode is an extra strain on hubs, so "
-"please do not use it unless you must</u>. To find out what DC++ users are in "
-"passive mode in a hub check their <a po4a-id=0>tag in the list of users</a>. "
-"Passive users will have M:P in their DC++ tag."
+"please do not use it unless you must</u>. To find out what NoxDC++ users are "
+"in passive mode in a hub check their <a po4a-id=0>tag in the list of "
+"users</a>. Passive users will have M:P in their NoxDC++ tag."
 msgstr ""
 
 #. type: Content of: <html><body><p>
 #: help/faq_whyactive.html:14
 msgid ""
-"That being said, active mode on DC++ will make inbound and outbound "
+"That being said, active mode on NoxDC++ will make inbound and outbound "
 "connections to other users. While all searches will be sent through the hub, "
 "search results will be returned directly from active mode users and through "
 "the hub for the passive users. <b>Active users can download from either "
@@ -5140,32 +5148,32 @@ msgstr "Приступая к работе"
 #. type: Content of: <html><body><p>
 #: help/get_started.html:13
 msgid ""
-"Hello and welcome! DC++ is a free, open-source client for Direct Connect "
+"Hello and welcome! NoxDC++ is a free, open-source client for Direct Connect "
 "file sharing networks. It is fully compatible with and supports connection "
 "to hubs using the earlier <a po4a-id=0>NeoModus Direct Connect (NMDC)</a> "
 "protocol, but its primary purpose is to be a client for a new generation of "
 "file sharing using a protocol called <a po4a-id=1>Advanced Direct Connect "
 "(ADC)</a>."
 msgstr ""
-"Привет и добро пожаловать! DC++ это свободный клиент с открытым исходным "
+"Привет и добро пожаловать! NoxDC++ это свободный клиент с открытым исходным "
 "кодом (open-source) для файлообменных сетей Direct Connect. Клиент полностью "
 "совместим, и поддерживает соединение с хабами, использующими ранний протокол "
 "<a po4a-id=0>NeoModus Direct Connect (NMDC)</a>, но его основное "
 "предназначение быть клиентом для обмена файлами нового поколения, "
-"использующим протокол, называемый<a po4a-id=1>Advanced Direct Connect (ADC)</"
-"a>."
+"использующим протокол, называемый<a po4a-id=1>Advanced Direct Connect "
+"(ADC)</a>."
 
 #. type: Content of: <html><body><p>
 #: help/get_started.html:18
 msgid ""
-"The newest version of DC++ should work well on any officially supported "
+"The newest version of NoxDC++ should work well on any officially supported "
 "Windows client operating systems, including Windows 10 and 11; also runs on "
 "Windows 7 and 8.1 as unsupported for the time being. Some older versions "
-"will run even on Windows XP or Vista, but using DC++ on these old, "
+"will run even on Windows XP or Vista, but using NoxDC++ on these old, "
 "discontinued and vulnerable operating systems is neither recommended nor "
-"supported.  As long as it downloaded from the <a po4a-id=0>official site</"
-"a>, DC++ contains no viruses or adware of any kind. DC++ is free; if you "
-"paid for it, ask for a refund!"
+"supported.  As long as it downloaded from the <a po4a-id=0>official "
+"site</a>, NoxDC++ contains no viruses or adware of any kind. NoxDC++ is "
+"free; if you paid for it, ask for a refund!"
 msgstr ""
 
 #. type: Content of: <html><body><h2>
@@ -5258,18 +5266,18 @@ msgstr ""
 
 #. type: Content of: <html><body><h2>
 #: help/get_started.html:64
-msgid "Connecting to DC hubs using DC++"
-msgstr "Подключение к DC хабам с помощью DC++"
+msgid "Connecting to DC hubs using NoxDC++"
+msgstr "Подключение к DC хабам с помощью NoxDC++"
 
 #. type: Content of: <html><body><p>
 #: help/get_started.html:66
 msgid ""
-"DC++ has a few public <b>hublist servers</b> configured by default. They are "
-"the most popular and reliable ones so they are available most of the time. "
-"You can open up the <a po4a-id=0>Public Hublist</a> window by using the View/"
-"Public Hubs menu item or by clicking on the appropriate icon in the <a po4a-"
-"id=1>Toolbar</a>. You can <a po4a-id=2>add other hublist servers</a> or "
-"manage a list of your own <a po4a-id=3>Favorite hubs</a>.  If you simply "
+"NoxDC++ has a few public <b>hublist servers</b> configured by default. They "
+"are the most popular and reliable ones so they are available most of the "
+"time. You can open up the <a po4a-id=0>Public Hublist</a> window by using "
+"the View/Public Hubs menu item or by clicking on the appropriate icon in the "
+"<a po4a-id=1>Toolbar</a>. You can <a po4a-id=2>add other hublist servers</a> "
+"or manage a list of your own <a po4a-id=3>Favorite hubs</a>.  If you simply "
 "want to connect to a particular hub with a known address you can do it using "
 "File/Quick Connect."
 msgstr ""
@@ -5277,9 +5285,9 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd><p>
 #: C:/DcDev/dcpphg/dcplusplus/help/hub_connections.inc:1
 msgid ""
-"DC++ supports connecting to both legacy non-secure hub servers and hubs that "
-"support fully encrypted, secure connections. If specified, the URI part of "
-"the hub address determines whether the target hub supports secure "
+"NoxDC++ supports connecting to both legacy non-secure hub servers and hubs "
+"that support fully encrypted, secure connections. If specified, the URI part "
+"of the hub address determines whether the target hub supports secure "
 "connections. Addresses with adcs:// and nmdcs:// URIs will connect to secure "
 "hubs."
 msgstr ""
@@ -5306,15 +5314,15 @@ msgstr "Основные параметры настройки и их испо�
 msgid ""
 "<a po4a-id=0>The DC++ Quick Start Tutorial</a> is an easy to understand "
 "guide to newcomers. It contains plenty of screenshots as well as a video "
-"tutorial that explains basic DC++ usage and the minimum settings required to "
-"get things up and running. Make sure you gone through the tutorial and "
+"tutorial that explains basic NoxDC++ usage and the minimum settings required "
+"to get things up and running. Make sure you gone through the tutorial and "
 "configured all the minimum required settings (eg. entered a unique nick in "
 "<a po4a-id=1>General settings</a>, etc...)  or you won't be able to connect "
 "to any hub."
 msgstr ""
 "<a po4a-id=0>Руководство для начинающих от TheParanoidOne</a> легко для "
 "понимания и содержит много снимков экрана. Оно объясняет базовое "
-"использование DC++ и минимальные настройки, требуемые для запуска. "
+"использование NoxDC++ и минимальные настройки, требуемые для запуска. "
 "Убедитесь, что вы сделали все минимальные настройки параметров (ввели "
 "уникальный ник в <a po4a-id=1>\"Общих параметрах настройки\"</a>, и т.д.), "
 "или вы не сможете подключиться ни к одному хабу."
@@ -5346,20 +5354,20 @@ msgstr ""
 #. type: Content of: <html><body><ul><li><p>
 #: help/get_started.html:100
 msgid ""
-"<u>DC++ itself or its access to the Internet is blocked by some security "
+"<u>NoxDC++ itself or its access to the Internet is blocked by some security "
 "software</u>.  Typical sympthoms of this problem are that you cannot connect "
-"to hubs and unable to download hublists or you cannot start DC++ itself at "
-"all."
+"to hubs and unable to download hublists or you cannot start NoxDC++ itself "
+"at all."
 msgstr ""
 
 #. type: Content of: <html><body><ul><li><p>
 #: help/get_started.html:103
 msgid ""
-"In this case you have to allow (unblock) DC++ in <b>all</b> the installed "
+"In this case you have to allow (unblock) NoxDC++ in <b>all</b> the installed "
 "security software (firewall, anti-virus, anti-spyware, etc..). For "
-"additional information and tips about how to unblock DC++ in the Windows "
-"firewall and other 3rd party security software follow <a po4a-id=0>this FAQ</"
-"a>."
+"additional information and tips about how to unblock NoxDC++ in the Windows "
+"firewall and other 3rd party security software follow <a po4a-id=0>this "
+"FAQ</a>."
 msgstr ""
 
 #. type: Content of: <html><body><ul><li><p>
@@ -5375,13 +5383,13 @@ msgstr ""
 #. type: Content of: <html><body><ul><li><p>
 #: help/get_started.html:112
 msgid ""
-"In most cases DC++ should be able to configure connectivity settings on your "
-"behalf, provided the <a po4a-id=0>Automatic connectivity setup</a> feature "
-"is enabled.  If searches and/or downloads are not working, make sure that "
-"the <a po4a-id=1> Let DC++ determine the best connectivity settings</a> "
-"option is enabled. If it doesn't help (or it forces you into <a po4a-"
-"id=2>passive mode</a> and you want to improve your connectivity) then follow "
-"<a po4a-id=3>the FAQ that explains how to manually configure DC++ "
+"In most cases NoxDC++ should be able to configure connectivity settings on "
+"your behalf, provided the <a po4a-id=0>Automatic connectivity setup</a> "
+"feature is enabled.  If searches and/or downloads are not working, make sure "
+"that the <a po4a-id=1> Let NoxDC++ determine the best connectivity "
+"settings</a> option is enabled. If it doesn't help (or it forces you into <a "
+"po4a-id=2>passive mode</a> and you want to improve your connectivity) then "
+"follow <a po4a-id=3>the FAQ that explains how to manually configure NoxDC++ "
 "connectivity settings</a>."
 msgstr ""
 
@@ -5399,15 +5407,15 @@ msgstr "Нуждаетесь в помощи?"
 #: help/get_started.html:126
 msgid ""
 "You can find <a po4a-id=0>FAQs</a> and explanation of ALL settings in the "
-"built-in context sensitive Help of DC++. Just move the question mark icon "
+"built-in context sensitive Help of NoxDC++. Just move the question mark icon "
 "from the <a po4a-id=1>Toolbar</a> to any part of the interface you are "
 "unsure about, or simply select a control and hit the F1 key."
 msgstr ""
 "Вы можете найти <a po4a-id=0>\"Часто задаваемые вопросы\"</a> и пояснения "
 "для ВСЕХ параметров настроек во встроенной контекстно-зависимой справочной "
-"системе DC++. Просто переместите иконку знака вопроса из <a po4a-id=1>"
-"\"Панели инструментов\"</a> на любой элемент интерфейса, в котором вы не "
-"уверены, или используйте сочетание клавиш \"Ctrl+F1\"."
+"системе NoxDC++. Просто переместите иконку знака вопроса из <a "
+"po4a-id=1>\"Панели инструментов\"</a> на любой элемент интерфейса, в котором "
+"вы не уверены, или используйте сочетание клавиш \"Ctrl+F1\"."
 
 #. type: Content of: <html><body><ul><li>
 #: help/get_started.html:130
@@ -5432,45 +5440,46 @@ msgstr ""
 #: help/get_started.html:138
 msgid ""
 "There is an online <u>support forum and a bug &amp; feature tracker</u> also "
-"available. You can access these pages through the Help menu of DC++ or from "
-"the <a po4a-id=0>links page</a>. Please <b>go through all the documentation "
-"mentioned above before asking for support</b>. Most of the questions asked "
-"in the support page are already answered in the FAQs or even in the built-in "
-"Help."
+"available. You can access these pages through the Help menu of NoxDC++ or "
+"from the <a po4a-id=0>links page</a>. Please <b>go through all the "
+"documentation mentioned above before asking for support</b>. Most of the "
+"questions asked in the support page are already answered in the FAQs or even "
+"in the built-in Help."
 msgstr ""
-"Существует онлайн <u>форум поддержки, а также трекер ошибок и возможностей</"
-"u>. Вы можете получить доступ к этим страницам через меню \"Справка\" DC++ "
-"или со <a po4a-id=0>страницы ссылок</a>. Пожалуйста, <b>прежде чем "
-"запрашивать поддержку, ознакомьтесь со всей упомянутой выше документацией</"
-"b>. На большинство вопросов, которые задают на странице поддержки, уже есть "
-"ответы в \"Часто задаваемых вопросах\" или даже во встроенной \"Справке\"."
+"Существует онлайн <u>форум поддержки, а также трекер ошибок и "
+"возможностей</u>. Вы можете получить доступ к этим страницам через меню "
+"\"Справка\" NoxDC++ или со <a po4a-id=0>страницы ссылок</a>. Пожалуйста, "
+"<b>прежде чем запрашивать поддержку, ознакомьтесь со всей упомянутой выше "
+"документацией</b>. На большинство вопросов, которые задают на странице "
+"поддержки, уже есть ответы в \"Часто задаваемых вопросах\" или даже во "
+"встроенной \"Справке\"."
 
 #. type: Content of: <html><body><p>
 #: help/get_started.html:145
 msgid ""
-"<u>Important :</u> before asking for support please keep in mind that DC++ "
-"is a <u>client for connecting to a network and developers of DC++ have no "
-"connection to the owners of individual hubs or hublist servers</u>. So when "
-"you have a problem with a particular hub or hublist server (and you can use "
-"others without problems) the DC++ support team is unable to help you in any "
-"way."
+"<u>Important :</u> before asking for support please keep in mind that "
+"NoxDC++ is a <u>client for connecting to a network and developers of NoxDC++ "
+"have no connection to the owners of individual hubs or hublist servers</u>. "
+"So when you have a problem with a particular hub or hublist server (and you "
+"can use others without problems) the NoxDC++ support team is unable to help "
+"you in any way."
 msgstr ""
 "<u>Важно:</u> прежде чем запрашивать поддержку, пожалуйста, имейте в виду, "
-"что DC++ это <u>клиент для подключения к сети, и у разработчиков DC++ нет "
-"никакой связи с владельцами отдельных хабов или серверов списков хабов</u>. "
-"Таким образом, когда у вас возникла проблема с конкретным хабом или сервером "
-"списков хабов (а другие вы можете использовать без проблем), команда "
-"поддержки DC++ не сможет оказать вам помощь ни при каких условиях."
+"что NoxDC++ это <u>клиент для подключения к сети, и у разработчиков NoxDC++ "
+"нет никакой связи с владельцами отдельных хабов или серверов списков "
+"хабов</u>. Таким образом, когда у вас возникла проблема с конкретным хабом "
+"или сервером списков хабов (а другие вы можете использовать без проблем), "
+"команда поддержки NoxDC++ не сможет оказать вам помощь ни при каких условиях."
 
 #. type: Attribute 'alt' of: <html><body><img>
 #: help/index.html:9
-msgid "DC++ Logo"
-msgstr "Логотип DC++"
+msgid "NoxDC++ Logo"
+msgstr "Логотип NoxDC++"
 
 #. type: Content of: <html><body><h1>
 #: help/index.html:10
-msgid "Help for DC++"
-msgstr "Справка по DC++"
+msgid "Help for NoxDC++"
+msgstr "Справка по NoxDC++"
 
 #. type: Content of: <html><body><h2>
 #: help/index.html:11
@@ -5484,8 +5493,10 @@ msgstr ""
 
 #. type: Content of: <html><body><ul><li><div>
 #: help/index.html:17
-msgid "This page contains basic information for you to get started with DC++."
-msgstr "Эта страница содержит основную информацию для начала работы с DC++."
+msgid ""
+"This page contains basic information for you to get started with NoxDC++."
+msgstr ""
+"Эта страница содержит основную информацию для начала работы с NoxDC++."
 
 #. type: Content of: <html><body><ul><li><div><placeholder><a>
 #: help/index.html:20
@@ -5511,8 +5522,8 @@ msgstr "Окна"
 
 #. type: Content of: <html><body><h1>
 #: help/index.html:28 help/window_main.html:12
-msgid "Main DC++ window"
-msgstr "Основное окно DC++"
+msgid "Main NoxDC++ window"
+msgstr "Основное окно NoxDC++"
 
 #. type: Content of: <html><body><h1>
 #: help/index.html:31 help/keyboard_commands.html:41
@@ -5728,13 +5739,13 @@ msgstr "Часто задаваемые вопросы"
 
 #. type: Content of: <html><body><ul><li><ul><li><placeholder><a>
 #: help/index.html:126
-msgid "How to unblock DC++ in firewalls and other security software?"
+msgid "How to unblock NoxDC++ in firewalls and other security software?"
 msgstr ""
 
 #. type: Content of: <html><body><ul><li><ul><li><placeholder><a>
 #: help/index.html:128
-msgid "My ISP or University blocks DC++"
-msgstr "Мой интернет-провайдер или университет блокирует DC++"
+msgid "My ISP or University blocks NoxDC++"
+msgstr "Мой интернет-провайдер или университет блокирует NoxDC++"
 
 #. type: Content of: <html><body><ul><li><ul><li><placeholder><a>
 #: help/index.html:130
@@ -5743,8 +5754,8 @@ msgstr "Почему я получаю такую низкую скорость 
 
 #. type: Content of: <html><body><ul><li><ul><li><placeholder><a>
 #: help/index.html:133
-msgid "How do I install/uninstall/upgrade DC++?"
-msgstr "Как мне установить/удалить/обновить DC++?"
+msgid "How do I install/uninstall/upgrade NoxDC++?"
+msgstr "Как мне установить/удалить/обновить NoxDC++?"
 
 #. type: Content of: <html><body><ul><li><ul><li><placeholder><a>
 #: help/index.html:135
@@ -5783,7 +5794,7 @@ msgstr "Горячие клавиши"
 #: help/index.html:155
 msgid ""
 "These are the keyboard shortcuts that are available in for different "
-"commands in DC++.  They offer quick access to some of the often used "
+"commands in NoxDC++.  They offer quick access to some of the often used "
 "functions of the graphical interface."
 msgstr ""
 
@@ -5795,14 +5806,15 @@ msgstr ""
 #. type: Content of: <html><body><ul><li><div>
 #: help/index.html:160
 msgid ""
-"This page contains everything that has changed in the history of DC++.  Read "
-"this to find out about features that are poorly or not documented at all. "
-"You'll also find all the people that have contributed code to DC++ here."
+"This page contains everything that has changed in the history of NoxDC++.  "
+"Read this to find out about features that are poorly or not documented at "
+"all. You'll also find all the people that have contributed code to NoxDC++ "
+"here."
 msgstr ""
-"Эта страница содержит все изменения в истории DC++. Прочтите, чтобы узнать "
-"об особенностях, которые плохо документированы или не документированы "
+"Эта страница содержит все изменения в истории NoxDC++. Прочтите, чтобы "
+"узнать об особенностях, которые плохо документированы или не документированы "
 "вообще. Также вы найдете здесь всех людей, которые способствовали написанию "
-"кода в DC++."
+"кода в NoxDC++."
 
 #. type: Content of: <html><body><dl><dd><dl><dt>
 #: help/index.html:166 help/links.html:9 help/settings_styles.html:35
@@ -5812,8 +5824,8 @@ msgstr "Ссылки"
 
 #. type: Content of: <html><body><ul><li><div>
 #: help/index.html:167
-msgid "View the various links for DC++."
-msgstr "Посмотреть различные ссылки DC++."
+msgid "View the various links for NoxDC++."
+msgstr "Посмотреть различные ссылки NoxDC++."
 
 #. type: Content of: <html><body><ul><li><div><placeholder><a>
 #: help/index.html:170
@@ -5834,9 +5846,9 @@ msgstr "Горячие клавиши"
 #. type: Content of: <html><body><p>
 #: help/keyboard_commands.html:10
 msgid ""
-"This page enables you to see which special keyboard shortcuts exist in DC++. "
-"Note that standard Windows keyboard shortcuts are also fully supported "
-"throughout the program's graphical interface."
+"This page enables you to see which special keyboard shortcuts exist in "
+"NoxDC++. Note that standard Windows keyboard shortcuts are also fully "
+"supported throughout the program's graphical interface."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -6377,7 +6389,7 @@ msgstr "Недокачанные файлы"
 #: help/netiquette.html:43
 msgid ""
 "Don't disconnect from Hubs in which you are downloading from a particular "
-"user. (DC++ users have the option to punish this behaviour by setting the "
+"user. (NoxDC++ users have the option to punish this behaviour by setting the "
 "appropriate option in Advanced settings that closes downloads of peers that "
 "leave the Hub.)"
 msgstr ""
@@ -6473,7 +6485,7 @@ msgstr "&nbsp;"
 msgid ""
 "<em>In short, if your local computer's IP is in any of these ranges, you "
 "will very likely need to configure your router and firewall correctly to "
-"operate DC++ in active mode.</em>"
+"operate NoxDC++ in active mode.</em>"
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -6501,11 +6513,11 @@ msgstr ""
 msgid ""
 "A connected hub can send out a redirect request, asking your client to "
 "disconnect from the current hub in order to join another one. When this "
-"setting is enabled, DC++ automatically follows these requests and connects "
-"to the hubs it has been asked to be redirected to. When this setting is "
-"disabled, DC++ displays a link one can click on to follow the redirect "
-"request.  Note that DC++ disconnects hubs that have sent a redirect request "
-"no matter what."
+"setting is enabled, NoxDC++ automatically follows these requests and "
+"connects to the hubs it has been asked to be redirected to. When this "
+"setting is disabled, NoxDC++ displays a link one can click on to follow the "
+"redirect request.  Note that NoxDC++ disconnects hubs that have sent a "
+"redirect request no matter what."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -6544,12 +6556,12 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_advanced.html:28
 msgid ""
-"When set, DC++ will be the default handler for all adc://, adcs://, dchub:// "
-"and nmdcs:// links. These links can appear on web pages, internet shortcuts "
-"on your computer, or be typed and run as a program from the Start Menu. "
-"Disable this if you prefer for a different application to handle Direct "
-"Connect hub links. Disabling will make DC++ remove the keys from the Windows "
-"registry."
+"When set, NoxDC++ will be the default handler for all adc://, adcs://, "
+"dchub:// and nmdcs:// links. These links can appear on web pages, internet "
+"shortcuts on your computer, or be typed and run as a program from the Start "
+"Menu. Disable this if you prefer for a different application to handle "
+"Direct Connect hub links. Disabling will make NoxDC++ remove the keys from "
+"the Windows registry."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -6560,10 +6572,10 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_advanced.html:34
 msgid ""
-"When set, DC++ will register itself to handle magnet: links.  These links "
+"When set, NoxDC++ will register itself to handle magnet: links.  These links "
 "will let you search the Direct Connect network for a file matching a given "
 "file hash, given that the magnet link contains information appropriate for "
-"the Direct Connect network.  Disabling will make DC++ remove the key from "
+"the Direct Connect network.  Disabling will make NoxDC++ remove the key from "
 "the Windows registry."
 msgstr ""
 
@@ -6575,8 +6587,8 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_advanced.html:44
 msgid ""
-"Associate DC++ with the .dcext file extension in Windows. Those files are "
-"plugins that can be installed into DC++ to extend its functionality."
+"Associate NoxDC++ with the .dcext file extension in Windows. Those files are "
+"plugins that can be installed into NoxDC++ to extend its functionality."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -6587,13 +6599,13 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_advanced.html:49
 msgid ""
-"If this option is disabled, DC++ will delete the contents of the file list "
-"directory, where file lists are stored, when exiting. However, you can open "
-"already downloaded file lists instead of downloading them again. These file "
-"lists have a chance of being out of date, but for users on slow connections, "
-"keeping file lists can save time. <em>Since the file list isn't curent, "
-"don't be surprised if the files you enqueue to download have been removed by "
-"the user, or moved.</em>"
+"If this option is disabled, NoxDC++ will delete the contents of the file "
+"list directory, where file lists are stored, when exiting. However, you can "
+"open already downloaded file lists instead of downloading them again. These "
+"file lists have a chance of being out of date, but for users on slow "
+"connections, keeping file lists can save time. <em>Since the file list isn't "
+"curent, don't be surprised if the files you enqueue to download have been "
+"removed by the user, or moved.</em>"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -6627,8 +6639,8 @@ msgstr ""
 msgid ""
 "Simple File Verification (SFV) is a scheme in which a set of files are "
 "accompanied by a so-called sfv-file which contains CRC32 checksums of each "
-"file. If there is an sfv-file included, DC++ will check that your download "
-"is free of corruption and retry the download that wasn't the case."
+"file. If there is an sfv-file included, NoxDC++ will check that your "
+"download is free of corruption and retry the download that wasn't the case."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -6668,11 +6680,11 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_advanced.html:90
 msgid ""
-"When transfering data with a compatible client, DC++ will try to use ZLIB "
+"When transfering data with a compatible client, NoxDC++ will try to use ZLIB "
 "compression with integrity checks. This uses some CPU cycles, but can "
 "dramatically speed up transfers of uncompressed files as well as ensure file "
-"integrity (reduce the chance of corruption to near zero).<i>Enable if unsure."
-"</i>"
+"integrity (reduce the chance of corruption to near zero).<i>Enable if "
+"unsure.</i>"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -6683,7 +6695,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_advanced.html:95
 msgid ""
-"This option lets you enable or disable DC++'s ability to retrieve custom "
+"This option lets you enable or disable NoxDC++'s ability to retrieve custom "
 "commands from a remote hub. Custom User Commands may show when you click on "
 "the hub's tab, or on a user in the Transfer View, Search Window, or User "
 "List, and can enable you to read the rules, perform operator functions, "
@@ -6698,8 +6710,8 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_advanced.html:101
 msgid ""
-"Enable this to send <a po4a-id=0>/commands</a> that DC++ does not recognize "
-"to the hub as normal chat."
+"Enable this to send <a po4a-id=0>/commands</a> that NoxDC++ does not "
+"recognize to the hub as normal chat."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -6749,7 +6761,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_advanced.html:114
 msgid ""
-"Have DC++ draw its own menus, which allows icons and titles to be added. "
+"Have NoxDC++ draw its own menus, which allows icons and titles to be added. "
 "Disable to revert to classic Windows menus."
 msgstr ""
 
@@ -6762,7 +6774,7 @@ msgstr ""
 #: help/settings_advanced.html:117
 msgid ""
 "Ask Windows Explorer for per-extension file icons rather than using default "
-"ones distributed with DC++. <i>Turning this option on might reduce file "
+"ones distributed with NoxDC++. <i>Turning this option on might reduce file "
 "browsing performance.</i>"
 msgstr ""
 
@@ -6786,19 +6798,19 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_advanced.html:126
 msgid ""
-"With this option enabled, DC++ uses segmented downloading. i.e. it downloads "
-"each file in many parts simultaneously from all available sources."
+"With this option enabled, NoxDC++ uses segmented downloading. i.e. it "
+"downloads each file in many parts simultaneously from all available sources."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
 #: help/settings_advanced.html:127
-msgid "Start DC++ when Windows starts"
+msgid "Start NoxDC++ when Windows starts"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_advanced.html:128
 msgid ""
-"With this option enabled, DC++ will start up automatically when Windows "
+"With this option enabled, NoxDC++ will start up automatically when Windows "
 "starts."
 msgstr ""
 
@@ -6819,9 +6831,9 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/settings_appearance.html:10
 msgid ""
-"Note: some of these options require that you restart DC++; they won't be "
-"applied while DC++ is running. Some settings apply to specific windows and "
-"will therefore be loaded when opening a new window."
+"Note: some of these options require that you restart NoxDC++; they won't be "
+"applied while NoxDC++ is running. Some settings apply to specific windows "
+"and will therefore be loaded when opening a new window."
 msgstr ""
 
 #. type: Content of: <html><body><h3>
@@ -6837,7 +6849,7 @@ msgstr "Свернуть в трэй"
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_appearance.html:15
 msgid ""
-"When enabled, minimizing DC++ will cause it to appear as an icon in the "
+"When enabled, minimizing NoxDC++ will cause it to appear as an icon in the "
 "windows system tray. If you left click, it will be returned to its previous "
 "status. If you right click on the icon, it will give you a small menu."
 msgstr ""
@@ -6851,7 +6863,7 @@ msgstr "Всегда показывать иконку в трее"
 #: help/settings_appearance.html:20
 msgid ""
 "When enabled, the tray icon will be always shown, regardless of the "
-"visibility state of DC++ program window."
+"visibility state of NoxDC++ program window."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -6994,7 +7006,7 @@ msgstr ""
 #: help/settings_appearance.html:67
 msgid ""
 "Enables showing previews for all open windows when you hover the mouse over "
-"the DC++ program icon in the taskbar."
+"the NoxDC++ program icon in the taskbar."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -7141,9 +7153,9 @@ msgstr "Язык"
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_appearance.html:110
 msgid ""
-"This drop-down list allows you to choose which language DC++ should use for "
-"its user interface and messages. \"Default\" means \"use the same language "
-"as my operating system\"."
+"This drop-down list allows you to choose which language NoxDC++ should use "
+"for its user interface and messages. \"Default\" means \"use the same "
+"language as my operating system\"."
 msgstr ""
 
 #. type: Content of: <html><body><h1>
@@ -7155,13 +7167,13 @@ msgstr ""
 #: help/settings_bwlimit.html:13
 msgid ""
 "Bandwidth limiting is useful when the total download or upload bandwidth (or "
-"both) of your internet connection are maxed out by file transfers of DC++. "
-"With this function you can control your bandwidth usage and keep free "
-"bandwidth for other applications or other members of your local network. "
-"Limiting your bandwidth slightly under the maximum speed of your connection "
-"is also useful on certain types of internet connections (eg. DSL) where "
-"uploading near the maximum possible speed may affect the speeds of your "
-"downloads and vica versa."
+"both) of your internet connection are maxed out by file transfers of "
+"NoxDC++. With this function you can control your bandwidth usage and keep "
+"free bandwidth for other applications or other members of your local "
+"network. Limiting your bandwidth slightly under the maximum speed of your "
+"connection is also useful on certain types of internet connections (eg. DSL) "
+"where uploading near the maximum possible speed may affect the speeds of "
+"your downloads and vica versa."
 msgstr ""
 
 #. type: Content of: <html><body><h2>
@@ -7254,7 +7266,7 @@ msgstr "<a po4a-id=0>Сертификаты Безопасности</a>"
 msgid ""
 "The following are the paths of trusted certificate files. Default values are "
 "empty which means the files will be created and loaded from a subfolder "
-"named 'Certificates' located at the same folder as your <a po4a-id=0>DC++ "
+"named 'Certificates' located at the same folder as your <a po4a-id=0>NoxDC++ "
 "settings files</a>."
 msgstr ""
 
@@ -7311,7 +7323,7 @@ msgstr ""
 msgid ""
 "Enable this to force encrypted only transfers between clients in ADC hubs. "
 "Note that this may result connection problems to clients that doesn't "
-"properly support TLS versions and / or safe encryption methods that DC++ "
+"properly support TLS versions and / or safe encryption methods that NoxDC++ "
 "require."
 msgstr ""
 
@@ -7381,7 +7393,8 @@ msgstr ""
 
 #. type: Content of: <html><body><p>
 #: help/settings_certs.html:47
-msgid "For some of these settings to take effect, you have to restart DC++."
+msgid ""
+"For some of these settings to take effect, you have to restart NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><h2>
@@ -7394,7 +7407,7 @@ msgstr "Настройки исходящих подключений"
 #: help/settings_connectivity.html:13
 msgid ""
 "Connectivity settings must be correctly configured for searches and "
-"downloads to work. In most cases, DC++ is able to detect the best "
+"downloads to work. In most cases, NoxDC++ is able to detect the best "
 "connectivity settings by itself. When it can't (for example, when multiple "
 "network cards are available or when the network topology is too "
 "complicated), the various connectivity settings can still be manually "
@@ -7403,14 +7416,14 @@ msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
 #: help/settings_connectivity.html:23
-msgid "Let DC++ determine the best connectivity settings"
+msgid "Let NoxDC++ determine the best connectivity settings"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_connectivity.html:25
 msgid ""
-"Select this to let DC++ determine the best connectivity settings on your "
-"behalf. This should work with the majority of network structures DC++ is "
+"Select this to let NoxDC++ determine the best connectivity settings on your "
+"behalf. This should work with the majority of network structures NoxDC++ is "
 "generally used in. The success rate depends on operating system "
 "configuration and on the network topology."
 msgstr ""
@@ -7426,8 +7439,8 @@ msgstr ""
 #: help/settings_connectivity.html:29
 msgid ""
 "It is recommended to disable this option and to manually set up connectivity "
-"settings when the network topology is not easy for DC++ to figure out, such "
-"as:"
+"settings when the network topology is not easy for NoxDC++ to figure out, "
+"such as:"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><p><ul><li>
@@ -7448,7 +7461,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd><p><ul><li>
 #: help/settings_connectivity.html:37
 msgid ""
-"When DC++ is only supposed to connect to local network hubs (eg. in a "
+"When NoxDC++ is only supposed to connect to local network hubs (eg. in a "
 "campus)."
 msgstr ""
 
@@ -7460,7 +7473,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_connectivity.html:44
 msgid ""
-"With this button, you can force DC++ to (re)detect the best connectivity "
+"With this button, you can force NoxDC++ to (re)detect the best connectivity "
 "settings. Details and the result of the operation will be shown in the "
 "\"Detection log\" box below."
 msgstr ""
@@ -7489,25 +7502,26 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_connectivity.html:61
 msgid ""
-"Press this button to customize the connectivity settings that DC++ has "
+"Press this button to customize the connectivity settings that NoxDC++ has "
 "automatically detected. Connectivity auto-detection will be disabled, in "
 "favor of manually configured settings. The dialog will switch to the "
 "<placeholder id=0/> page, in which the currently auto-detected connectivity "
-"settings will have been filled.  Note that for the time being DC++ attempts "
-"to detect IPv4 connectivity only."
+"settings will have been filled.  Note that for the time being NoxDC++ "
+"attempts to detect IPv4 connectivity only."
 msgstr ""
 
 #. type: Content of: <html><body><p>
 #: help/settings_connectivity_manual.html:13
 msgid ""
-"Use these settings to manually configure DC++ for incoming connections. If "
-"unsure about these settings, you may want to follow the <a po4a-id=0>Manual "
-"connection setup guide</a>.  While some settings as various <i>Ports</i> are "
-"shared, the rest are grouped making possible to individually set and fine "
-"tune connectivity for IPv4 and IPv6 protocols. Settings on this pane are "
-"unavailabe and ignored when <a po4a-id=1>Automatic connectivity setup</a> is "
-"enabled.  Note that IPv6 support is currently in experimental state and DC++ "
-"might not able to connect to all kinds of DC clients using the IPv6 protocol."
+"Use these settings to manually configure NoxDC++ for incoming connections. "
+"If unsure about these settings, you may want to follow the <a "
+"po4a-id=0>Manual connection setup guide</a>.  While some settings as various "
+"<i>Ports</i> are shared, the rest are grouped making possible to "
+"individually set and fine tune connectivity for IPv4 and IPv6 protocols. "
+"Settings on this pane are unavailabe and ignored when <a po4a-id=1>Automatic "
+"connectivity setup</a> is enabled.  Note that IPv6 support is currently in "
+"experimental state and NoxDC++ might not able to connect to all kinds of DC "
+"clients using the IPv6 protocol."
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -7534,20 +7548,20 @@ msgstr "Порты"
 #: help/settings_connectivity_manual.html:29
 #, fuzzy
 msgid ""
-"These settings specify the communication ports DC++ listens on for incoming "
-"connections.  Generally you don't need to add specific ports unless you "
-"configured your port forwarding settings manually. If port settings are left "
-"blank, DC++ will let the operating system generate a random port number. "
-"Port values are ignored when <a po4a-id=0>Automatic connectivity setup</a> "
-"is enabled."
+"These settings specify the communication ports NoxDC++ listens on for "
+"incoming connections.  Generally you don't need to add specific ports unless "
+"you configured your port forwarding settings manually. If port settings are "
+"left blank, NoxDC++ will let the operating system generate a random port "
+"number. Port values are ignored when <a po4a-id=0>Automatic connectivity "
+"setup</a> is enabled."
 msgstr ""
-"Здесь можно задать порты, которые DC++ должен использовать для входящих "
+"Здесь можно задать порты, которые NoxDC++ должен использовать для входящих "
 "подключений. Обычно добавлять конкретные порты не требуется, если только вы "
-"не настроили перенаправление портов вручную. Если порты не заданы, DC++ "
+"не настроили перенаправление портов вручную. Если порты не заданы, NoxDC++ "
 "попытается назначить их автоматически в зависимости от используемого режима. "
 "Поэтому, если выбран любой вариант подключения, кроме 'Ручное "
 "перенаправление портов (я сам настроил маршрутизатор) ', лучше оставить поля "
-"для задания портов пустыми. Если порты не указаны, DC++ выберет случайный "
+"для задания портов пустыми. Если порты не указаны, NoxDC++ выберет случайный "
 "порт в диапазоне от 1025 до 32000. Заданные порты игнорируются, если "
 "разрешено <a po4a-id=0>Автоматическое определение типа входящего "
 "подключения</a>."
@@ -7560,7 +7574,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd><dl><dd>
 #: help/settings_connectivity_manual.html:36
 msgid ""
-"This is the port that DC++ listens on for incoming connections from other "
+"This is the port that NoxDC++ listens on for incoming connections from other "
 "peers. If this port is incorrectly forwarded, you won't be able to download."
 msgstr ""
 
@@ -7573,17 +7587,17 @@ msgstr ""
 #: help/settings_connectivity_manual.html:40
 #, fuzzy
 msgid ""
-"This is the port that DC++ listens on for incoming <a po4a-id=0>TLS "
+"This is the port that NoxDC++ listens on for incoming <a po4a-id=0>TLS "
 "(encrypted)</a> connections from other peers. If this port is incorrectly "
 "forwarded, you won't be able to search nor to download on encrypted ADC "
 "hubs. Note that <b>this port value should be different than the one used for "
 "transfers (TCP).</b>"
 msgstr ""
-"Это порт, на котором DC++ ожидает входящие подключения клиентов. Если этот "
-"порт перенаправляется некорректно, вы не сможете скачивать файлы. <i>Если вы "
-"не уверены и выбрали любой вариант подключения, <u>кроме </u></i> 'Ручное "
-"перенаправление портов (я сам настроил маршрутизатор)' <i>, оставьте это "
-"поле пустым.</i>"
+"Это порт, на котором NoxDC++ ожидает входящие подключения клиентов. Если "
+"этот порт перенаправляется некорректно, вы не сможете скачивать файлы. "
+"<i>Если вы не уверены и выбрали любой вариант подключения, <u>кроме </u></i> "
+"'Ручное перенаправление портов (я сам настроил маршрутизатор)' <i>, оставьте "
+"это поле пустым.</i>"
 
 #. type: Content of: <html><body><dl><dd><dl><dt>
 #: help/settings_connectivity_manual.html:45
@@ -7594,11 +7608,12 @@ msgstr ""
 #: help/settings_connectivity_manual.html:46
 #, fuzzy
 msgid ""
-"This is the port that DC++ listens on for incoming search results. If this "
-"port is incorrectly forwarded, you won't be able to receive search results."
+"This is the port that NoxDC++ listens on for incoming search results. If "
+"this port is incorrectly forwarded, you won't be able to receive search "
+"results."
 msgstr ""
-"Это порт, на котором DC++ ожидает входящие результаты поиска. Если этот порт "
-"перенаправляется некорректно, вы не сможете получить результаты поиска. "
+"Это порт, на котором NoxDC++ ожидает входящие результаты поиска. Если этот "
+"порт перенаправляется некорректно, вы не сможете получить результаты поиска. "
 "<i>Если вы не уверены и выбрали любой вариант подключения, <u>кроме </u></i> "
 "'Ручное перенаправление портов (я сам настроил маршрутизатор)' <i>, оставьте "
 "это поле пустым.</i>"
@@ -7632,7 +7647,7 @@ msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
 #: help/settings_connectivity_manual.html:66
-msgid "Active mode (let DC++ configure my router with NAT-PMP / UPnP)"
+msgid "Active mode (let NoxDC++ configure my router with NAT-PMP / UPnP)"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
@@ -7641,7 +7656,7 @@ msgid ""
 "Select this mode if you are behind a router that supports standard port "
 "forwarding methods such as NAT-PMP or UPnP. Most routers do support them but "
 "they often have to be explicitly enabled from the router's configuration "
-"page. Thanks to automatic port mapping methods, DC++ is able to open the "
+"page. Thanks to automatic port mapping methods, NoxDC++ is able to open the "
 "ports it needs and obtain your external IP address as well. For more "
 "information, see <a po4a-id=0>What is NAT-PMP / UPnP?</a>."
 msgstr ""
@@ -7655,16 +7670,16 @@ msgstr ""
 #: help/settings_connectivity_manual.html:77
 #, fuzzy
 msgid ""
-"Select this mode if you can't get active mode to work. In this mode, DC++ "
+"Select this mode if you can't get active mode to work. In this mode, NoxDC++ "
 "will not try to listen for inbound connections; it will only initiate "
 "outbound ones. This mode carries some serious limitations:"
 msgstr ""
 "Выберите этот режим, если неприменим ни один из вариантов активного режима. "
-"В этом режиме DC++ не будут работать входящие соединения, только исходящие. "
-"Этот режим имеет серьезные ограничения: только 5 результатов для 1 "
-"пользователя будут возвращены в ответ на поисковый запрос; будут невозможны "
-"загрузки с других пассивных пользователей; будет невозможен поиск и/или "
-"загрузки на определенных хабах;"
+"В этом режиме NoxDC++ не будут работать входящие соединения, только "
+"исходящие. Этот режим имеет серьезные ограничения: только 5 результатов для "
+"1 пользователя будут возвращены в ответ на поисковый запрос; будут "
+"невозможны загрузки с других пассивных пользователей; будет невозможен поиск "
+"и/или загрузки на определенных хабах;"
 
 #. type: Content of: <html><body><dl><dd><ul><li>
 #: help/settings_connectivity_manual.html:81
@@ -7689,7 +7704,7 @@ msgstr "Если вы не можете искать ни на одном хаб
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_connectivity_manual.html:85
 msgid ""
-"Note that DC++ tries NAT Traversal on ADC hubs to allow passive users to "
+"Note that NoxDC++ tries NAT Traversal on ADC hubs to allow passive users to "
 "connect with each other."
 msgstr ""
 
@@ -7716,15 +7731,15 @@ msgstr "Внешний / WAN IP"
 msgid ""
 "These fields specify your external IP addresses for the specified protocol.  "
 "<i>Note: most hubs are able to determine your external IPs and forward it to "
-"your DC++, making a manual configuration of this field unnecessary.</i> If "
-"your computer is directly connected to the internet, your internal and "
+"your NoxDC++, making a manual configuration of this field unnecessary.</i> "
+"If your computer is directly connected to the internet, your internal and "
 "external IP will be the same and can easily be automatically detected. Fill "
 "these boxes <b>only</b> if you need to override said auto-detection.  "
 "Ordinarily, only users behind a router (NAT device) need to fill in this "
-"boxes.  If you put a DNS name here, DC++ will try to resolve it into an IP "
-"address before use.  For additional information like how to determine your "
-"external IP address, follow the <a po4a-id=0>Manual connection setup guide</"
-"a>."
+"boxes.  If you put a DNS name here, NoxDC++ will try to resolve it into an "
+"IP address before use.  For additional information like how to determine "
+"your external IP address, follow the <a po4a-id=0>Manual connection setup "
+"guide</a>."
 msgstr ""
 "В этом поле задается ваш внешний IP-адрес. <i>Если вы не уверены и выбрали "
 "любой вариант подключения, <u>кроме </u></i> 'Ручное перенаправление портов "
@@ -7734,12 +7749,13 @@ msgstr ""
 "заполняется <b>только</b> при необходимости переопределить автоматически "
 "определенный IP-адрес. Обычно заполнять это поле требуется только "
 "пользователям за брандмауэром/маршрутизатором (устройством NAT). Если "
-"указать здесь доменное имя, то DC++ попытается преобразовать его в IP-адрес. "
-"Чтобы узнать, как определить свой внешний IP-адрес, прочитайте раздел<a po4a-"
-"id=0>\"Настройка подключения\"</a> руководства <a po4a-id=1>\"Приступая к "
-"работе\"</a> или подробное руководство по <a po4a-id=2>настройке активного "
-"режима</a>. Введенный здесь IP-адрес, будет удален, если вы разрешили <a "
-"po4a-id=3>Автоматическое определение типа входящего подключения</a>."
+"указать здесь доменное имя, то NoxDC++ попытается преобразовать его в "
+"IP-адрес. Чтобы узнать, как определить свой внешний IP-адрес, прочитайте "
+"раздел<a po4a-id=0>\"Настройка подключения\"</a> руководства <a "
+"po4a-id=1>\"Приступая к работе\"</a> или подробное руководство по <a "
+"po4a-id=2>настройке активного режима</a>. Введенный здесь IP-адрес, будет "
+"удален, если вы разрешили <a po4a-id=3>Автоматическое определение типа "
+"входящего подключения</a>."
 
 #. type: Content of: <html><body><dl><dt>
 #: help/settings_connectivity_manual.html:105
@@ -7762,8 +7778,8 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_connectivity_manual.html:113
 msgid ""
-"DC++ has several interfaces available it can use to try to automatically map "
-"the ports it requires on the router:"
+"NoxDC++ has several interfaces available it can use to try to automatically "
+"map the ports it requires on the router:"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><ul><li>
@@ -7803,7 +7819,7 @@ msgid ""
 "may still be detected this way.  Please note that there is no guarantee that "
 "devices detected through this method will function correctly, even if port "
 "mapping appears to succeed. However, this option may occasionally allow "
-"buggy, but otherwise usable devices to work with DC++."
+"buggy, but otherwise usable devices to work with NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -7815,17 +7831,17 @@ msgstr "Адрес"
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_connectivity_manual.html:137
 msgid ""
-"This setting allows binding DC++ network connections of the specified "
+"This setting allows binding NoxDC++ network connections of the specified "
 "protocol to a specific network adapter by its IP address. Useful when you "
 "have more than one physical or virtual network adapter installed and you "
 "want to assign a specfic device for all the network traffic generated for a "
-"certain IP protocol by DC++."
+"certain IP protocol by NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_connectivity_manual.html:141
 msgid ""
-"If this setting is set to 'Default' it means that DC++ is relying on the "
+"If this setting is set to 'Default' it means that NoxDC++ is relying on the "
 "operating system to find the best adapter. In case of the adapter offered by "
 "the operating system does not suit you, you can override it here by "
 "selecting the required adapter."
@@ -7841,9 +7857,9 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/settings_downloads.html:10
 msgid ""
-"This page contains the configuration options for where DC++ will place "
+"This page contains the configuration options for where NoxDC++ will place "
 "complete and incomplete downloads, options that control the maximum "
-"simultaneous downloads, and information on the public hub list that DC++ "
+"simultaneous downloads, and information on the public hub list that NoxDC++ "
 "will use."
 msgstr ""
 
@@ -7860,11 +7876,12 @@ msgstr ""
 #. type: Content of: <html><body><div><dl><dd><p>
 #: help/settings_downloads.html:19
 msgid ""
-"After a download is complete, DC++ tries to move your just finished file to "
-"this directory. The default location of the directory depends on what kind "
-"of installation method used to install DC++. If you used the installer (."
-"exe) then your finished downloads will be placed to a folder in your Windows "
-"user profile. In a typical case the default path of the finished downloads is"
+"After a download is complete, NoxDC++ tries to move your just finished file "
+"to this directory. The default location of the directory depends on what "
+"kind of installation method used to install NoxDC++. If you used the "
+"installer (.exe) then your finished downloads will be placed to a folder in "
+"your Windows user profile. In a typical case the default path of the "
+"finished downloads is"
 msgstr ""
 
 #. type: Content of: <html><body><div><dl><dd><ul><li>
@@ -7872,15 +7889,15 @@ msgstr ""
 #, fuzzy
 msgid "<i>C:\\Users\\[your username]\\Downloads\\</i>"
 msgstr ""
-"<i>C:\\Users\\[Имя пользователя]\\AppData\\Local\\DC++\\</i> в <u>Windows "
+"<i>C:\\Users\\[Имя пользователя]\\AppData\\Local\\NoxDC++\\</i> в <u>Windows "
 "Vista или Windows 7</u>."
 
 #. type: Content of: <html><body><div><dl><dd><p>
 #: help/settings_downloads.html:28
 msgid ""
-"If you installed the portable (zip archive) version of DC++ then the "
+"If you installed the portable (zip archive) version of NoxDC++ then the "
 "finished downloads folder defaults to the \"Downloads\\\" subdirectory under "
-"where the DC++ executable is located. The directory will be automatically "
+"where the NoxDC++ executable is located. The directory will be automatically "
 "created if needed in both cases."
 msgstr ""
 
@@ -7896,9 +7913,9 @@ msgstr ""
 #. type: Content of: <html><body><div><dl><dd><p>
 #: help/settings_downloads.html:33
 msgid ""
-"If the target volume runs out of space, DC++ will keep your downloaded files "
-"in the Unfinished Downloads Directory having renamed them to their original "
-"filename."
+"If the target volume runs out of space, NoxDC++ will keep your downloaded "
+"files in the Unfinished Downloads Directory having renamed them to their "
+"original filename."
 msgstr ""
 
 #. type: Content of: <html><body><div><dl><dt>
@@ -7912,43 +7929,44 @@ msgid ""
 "All incomplete downloads will be stored in this directory. If you leave it "
 "empty, temporary downloads will be stored in the default unfinished files "
 "folder. The default location of the Incomplete folder depends on what kind "
-"of installation method used to install DC++. If you used the installer (."
-"exe) then your finished downloads will be placed to a folder in your Windows "
-"user profile. In a typical case the default path of the unfinished downloads "
-"is"
+"of installation method used to install NoxDC++. If you used the installer "
+"(.exe) then your finished downloads will be placed to a folder in your "
+"Windows user profile. In a typical case the default path of the unfinished "
+"downloads is"
 msgstr ""
 
 #. type: Content of: <html><body><div><dl><dd><ul><li>
 #: help/settings_downloads.html:41
 #, fuzzy
-msgid "<i>C:\\Users\\[your username]\\AppData\\Local\\DC++\\Incomplete</i>"
+msgid "<i>C:\\Users\\[your username]\\AppData\\Local\\NoxDC++\\Incomplete</i>"
 msgstr ""
-"<i>C:\\Users\\[Имя пользователя]\\AppData\\Local\\DC++\\</i> в <u>Windows "
+"<i>C:\\Users\\[Имя пользователя]\\AppData\\Local\\NoxDC++\\</i> в <u>Windows "
 "Vista или Windows 7</u>."
 
 #. type: Content of: <html><body><div><dl><dd><p>
 #: help/settings_downloads.html:45
 msgid ""
-"If you installed the portable (zip archive) version of DC++ then the "
+"If you installed the portable (zip archive) version of NoxDC++ then the "
 "finished downloads folder defaults to the \"Incomplete\\\" subdirectory "
-"under where the DC++ executable is located. The directory will be "
+"under where the NoxDC++ executable is located. The directory will be "
 "automatically created if needed in both cases."
 msgstr ""
 
 #. type: Content of: <html><body><div><dl><dd><p>
 #: help/settings_downloads.html:47
+#, fuzzy
 msgid ""
 "Make sure you have enough disk space for your unfinished downloads, have "
 "write access to the directory and have an appropriate file system if you "
 "download large files (note that maximum possible size for a file on a FAT32 "
 "volume is 4 GiB).  From version 0.700 on of DC++, the antifragmentation "
 "method must always be used for segmented downloads to work correctly. Hence "
-"DC++ tries to reserve the full space needed for the file when starting the "
-"download. In case of an error (eg. when the drive that holds your Unfinished "
-"Downloads runs out of space), you will get an error message going like \"Not "
-"enough space on the disk\" even if your target drive does have enough free "
-"space! Incomplete file names follow the following rule: &lt;filename&gt;.&lt;"
-"ext&gt;.&lt;TTH&gt;.dctmp."
+"NoxDC++ tries to reserve the full space needed for the file when starting "
+"the download. In case of an error (eg. when the drive that holds your "
+"Unfinished Downloads runs out of space), you will get an error message going "
+"like \"Not enough space on the disk\" even if your target drive does have "
+"enough free space! Incomplete file names follow the following rule: "
+"&lt;filename&gt;.&lt;ext&gt;.&lt;TTH&gt;.dctmp."
 msgstr ""
 
 #. type: Content of: <html><body><div><dl><dd><p>
@@ -7964,7 +7982,7 @@ msgstr ""
 #: help/settings_downloads.html:62
 msgid ""
 "<u>Example</u>: when %[targetdrive]DCUnfinished\\ is set as the unfinished "
-"downloads directory, DC++ creates incomplete files in E:\\DCUnfinished\\ "
+"downloads directory, NoxDC++ creates incomplete files in E:\\DCUnfinished\\ "
 "when you download to any target folder located on drive E: and so on..."
 msgstr ""
 
@@ -7992,8 +8010,8 @@ msgid ""
 "Specifically, up to 3 files that are set to the 'highest' priority can be "
 "transferred while other downloads are going. File lists and small files (64 "
 "kibibytes or smaller) are queued with 'highest' as their priority. When "
-"either of the limits are hit, DC++ shows <em>\"All download slots taken\"</"
-"em> next to each source in the status column of the Connections tab."
+"either of the limits are hit, NoxDC++ shows <em>\"All download slots "
+"taken\"</em> next to each source in the status column of the Connections tab."
 msgstr ""
 
 #. type: Content of: <html><body><div><dl><dt>
@@ -8047,7 +8065,7 @@ msgstr "Списки открытых хабов"
 #: help/settings_downloads.html:99
 msgid ""
 "This function removes all existing configured hublist entries and reset to "
-"the default preconfigured ones came with the current DC++ version."
+"the default preconfigured ones came with the current NoxDC++ version."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -8085,8 +8103,8 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_expert.html:18
 msgid ""
-"This controls the size of the chunks that DC++ writes to disk for downloads. "
-"Measured in kibibytes. (default: 16 KiB)"
+"This controls the size of the chunks that NoxDC++ writes to disk for "
+"downloads. Measured in kibibytes. (default: 16 KiB)"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -8189,7 +8207,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_expert.html:44
 msgid ""
-"The size of the buffer DC++ uses to read sockets. Measured in bytes. "
+"The size of the buffer NoxDC++ uses to read sockets. Measured in bytes. "
 "(default: operating system default)"
 msgstr ""
 
@@ -8201,7 +8219,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_expert.html:47
 msgid ""
-"The size of the buffer DC++ uses to write to sockets.  Measured in bytes. "
+"The size of the buffer NoxDC++ uses to write to sockets.  Measured in bytes. "
 "(default: operating system default)"
 msgstr ""
 
@@ -8233,7 +8251,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_expert.html:59
 msgid ""
-"The amount of protocol data DC++ will maximally manage. This setting help "
+"The amount of protocol data NoxDC++ will maximally manage. This setting help "
 "protect against potentially malicious clients and hubs.  Measured in bytes. "
 "(default: 524288 bytes)"
 msgstr ""
@@ -8355,11 +8373,11 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/settings_general.html:49
 msgid ""
-"These settings control the away mode. It is a mode that DC++ can be switched "
-"to to signify that you are away from DC++ and unavailable at the time. This "
-"mode can be manually activated by using the <a po4a-id=0>Away indicator in "
-"the status bar of the main window</a> or the <a po4a-id=1>/away &lt;"
-"message&gt; and /back chat commands</a>. It can also be automatically "
+"These settings control the away mode. It is a mode that NoxDC++ can be "
+"switched to to signify that you are away from NoxDC++ and unavailable at the "
+"time. This mode can be manually activated by using the <a po4a-id=0>Away "
+"indicator in the status bar of the main window</a> or the <a po4a-id=1>/away "
+"&lt;message&gt; and /back chat commands</a>. It can also be automatically "
 "activated according to the settings below."
 msgstr ""
 
@@ -8372,25 +8390,25 @@ msgstr ""
 #: help/settings_general.html:60
 msgid ""
 "This defines the default away message. An away message is a message that is "
-"automatically sent back as a response to private messages received by DC++ "
-"while it is in away mode. All time formatting variables are available, see "
-"<a po4a-id=0>Logs</a>. Use Ctrl + Enter to create a new line. When this "
-"field is empty, no default away message is set.  Note that this default "
-"message can be overridden by specifying a custom message with the <a po4a-"
-"id=1>/away &lt;message&gt; chat command</a>."
+"automatically sent back as a response to private messages received by "
+"NoxDC++ while it is in away mode. All time formatting variables are "
+"available, see <a po4a-id=0>Logs</a>. Use Ctrl + Enter to create a new line. "
+"When this field is empty, no default away message is set.  Note that this "
+"default message can be overridden by specifying a custom message with the <a "
+"po4a-id=1>/away &lt;message&gt; chat command</a>."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
 #: help/settings_general.html:68
-msgid "Enable away mode when DC++ is minimized"
+msgid "Enable away mode when NoxDC++ is minimized"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_general.html:70
 msgid ""
-"Switch to away mode whenever the DC++ window is minimized in the Windows "
-"taskbar or in the notification area; disable away mode when the DC++ window "
-"is restored."
+"Switch to away mode whenever the NoxDC++ window is minimized in the Windows "
+"taskbar or in the notification area; disable away mode when the NoxDC++ "
+"window is restored."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -8413,7 +8431,7 @@ msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_general.html:82
-msgid "Display time at which DC++ entered away mode in away message."
+msgid "Display time at which NoxDC++ entered away mode in away message."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -8487,7 +8505,7 @@ msgstr "Закрывает текущее окно."
 #: help/settings_history.html:36 help/settings_history.html:42
 #: help/settings_history.html:49
 msgid ""
-"The maximum number of recent <placeholder id=0/> windows that DC++ keeps "
+"The maximum number of recent <placeholder id=0/> windows that NoxDC++ keeps "
 "track of."
 msgstr ""
 
@@ -8518,7 +8536,7 @@ msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_logs.html:13
-msgid "All logs generated by DC++ will be put in this subdirectory."
+msgid "All logs generated by NoxDC++ will be put in this subdirectory."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
@@ -9276,14 +9294,14 @@ msgstr "Настройки подключения"
 
 #. type: Content of: <html><body><h3>
 #: help/settings_notifications.html:69
-msgid "Display the balloon only when DC++ is in the background"
+msgid "Display the balloon only when NoxDC++ is in the background"
 msgstr ""
 
 #. type: Content of: <html><body><p>
 #: help/settings_notifications.html:71
 msgid ""
 "When this box is checked, balloons popups will fire to signal the selected "
-"event only when DC++ is in the background (either minimized or not the "
+"event only when NoxDC++ is in the background (either minimized or not the "
 "active window). Otherwise, they will always be displayed whenever the "
 "selected event is signalled."
 msgstr ""
@@ -9301,9 +9319,9 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/settings_notifications.html:78
 msgid ""
-"Pressing this button will have DC++ launch a balloon popup example from the "
-"Windows notification area. The balloon popup will be titled \"<i>DC++ - "
-"<placeholder id=0/></i>\" and will contain the following string as its "
+"Pressing this button will have NoxDC++ launch a balloon popup example from "
+"the Windows notification area. The balloon popup will be titled \"<i>NoxDC++ "
+"- <placeholder id=0/></i>\" and will contain the following string as its "
 "content text: \"<i><placeholder id=1/></i>\"."
 msgstr ""
 
@@ -9335,12 +9353,12 @@ msgstr "Пречислить текущие списки хабов"
 #: help/settings_plugins.html:21
 msgid ""
 "Open a file selection dialog and offer to install the selected plugin if it "
-"is compatible with DC++."
+"is compatible with NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_plugins.html:23
-msgid "Some plugins may require you to restart DC++."
+msgid "Some plugins may require you to restart NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -9436,8 +9454,8 @@ msgstr "SOCKS5"
 msgid ""
 "Select this mode if you want to make outbound connections through a SOCKS "
 "proxy. The caveats for Passive mode also apply here.  SOCKS5 proxies are "
-"<u>not</u> the same as HTTP proxies. DC++'s SOCKS5 support does <u>not</u> "
-"include GSSAPI."
+"<u>not</u> the same as HTTP proxies. NoxDC++'s SOCKS5 support does "
+"<u>not</u> include GSSAPI."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -9694,7 +9712,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_queue.html:80
 msgid ""
-"With this option enabled, DC++ will delete a file list whose speed was "
+"With this option enabled, NoxDC++ will delete a file list whose speed was "
 "recognized as too slow."
 msgstr ""
 
@@ -9920,18 +9938,19 @@ msgstr ""
 msgid ""
 "Configure the number of slots that other users can occupy to download files "
 "from you. A remote user can use only one slot for each hub that they're on "
-"with you. DC++ supports uploading file lists and files below <a po4a-"
-"id=0>512 KiB</a> to other DC++ users without requiring a slot. There's a max "
-"of 3 connections in addition to normal slots, these are called mini slots."
+"with you. NoxDC++ supports uploading file lists and files below <a "
+"po4a-id=0>512 KiB</a> to other NoxDC++ users without requiring a slot. "
+"There's a max of 3 connections in addition to normal slots, these are called "
+"mini slots."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_sharing.html:47
 msgid ""
-"Note: If a user leaves the hub, DC++ will close his slots; if the user is "
-"back within 10 minutes, DC++ will grant him a slot. (This will only happen "
-"if <a po4a-id=0>Automatically disconnect users who leave the hub</a> is "
-"enabled.) This can cause your upload slots to go over the maximum set in "
+"Note: If a user leaves the hub, NoxDC++ will close his slots; if the user is "
+"back within 10 minutes, NoxDC++ will grant him a slot. (This will only "
+"happen if <a po4a-id=0>Automatically disconnect users who leave the hub</a> "
+"is enabled.) This can cause your upload slots to go over the maximum set in "
 "settings."
 msgstr ""
 
@@ -10101,7 +10120,7 @@ msgstr ""
 #: help/settings_styles.html:37
 msgid ""
 "The style used to display clickable links in chat. A default value is "
-"generated when DC++ is started, based on the global text color."
+"generated when NoxDC++ is started, based on the global text color."
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -10109,8 +10128,8 @@ msgstr ""
 msgid ""
 "The style used to display chat logs that show up in new chat windows, "
 "assuming there is a relevant chat history to be found. A default value is "
-"generated when DC++ is started, based on the global text color (DC++ tries "
-"to make it look more grey)."
+"generated when NoxDC++ is started, based on the global text color (NoxDC++ "
+"tries to make it look more grey)."
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -10183,15 +10202,15 @@ msgstr "Закрыть все окна поиска"
 
 #. type: Content of: <html><body><h2>
 #: help/settings_styles.html:83
-msgid "Show those generated by DC++"
+msgid "Show those generated by NoxDC++"
 msgstr ""
 
 #. type: Content of: <html><body><p>
 #: help/settings_styles.html:85
 msgid ""
-"Select whether the list should display user matching definitions that DC++ "
-"has automatically generated (for example to ignore users). These definitions "
-"may clutter the view so they are hidden by default."
+"Select whether the list should display user matching definitions that "
+"NoxDC++ has automatically generated (for example to ignore users). These "
+"definitions may clutter the view so they are hidden by default."
 msgstr ""
 
 #. type: Content of: <html><body><h1>
@@ -10214,8 +10233,8 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/settings_tabs.html:13
 msgid ""
-"<b>Let DC++ draw tabs</b>: Select this option to let DC++ draw tabs, which "
-"allows it to add more customization (such as a close button, different "
+"<b>Let NoxDC++ draw tabs</b>: Select this option to let NoxDC++ draw tabs, "
+"which allows it to add more customization (such as a close button, different "
 "colors and fonts, etc). (default)"
 msgstr ""
 
@@ -10229,7 +10248,7 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/settings_tabs.html:17 help/settings_tabs.html:24
 #: help/settings_tabs.html:32
-msgid "<i>DC++ needs to be restarted for this setting to take effect.</i>"
+msgid "<i>NoxDC++ needs to be restarted for this setting to take effect.</i>"
 msgstr ""
 
 #. type: Content of: <html><body><h2>
@@ -10619,8 +10638,8 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_windows.html:58
 msgid ""
-"Enabling this option will cause DC++ to prompt before you close a <a po4a-"
-"id=0>hub</a> window."
+"Enabling this option will cause NoxDC++ to prompt before you close a <a "
+"po4a-id=0>hub</a> window."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -10631,8 +10650,8 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_windows.html:60
 msgid ""
-"Enabling this option will cause DC++ to prompt before you remove a favorite "
-"hub."
+"Enabling this option will cause NoxDC++ to prompt before you remove a "
+"favorite hub."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -10643,8 +10662,8 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_windows.html:63
 msgid ""
-"Enabling this option will cause DC++ to prompt before you remove a favorite "
-"user."
+"Enabling this option will cause NoxDC++ to prompt before you remove a "
+"favorite user."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -10655,8 +10674,8 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_windows.html:66
 msgid ""
-"Enabling this option will cause DC++ to prompt before you remove a file (or "
-"files) from the <a po4a-id=0>download queue</a>."
+"Enabling this option will cause NoxDC++ to prompt before you remove a file "
+"(or files) from the <a po4a-id=0>download queue</a>."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -10667,7 +10686,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_windows.html:69
 msgid ""
-"Enabling this option will cause DC++ to prompt before you remove an ADL "
+"Enabling this option will cause NoxDC++ to prompt before you remove an ADL "
 "Search item from the <a po4a-id=0>ADL Search</a> window."
 msgstr ""
 
@@ -10701,13 +10720,13 @@ msgid ""
 "interface. Settings that have non-default values assigned are shown in bold. "
 "Pressing the Enter key or double clicking on a list item allows the user to "
 "modify or toggle the value of the setting and the change happens real time "
-"in the in-memory settings database. Note that in case of some settings in DC+"
-"+ there is code associated with the value change and that such code should "
-"be run the change to properly take effect. This tool changes the settings "
-"values ONLY and does not execute any further code. Any settings change made "
-"with this tool will be permanent though; they'll be saved to the settings "
-"database file by either the timely settings save function or at the time of "
-"a proper shutdown of the application."
+"in the in-memory settings database. Note that in case of some settings in "
+"NoxDC++ there is code associated with the value change and that such code "
+"should be run the change to properly take effect. This tool changes the "
+"settings values ONLY and does not execute any further code. Any settings "
+"change made with this tool will be permanent though; they'll be saved to the "
+"settings database file by either the timely settings save function or at the "
+"time of a proper shutdown of the application."
 msgstr ""
 
 #. type: Content of: <html><body><h2>
@@ -10873,7 +10892,7 @@ msgstr "Настройки"
 #: help/window_about_config.html:61
 msgid ""
 "Saves the current set of settings to the persistent settings file "
-"(DCPlusPlus.xml)."
+"(NoxDCPlusPlus.xml)."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -10898,7 +10917,8 @@ msgstr "Обновляет список файлов."
 #. type: Content of: <html><body><dl><dd>
 #: help/window_about_config.html:65
 msgid ""
-"Reloads all the settings from the persistent settings file (DCPlusPlus.xml)."
+"Reloads all the settings from the persistent settings file "
+"(NoxDCPlusPlus.xml)."
 msgstr ""
 
 #. type: Content of: <html><body><h1>
@@ -11374,9 +11394,9 @@ msgstr ""
 #: help/window_download_queue.html:96
 msgid ""
 "None of the sources provided the <a po4a-id=0>Tiger tree</a> for this large "
-"file and as long as the full tree is not available DC++ cannot resume this "
-"file. You can readd the source(s) manually and let DC++ download the file "
-"without having the hash tree information at your own risk."
+"file and as long as the full tree is not available NoxDC++ cannot resume "
+"this file. You can readd the source(s) manually and let NoxDC++ download the "
+"file without having the hash tree information at your own risk."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><ul><li><p>
@@ -11494,7 +11514,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd><ul><li>
 #: help/window_download_queue.html:130
 msgid ""
-"if the file was successfully downloaded but DC++ failed to move it to its "
+"if the file was successfully downloaded but NoxDC++ failed to move it to its "
 "final destination."
 msgstr ""
 
@@ -12435,15 +12455,17 @@ msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/window_hub.html:57
+#, fuzzy
 msgid ""
 "This shows information about what client they are using, how it's setup and "
-"how many hubs they are in. For example a tag like this &lt;++ V:705,M:A,"
-"H:1/2/3,S:4,O:5&gt; indicates that they are using DC++, version 0.705.  They "
-"are in active mode (as opposed to M:P for passive and M:5 for Socks5 "
-"connection).  They are unregistered in 1 hub, registered in 2 hubs and "
-"operators in 3 hubs.  They have 4 slots open.  More slots will open if they "
-"are all used and are uploading slower than 5kb/s. The complete specification "
-"and history of the DC++ tag can be found <a po4a-id=0>here</a>."
+"how many hubs they are in. For example a tag like this &lt;++ "
+"V:705,M:A,H:1/2/3,S:4,O:5&gt; indicates that they are using DC++, version "
+"0.705.  They are in active mode (as opposed to M:P for passive and M:5 for "
+"Socks5 connection).  They are unregistered in 1 hub, registered in 2 hubs "
+"and operators in 3 hubs.  They have 4 slots open.  More slots will open if "
+"they are all used and are uploading slower than 5kb/s. The complete "
+"specification and history of the NoxDC++ tag can be found <a "
+"po4a-id=0>here</a>."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -12613,7 +12635,7 @@ msgid ""
 "connecting to a hub or eg. when a hub disconnects unexpectedly (note that as "
 "these messages come directly from the operating system, they always appear "
 "in the language specified in your Windows locale settings regardless of what "
-"locale is set for DC++)"
+"locale is set for NoxDC++)"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><ul><li>
@@ -12695,7 +12717,7 @@ msgstr ""
 
 #. type: Attribute 'alt' of: <html><body><h1><img>
 #: help/window_main.html:11
-msgid "DC++"
+msgid "NoxDC++"
 msgstr ""
 
 #. type: Content of: <html><body><h2>
@@ -12759,7 +12781,7 @@ msgstr ""
 #: help/window_main.html:35
 msgid ""
 "This menu is for opening a previously downloaded filelist. It defaults to "
-"the FileLists folder inside the <a po4a-id=0>directory used to store DC++ "
+"the FileLists folder inside the <a po4a-id=0>directory used to store NoxDC++ "
 "settings files</a>."
 msgstr ""
 
@@ -12784,8 +12806,8 @@ msgstr ""
 #: help/window_main.html:39
 msgid ""
 "This function is used to match your download queue for already downloaded "
-"file lists (they stored in the FileLists folder inside the <a po4a-"
-"id=0>directory used to store DC++ settings files</a>)."
+"file lists (they stored in the FileLists folder inside the <a "
+"po4a-id=0>directory used to store NoxDC++ settings files</a>)."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -12818,10 +12840,10 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd><dl><dd>
 #: help/window_main.html:46
 msgid ""
-"When DC++ encounters a crash, it writes a \"CrashLog.txt\" file. This "
+"When NoxDC++ encounters a crash, it writes a \"CrashLog.txt\" file. This "
 "command helps view the contents of the crash log in a <placeholder id=0/> "
 "window. You're encouraged to report crash logs in the <a po4a-id=0>official "
-"DC++ bug tracker.</a>"
+"NoxDC++ bug tracker.</a>"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><dl><dd>
@@ -12887,7 +12909,7 @@ msgstr ""
 
 #. type: Content of: <html><body><dl><dd><dl><dd>
 #: help/window_main.html:63
-msgid "Closes DC++."
+msgid "Closes NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -12898,10 +12920,10 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_main.html:68
 msgid ""
-"You can open all DC++ tabs and windows with the sub-items of this menu. Some "
-"kind of tabbed windows can have only one instance opened while you are able "
-"to open more from others. If you try to open more from a tab which can't "
-"have more than one instance, the already opened one will be focused."
+"You can open all NoxDC++ tabs and windows with the sub-items of this menu. "
+"Some kind of tabbed windows can have only one instance opened while you are "
+"able to open more from others. If you try to open more from a tab which "
+"can't have more than one instance, the already opened one will be focused."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><dl><dd><div>
@@ -12958,7 +12980,7 @@ msgstr ""
 #: help/window_main.html:105
 msgid ""
 "In there, you can store random text. The text will be kept even if you close "
-"DC++."
+"NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><dl><dd><div>
@@ -12970,15 +12992,15 @@ msgstr ""
 #: help/window_main.html:113
 msgid ""
 "It displays a real-time chart of the average speed of data sent and received "
-"by DC++."
+"by NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><dl><dd><div>
 #: help/window_main.html:117
 msgid ""
 "It is an internal settings list debugging and testing helper tool window. "
-"This menu item exists only in development builds of DC++. See the /about:"
-"config command in the <placeholder id=0/> list for more information."
+"This menu item exists only in development builds of NoxDC++. See the "
+"/about:config command in the <placeholder id=0/> list for more information."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><dl><dd><div><placeholder><a>
@@ -13102,7 +13124,7 @@ msgstr ""
 #: help/window_main.html:167
 msgid ""
 "Here you can access the built-in Help, FAQs, guides and some documentation. "
-"It also contains hotlinks to reach the different parts of the DC++ online "
+"It also contains hotlinks to reach the different parts of the NoxDC++ online "
 "community."
 msgstr ""
 
@@ -13118,7 +13140,7 @@ msgstr ""
 
 #. type: Content of: <html><body><dl><dd><dl><dd>
 #: help/window_main.html:172
-msgid "The best way to start here if you are new to DC++."
+msgid "The best way to start here if you are new to NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><dl><dt>
@@ -13129,22 +13151,22 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd><dl><dd>
 #: help/window_main.html:174
 msgid ""
-"You can follow what's been changed in the different DC++ versions since the "
-"development started."
+"You can follow what's been changed in the different NoxDC++ versions since "
+"the development started."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><dl><dt>
 #: help/window_main.html:175
-msgid "About DC++"
+msgid "About NoxDC++"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><dl><dd>
 #: help/window_main.html:176
 msgid ""
-"You can see the copyrights, list of all names who ever contributed to DC++ "
-"as well as some useful statistical information about your up/download ratio. "
-"The About box also shows you the version number of the current stable "
-"release of DC++."
+"You can see the copyrights, list of all names who ever contributed to "
+"NoxDC++ as well as some useful statistical information about your "
+"up/download ratio. The About box also shows you the version number of the "
+"current stable release of NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><dl><dd>
@@ -13156,7 +13178,7 @@ msgstr ""
 #: help/window_main.html:181
 #, fuzzy
 msgid "Homepage"
-msgstr "Домашняя страница DC++"
+msgstr "Домашняя страница NoxDC++"
 
 #. type: Content of: <html><body><dl><dd><dl><dd><dl><dd>
 #: help/window_main.html:182
@@ -13269,8 +13291,8 @@ msgstr ""
 #: help/window_main.html:231
 msgid ""
 "The toolbar provides quick access to some regularly used parts and functions "
-"of DC++. You can customize the toolbar for yourself, add, remove and group "
-"the buttons using the following toolbar customization functions:"
+"of NoxDC++. You can customize the toolbar for yourself, add, remove and "
+"group the buttons using the following toolbar customization functions:"
 msgstr ""
 
 #. type: Content of: <html><body><ul><li>
@@ -13339,7 +13361,7 @@ msgstr ""
 #: help/window_main.html:295
 msgid ""
 "Open menus with <acronym po4a-id=0>MRU</acronym> lists of recently opened "
-"windows. The list is saved across DC++ restarts."
+"windows. The list is saved across NoxDC++ restarts."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><p>
@@ -13355,23 +13377,23 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_main.html:318
 msgid ""
-"You can get help on specific parts of DC++ by using the &quot;What's This?"
-"&quot; help button: click it once, and your mouse cursor will change into a "
-"help cursor; then click on the control you wish to get help for."
+"You can get help on specific parts of NoxDC++ by using the &quot;What's "
+"This?&quot; help button: click it once, and your mouse cursor will change "
+"into a help cursor; then click on the control you wish to get help for."
 msgstr ""
 
 #. type: Content of: <html><body><p>
 #: help/window_main.html:323
 msgid ""
-"Each window opened in DC++ has a corresponding tab, which appears in the "
+"Each window opened in NoxDC++ has a corresponding tab, which appears in the "
 "global tab control."
 msgstr ""
 
 #. type: Content of: <html><body><p>
 #: help/window_main.html:324
 msgid ""
-"Tabs in DC++ behave the same as in standard Windows applications; moreover, "
-"they have the following additional features:"
+"Tabs in NoxDC++ behave the same as in standard Windows applications; "
+"moreover, they have the following additional features:"
 msgstr ""
 
 #. type: Content of: <html><body><ul><li>
@@ -13429,8 +13451,8 @@ msgstr ""
 #. type: Content of: <html><body><ul><li><ul><li>
 #: help/window_main.html:336
 msgid ""
-"button on the right of the tabs (appears only if <a po4a-id=0>DC++'s own tab "
-"style</a> is used)"
+"button on the right of the tabs (appears only if <a po4a-id=0>NoxDC++'s own "
+"tab style</a> is used)"
 msgstr ""
 
 #. type: Content of: <html><body><ul><li><ul><li>
@@ -13458,10 +13480,10 @@ msgstr ""
 #. type: Content of: <html><body>
 #: help/window_main.html:346
 msgid ""
-"The main status bar is always visible in the bottom of the DC++ window. You "
-"can get information from the current state of several parameters of DC++ "
-"here. The status bar is divided into sections for better visibility. Their "
-"meaning from left to right:"
+"The main status bar is always visible in the bottom of the NoxDC++ window. "
+"You can get information from the current state of several parameters of "
+"NoxDC++ here. The status bar is divided into sections for better visibility. "
+"Their meaning from left to right:"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -13498,7 +13520,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_main.html:352
 msgid ""
-"The user icon turns from green to grey when DC++ is in <a po4a-id=0>away "
+"The user icon turns from green to grey when NoxDC++ is in <a po4a-id=0>away "
 "mode</a>."
 msgstr ""
 
@@ -13532,8 +13554,8 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_main.html:362
 msgid ""
-"just the same way as in the <a po4a-id=0>DC++ tags</a> of the users listed "
-"on a hub."
+"just the same way as in the <a po4a-id=0>NoxDC++ tags</a> of the users "
+"listed on a hub."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -13696,17 +13718,17 @@ msgstr ""
 #. type: Content of: <html><body>
 #: help/window_network_stats.html:13
 msgid ""
-"This window will display the avarage speed of files sent and received by DC+"
-"+. The colors are decided by the <a po4a-id=0>upload and download colors in "
-"the settings window</a>.  Note that information to and from hubs are "
-"included here as well."
+"This window will display the avarage speed of files sent and received by "
+"NoxDC++. The colors are decided by the <a po4a-id=0>upload and download "
+"colors in the settings window</a>.  Note that information to and from hubs "
+"are included here as well."
 msgstr ""
 
 #. type: Content of: <html><body>
 #: help/window_notepad.html:13
 msgid ""
 "This is a notepad for your use. The information you write on this page is "
-"stored in the \"Notepad.txt\" file, in the root folder of DC++."
+"stored in the \"Notepad.txt\" file, in the root folder of NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -13726,10 +13748,10 @@ msgstr ""
 msgid ""
 "The private chat window displays messages sent during your private "
 "conversation with a specific user (to know which one, take a look at the "
-"title bar of the main DC++ window). You can chat with the other user in this "
-"\"private area\" by writing a message in the field below the private chat "
-"and pressing either Enter or Alt+S to send your message. You may also use <a "
-"po4a-id=0>/commands</a> (send /help to list those available)."
+"title bar of the main NoxDC++ window). You can chat with the other user in "
+"this \"private area\" by writing a message in the field below the private "
+"chat and pressing either Enter or Alt+S to send your message. You may also "
+"use <a po4a-id=0>/commands</a> (send /help to list those available)."
 msgstr ""
 
 #. type: Content of: <html><body><h2>
@@ -13742,9 +13764,9 @@ msgstr ""
 msgid ""
 "Write a message here to chat with the user you are currently in private "
 "conversation with (to know which one, take a look at the title bar of the "
-"main DC++ window). You can press either Enter or Alt+S to send your message. "
-"You may also use <a po4a-id=0>/commands</a> (send /help to list those "
-"available)."
+"main NoxDC++ window). You can press either Enter or Alt+S to send your "
+"message. You may also use <a po4a-id=0>/commands</a> (send /help to list "
+"those available)."
 msgstr ""
 
 #. type: Content of: <html><body><h3>
@@ -14041,16 +14063,16 @@ msgstr ""
 #: help/window_public_hubs.html:78
 msgid ""
 "&quot;loaded from chache&quot;: a previously saved hub list has been "
-"successfully loaded from your DC++ cache directory, and is currently being "
-"displayed; that version might be out-dated, if you want to refresh it, click "
-"on the &quot;Refresh&quot; button;"
+"successfully loaded from your NoxDC++ cache directory, and is currently "
+"being displayed; that version might be out-dated, if you want to refresh it, "
+"click on the &quot;Refresh&quot; button;"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd><ul><li>
 #: help/window_public_hubs.html:79
 msgid ""
 "error messages may also appear in this area: when a hub list download has "
-"failed, DC++ will automatically switch to the next hub list."
+"failed, NoxDC++ will automatically switch to the next hub list."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
@@ -14098,7 +14120,7 @@ msgstr ""
 msgid ""
 "Note that <b>search requests are sent out only once, when the Search button "
 "is pressed</b>. After that - until that button is pressed again - the sole "
-"purpose of the Search window is to show results received by DC++ that: "
+"purpose of the Search window is to show results received by NoxDC++ that: "
 "either match the search query (NMDC); or match the search ID (ADC)."
 msgstr ""
 
@@ -14113,14 +14135,14 @@ msgstr ""
 #: help/window_search.html:20
 msgid ""
 "You may not start or repeat searches as fast as you like. There is a minimum "
-"interval of a few seconds between two searches defined in DC++. You will get "
-"a countdown message in the Status bar if you try to search sooner than "
+"interval of a few seconds between two searches defined in NoxDC++. You will "
+"get a countdown message in the Status bar if you try to search sooner than "
 "allowed and will be able to repeat the search only when the client is ready "
 "to search again. Besides, some hubs also limit searches by checking for "
 "forbidden keywords or by blocking repeated similar searches sent in a too "
 "small amount of time. Some hubs have predefined minimum search intervals for "
-"all searches or some even totally block searches if you are in <a po4a-"
-"id=0>passive mode</a>."
+"all searches or some even totally block searches if you are in <a "
+"po4a-id=0>passive mode</a>."
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -14330,7 +14352,7 @@ msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/window_search.html:90
-msgid "The unique ID that DC++ use to identify other users."
+msgid "The unique ID that NoxDC++ use to identify other users."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -14427,9 +14449,9 @@ msgstr ""
 #. type: Content of: <html><body><p>
 #: help/window_system_log.html:10
 msgid ""
-"This window displays important and current information about DC++ and your "
-"interactions with the program. If DC++ behaves unexpectedly, you can look in "
-"this window for a possible explanation."
+"This window displays important and current information about NoxDC++ and "
+"your interactions with the program. If NoxDC++ behaves unexpectedly, you can "
+"look in this window for a possible explanation."
 msgstr ""
 
 #. type: Content of: <html><body><p>
@@ -14440,7 +14462,7 @@ msgid ""
 "to pay more attention to the latter ones. Error messages shown in the log "
 "may come from some failed automatic operation or as a result of your latest "
 "interaction with the program interface. The very last message entry in the "
-"log is shown in the statusbar of the main DC++ window. You can check the "
+"log is shown in the statusbar of the main NoxDC++ window. You can check the "
 "tooltip of the status bar for the last few log entries."
 msgstr ""
 
@@ -14624,7 +14646,7 @@ msgstr ""
 msgid ""
 "As <a po4a-id=0>Security certificates</a> enabled but no existing TLS "
 "certificate files found (or they are invalid), new certificate files "
-"generated in the 'Certificates' subfolder of the directory where DC++ "
+"generated in the 'Certificates' subfolder of the directory where NoxDC++ "
 "configuraton files are stored."
 msgstr ""
 
@@ -14639,8 +14661,8 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_system_log.html:52
 msgid ""
-"DC++ has managed to automatically create port forwarding rules on the router "
-"using <a po4a-id=0>NAT-PMP or UPnP</a>."
+"NoxDC++ has managed to automatically create port forwarding rules on the "
+"router using <a po4a-id=0>NAT-PMP or UPnP</a>."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -14653,7 +14675,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_system_log.html:54
 msgid ""
-"DC++ has managed to remove the existing port forwarding rules from the "
+"NoxDC++ has managed to remove the existing port forwarding rules from the "
 "router made by <a po4a-id=0>NAT-PMP or UPnP</a>."
 msgstr ""
 
@@ -14726,8 +14748,8 @@ msgid ""
 "the operating system. These messages usually tell you more about the exact "
 "problem; they are marked as [error message] in the description of possible "
 "logged errors below. Note that system messages are always shown in the "
-"language of your operating system even if you have chosen another one for DC+"
-"+."
+"language of your operating system even if you have chosen another one for "
+"NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -14748,12 +14770,12 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_system_log.html:71
 msgid ""
-"These errors mean that DC++ was unable to register the appropriate link "
+"These errors mean that NoxDC++ was unable to register the appropriate link "
 "handler(s) in Windows, per the <a po4a-id=0>Register with Windows to handle "
 "magnet: URI links</a> and <a po4a-id=1>Register with Windows to handle "
 "adc://, adcs://, dchub:// and nmdcs:// URL links</a> settings. The most "
 "common reason of an unsuccesful registration is that the user account under "
-"which DC++ is running does not have appropriate rights for (write) access "
+"which NoxDC++ is running does not have appropriate rights for (write) access "
 "the required parts of the Windows Registry."
 msgstr ""
 
@@ -14765,13 +14787,13 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_system_log.html:73
 msgid ""
-"This error message can appear when DC++ tries to map ports for incoming "
+"This error message can appear when NoxDC++ tries to map ports for incoming "
 "connections via NAT-PMP / UPnP and means that although port mappings were "
-"successful, DC++ couldn't get the external IP address from the gateway "
-"(router) device. If this message persists, it may be because of broken NAT-"
-"PMP / UPnP support of the device. This is not very important, since DC++ can "
-"still gather the external IP from connected hubs <a po4a-id=0>if it is "
-"allowed to do so</a>."
+"successful, NoxDC++ couldn't get the external IP address from the gateway "
+"(router) device. If this message persists, it may be because of broken "
+"NAT-PMP / UPnP support of the device. This is not very important, since "
+"NoxDC++ can still gather the external IP from connected hubs <a po4a-id=0>if "
+"it is allowed to do so</a>."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -14784,9 +14806,9 @@ msgstr ""
 msgid ""
 "This means that an <a po4a-id=0>Automatic connectivity setup</a> attempt was "
 "started too soon (the previous operation has not been finished). Try "
-"restarting DC++ if this message persists. If restart DC++ does not help the "
-"most probable reason is broken NAT-PMP / UPnP support of your (router) "
-"device."
+"restarting NoxDC++ if this message persists. If restart NoxDC++ does not "
+"help the most probable reason is broken NAT-PMP / UPnP support of your "
+"(router) device."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -14798,8 +14820,8 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_system_log.html:77
 msgid ""
-"DC++ failed to initalize one of its NAT-PMP or UPnP interfaces and will try "
-"to use the next one in the row."
+"NoxDC++ failed to initalize one of its NAT-PMP or UPnP interfaces and will "
+"try to use the next one in the row."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -14813,16 +14835,16 @@ msgstr ""
 #: help/window_system_log.html:79
 msgid ""
 "The currently used port mapping interface failed to map the shown port. This "
-"error message can appear when DC++ tries to map ports for incoming "
+"error message can appear when NoxDC++ tries to map ports for incoming "
 "connections via NAT-PMP / UPnP. It means that no compatible device could be "
-"found or that the device in question is not responding. DC++ will try to use "
-"the next automatic port mapper interface in the row. This message can occur "
-"during <a po4a-id=0>Automatic connectivity setup</a>, when DC++ is trying to "
-"discover a possible NAT-PMP / UPnP device for setting up active mode. This "
-"message is a real problem only if you selected the 'Let DC++ configure my "
-"router (NAT-PMP / UPnP)' option manually in <a po4a-id=1>Incoming connection "
-"settings</a>. In this case, refer to the <a po4a-id=2>port mapping FAQ</a> "
-"for more information."
+"found or that the device in question is not responding. NoxDC++ will try to "
+"use the next automatic port mapper interface in the row. This message can "
+"occur during <a po4a-id=0>Automatic connectivity setup</a>, when NoxDC++ is "
+"trying to discover a possible NAT-PMP / UPnP device for setting up active "
+"mode. This message is a real problem only if you selected the 'Let NoxDC++ "
+"configure my router (NAT-PMP / UPnP)' option manually in <a "
+"po4a-id=1>Incoming connection settings</a>. In this case, refer to the <a "
+"po4a-id=2>port mapping FAQ</a> for more information."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -14835,8 +14857,8 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_system_log.html:81
 msgid ""
-"DC++ has failed to remove the existing port forwarding rules from the router "
-"made by <a po4a-id=0>NAT-PMP or UPnP</a>. This message can appear at "
+"NoxDC++ has failed to remove the existing port forwarding rules from the "
+"router made by <a po4a-id=0>NAT-PMP or UPnP</a>. This message can appear at "
 "shutdown or during an <a po4a-id=1>Automatic connectivity setup</a> attempt "
 "and it means that existing port mappings created earlier couldn't be removed "
 "successfully. If this message persists the most probable reason is broken "
@@ -14854,10 +14876,10 @@ msgstr ""
 #: help/window_system_log.html:83
 msgid ""
 "You can get this message only when <a po4a-id=0>Automatic connectivity "
-"setup</a> is enabled and DC++ failed to open port(s) before trying to "
+"setup</a> is enabled and NoxDC++ failed to open port(s) before trying to "
 "determine the available conncetion types. Possible reasons include the "
-"choosen port(s) are already occupied by another application or <a po4a-"
-"id=1>DC++ is blocked by a software firewall</a>."
+"choosen port(s) are already occupied by another application or <a "
+"po4a-id=1>NoxDC++ is blocked by a software firewall</a>."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -14878,14 +14900,14 @@ msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
 #: help/window_system_log.html:86
-msgid "Not listening for connections - please restart DC++"
+msgid "Not listening for connections - please restart NoxDC++"
 msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/window_system_log.html:87
 msgid ""
-"An unrecoverable low level networking error keeps DC++ from listening for "
-"connections. Search and download won't work until you restart DC++."
+"An unrecoverable low level networking error keeps NoxDC++ from listening for "
+"connections. Search and download won't work until you restart NoxDC++."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -14901,7 +14923,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_system_log.html:90
 msgid ""
-"Because of a low level networking error DC++ does not listen for file "
+"Because of a low level networking error NoxDC++ does not listen for file "
 "transfer connections. The problem lasts until the next 'Connectivity "
 "restored' message."
 msgstr ""
@@ -14919,7 +14941,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_system_log.html:93
 msgid ""
-"Because of a low level networking error DC++ does not listen for search "
+"Because of a low level networking error NoxDC++ does not listen for search "
 "results. The problem lasts until the next 'Search enabled again' message."
 msgstr ""
 
@@ -14967,9 +14989,9 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_system_log.html:101
 msgid ""
-"TLS certificate files are missing or could not be opened. DC++ tried to "
+"TLS certificate files are missing or could not be opened. NoxDC++ tried to "
 "regenrerate them but it wasn't successful, either. Make sure you have write "
-"access rights to the 'Certificates' subfolder of the directory where DC++ "
+"access rights to the 'Certificates' subfolder of the directory where NoxDC++ "
 "configuraton files are stored."
 msgstr ""
 
@@ -15091,13 +15113,14 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_system_log.html:121
 msgid ""
-"Before sharing files DC++ will automatically check them against an .SFV file "
-"(if one exists in the same directory) to make sure that no corrupted files "
-"will be shared. If you get this error then either your file(s) are corrupted "
-"or the control data in the corresponding .SFV file is outdated or damaged."
+"Before sharing files NoxDC++ will automatically check them against an .SFV "
+"file (if one exists in the same directory) to make sure that no corrupted "
+"files will be shared. If you get this error then either your file(s) are "
+"corrupted or the control data in the corresponding .SFV file is outdated or "
+"damaged."
 msgstr ""
-"Перед добавлением файлов, DC++ автоматически проверит их с помощью файла ."
-"SFV (если он находится в одной директории с файлами) для того, чтобы "
+"Перед добавлением файлов, NoxDC++ автоматически проверит их с помощью файла "
+".SFV (если он находится в одной директории с файлами) для того, чтобы "
 "убедиться, что файлы, предназначенные для добавления, не повреждены. Если вы "
 "получили данную ошибку, то ваш(и) файл(ы) повреждены либо же контрольная "
 "сумма в файле .SFV устарела или повреждена."
@@ -15129,8 +15152,8 @@ msgstr ""
 msgid ""
 "Moving a finished download [path1] from the unfinished downloads folder to "
 "its target place [path2] wasn't successful because of [error message1] so "
-"the file is left in the unfinished downloads folder. DC++ tried to rename it "
-"to its orginal name [path3] but the rename operation has failed either, "
+"the file is left in the unfinished downloads folder. NoxDC++ tried to rename "
+"it to its orginal name [path3] but the rename operation has failed either, "
 "because of [error message2]."
 msgstr ""
 
@@ -15333,7 +15356,7 @@ msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/window_transfers.html:96
-msgid "Forces DC++ to try to connect to the user immediately."
+msgid "Forces NoxDC++ to try to connect to the user immediately."
 msgstr ""
 
 #. type: Content of: <html><body><dl><dt>
@@ -15343,18 +15366,18 @@ msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/window_transfers.html:98
-msgid "Forces DC++ to disconnect the user immediately."
+msgid "Forces NoxDC++ to disconnect the user immediately."
 msgstr ""
 
 #. type: Content of: <html><body><p>
 #: help/window_users.html:14
 msgid ""
 "This window shows the list of all users of the hubs you connected in the "
-"current DC++ session as well as all the detailed information associated with "
-"every listed user. It's possible to quickly find any online user from any "
-"connected hub and easily keep track of your favorite users, too. With its "
-"powerful filtering capabilities this window provides the functionality of "
-"the former Favorite Users and Waiting Users window."
+"current NoxDC++ session as well as all the detailed information associated "
+"with every listed user. It's possible to quickly find any online user from "
+"any connected hub and easily keep track of your favorite users, too. With "
+"its powerful filtering capabilities this window provides the functionality "
+"of the former Favorite Users and Waiting Users window."
 msgstr ""
 
 #. type: Content of: <html><body><h2>
@@ -15384,8 +15407,8 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_users.html:21
 msgid ""
-"The icon indicates that DC++ should auto grant a favorite user a slot or "
-"not. If the indicator is green, DC++ will automatically grant the user a "
+"The icon indicates that NoxDC++ should auto grant a favorite user a slot or "
+"not. If the indicator is green, NoxDC++ will automatically grant the user a "
 "slot; you can click the icon to toggle. The function works only for users "
 "already set to favorite."
 msgstr ""

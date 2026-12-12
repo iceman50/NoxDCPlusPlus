@@ -55,7 +55,7 @@ int dwtMain(dwt::Application& app) {
 			RGB(140, 140, 140), RGB(80, 80, 80), RGB(0, 120, 215), RGB(255, 255, 255)
 		};
 		appearance.configure(dwt::Appearance::Mode::Dark, palette);
-		check(appearance.isManual(), "Dark mode is not drawn by DC++ in this test");
+		check(appearance.isManual(), "Dark mode is not drawn by NoxDC++ in this test");
 
 		const TCHAR* captions[] = { _T("&Open the Experimental window"), _T("OK"), _T("Manage &groups"),
 			_T("A rather long caption for a button, to be measured") };
@@ -75,22 +75,22 @@ int dwtMain(dwt::Application& app) {
 				button->sendMessage(BCM_GETIDEALSIZE, 0, reinterpret_cast<LPARAM>(&ideal));
 				std::printf("%ls (icon %d): Windows %ld, preferred %ldx%ld, text %ld, room %ld\n", caption, withIcon,
 					ideal.cx, size.x, size.y, measured.right - measured.left, layout.text.width());
-				check(size.x >= ideal.cx, "A button DC++ draws asked for less room than Windows");
+				check(size.x >= ideal.cx, "A button NoxDC++ draws asked for less room than Windows");
 				// A button laid out before the theme turned dark has the size Windows asked for.
 				const auto native = dwt::appearance_detail::layoutButtonContent(*button, dwt::Rectangle(0, 0, ideal.cx, ideal.cy));
 				check(native.text.width() >= measured.right - measured.left,
-					"A button DC++ draws cuts its caption at the size Windows asked for");
+					"A button NoxDC++ draws cuts its caption at the size Windows asked for");
 				check(layout.text.width() >= measured.right - measured.left,
-					"A button DC++ draws cuts its caption at the size it asked for");
+					"A button NoxDC++ draws cuts its caption at the size it asked for");
 				if(withIcon) {
 					check(layout.image.width() > 0 && layout.image.right() <= layout.text.left(),
-						"The icon of a button DC++ draws overlaps its caption");
+						"The icon of a button NoxDC++ draws overlaps its caption");
 				}
 			}
 		}
 		// Where Windows draws the buttons, they keep the size Windows asks for.
 		appearance.configure(dwt::Appearance::Mode::Light, palette);
-		check(!appearance.isManual(), "Light mode is drawn by DC++ in this test");
+		check(!appearance.isManual(), "Light mode is drawn by NoxDC++ in this test");
 		for(auto caption : captions) {
 			auto button = window->addChild(dwt::Button::Seed(caption));
 			button->setImage(makeIcon(button->scale(16)));
@@ -99,7 +99,7 @@ int dwtMain(dwt::Application& app) {
 			const auto size = button->getPreferredSize();
 			check(size.x == ideal.cx && size.y == ideal.cy, "A button Windows draws no longer asks for the size Windows gives");
 		}
-		std::puts("Buttons DC++ draws show their whole caption at their preferred size.");
+		std::puts("Buttons NoxDC++ draws show their whole caption at their preferred size.");
 	} catch(const std::exception& e) {
 		std::fprintf(stderr, "%s\n", e.what());
 		result = 1;

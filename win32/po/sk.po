@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: dcplusplus\n"
-"Report-Msgid-Bugs-To: dcplusplus-devel@lists.sourceforge.net\n"
+"Report-Msgid-Bugs-To: https://github.com/iceman50/NoxDCPlusPlus/issues\n"
 "POT-Creation-Date: 2025-08-17 13:46+0200\n"
 "PO-Revision-Date: 2013-09-15 10:47+0000\n"
 "Last-Translator: Gabriel O <Unknown>\n"
@@ -501,8 +501,8 @@ msgid "ADLSearch Properties"
 msgstr "Vlastnosti ADL hľadania"
 
 #: win32\dialog\AboutDlg.cpp:173 win32\MainWindow.cpp:416
-msgid "About DC++"
-msgstr "O DC++"
+msgid "About NoxDC++"
+msgstr "O NoxDC++"
 
 #: win32\frames\settings\ACFrame.cpp:58 win32\MainWindow.cpp:375
 msgid "About:config"
@@ -521,10 +521,10 @@ msgid "Active mode (I have no router / I have configured my router)"
 msgstr "Aktívny režim (Nemám smerovač /  Mám smerovač nastavený)"
 
 #: win32\settings\ConnectivityManualPage.cpp:189
-msgid "Active mode (let DC++ configure my router with NAT-PMP / UPnP)"
+msgid "Active mode (let NoxDC++ configure my router with NAT-PMP / UPnP)"
 msgstr ""
-"Aktívny režim (povoliť DC++ aby nastavil môj smerovač prostredníctvom NAT-"
-"PMP / UPnP)"
+"Aktívny režim (povoliť NoxDC++ aby nastavil môj smerovač prostredníctvom "
+"NAT-PMP / UPnP)"
 
 #: win32\MainWindow.cpp:739
 msgid "Add"
@@ -657,7 +657,8 @@ msgid "Any"
 msgstr "Akýkoľvek"
 
 #: win32\util\LinkActions.cpp:126
-msgid "Any program that is launched will have the same access rights as DC++."
+msgid ""
+"Any program that is launched will have the same access rights as NoxDC++."
 msgstr ""
 
 #: win32\settings\base\SettingsDialog.cpp:177
@@ -1207,8 +1208,8 @@ msgstr ""
 
 #: win32\MainWindow.cpp:777
 #, boost-format
-msgid "DC++ - %1%"
-msgstr "DC++ - %1%"
+msgid "NoxDC++ - %1%"
+msgstr "NoxDC++ - %1%"
 
 #: win32\frames\search\MagnetDlg.cpp:70
 msgid ""
@@ -1327,8 +1328,8 @@ msgid "Display a balloon popup"
 msgstr "Zobrazovať balónové okná"
 
 #: win32\settings\NotificationsPage.cpp:117
-msgid "Display the balloon only when DC++ is in the background"
-msgstr "Zobraziť balón len keď je DC++ v pozadí"
+msgid "Display the balloon only when NoxDC++ is in the background"
+msgstr "Zobraziť balón len keď je NoxDC++ v pozadí"
 
 #: win32\ChatCommands.cpp:80
 msgid ""
@@ -1339,7 +1340,7 @@ msgstr ""
 #: win32\frames\hub\HubFrame.cpp:542
 msgid ""
 "Displays the connectivity status information, auto detected or manually "
-"chosen connection mode, IP and ports that DC++ is currently using for "
+"chosen connection mode, IP and ports that NoxDC++ is currently using for "
 "connections with all users."
 msgstr ""
 
@@ -1570,8 +1571,8 @@ msgid "Enable away mode after"
 msgstr "Zapnúť režim neprítomnosti potom"
 
 #: win32\settings\GeneralPage.cpp:106
-msgid "Enable away mode when DC++ is minimized"
-msgstr "Zapnúť režim neprítomnosti keď je DC++ minimalizované"
+msgid "Enable away mode when NoxDC++ is minimized"
+msgstr "Zapnúť režim neprítomnosti keď je NoxDC++ minimalizované"
 
 #: win32\settings\GeneralPage.cpp:110
 msgid "Enable away mode when the Windows session is locked"
@@ -1641,11 +1642,13 @@ msgstr "Chyba pri spracovaní informácií o verzii"
 
 #: win32\util\ShellIntegration.cpp:177
 msgid ""
-"Error registering DC++ for automatic startup (could not find or create key)"
+"Error registering NoxDC++ for automatic startup (could not find or create "
+"key)"
 msgstr ""
 
 #: win32\util\ShellIntegration.cpp:188
-msgid "Error registering DC++ for automatic startup (could not set key value)"
+msgid ""
+"Error registering NoxDC++ for automatic startup (could not set key value)"
 msgstr ""
 
 #: win32\util\ShellIntegration.cpp:116
@@ -1655,7 +1658,8 @@ msgstr "Chyba registráce %1% obslužnej jednotky"
 
 #: win32\util\ShellIntegration.cpp:218
 msgid ""
-"Error unregistering DC++ for automatic startup (could not delete key value)"
+"Error unregistering NoxDC++ for automatic startup (could not delete key "
+"value)"
 msgstr ""
 
 #: win32\frames\queue\QueueFrame.cpp:59
@@ -2460,12 +2464,12 @@ msgstr ""
 
 #: win32\settings\ConnectivityManualPage.cpp:55 win32\settings\ConnectivityPage.cpp:64
 #: win32\settings\ProxyPage.cpp:56
-msgid "Let DC++ determine the best connectivity settings"
-msgstr "Umožniť DC++ zistiť ideálne nastavenie konektivity"
+msgid "Let NoxDC++ determine the best connectivity settings"
+msgstr "Umožniť NoxDC++ zistiť ideálne nastavenie konektivity"
 
 #: win32\settings\TabsPage.cpp:70
-msgid "Let DC++ draw tabs"
-msgstr "Umožniť DC++ vykresľovanie tab-ov"
+msgid "Let NoxDC++ draw tabs"
+msgstr "Umožniť NoxDC++ vykresľovanie tab-ov"
 
 #: win32\settings\DownloadPage.cpp:78
 msgid "Limits"
@@ -2592,10 +2596,10 @@ msgstr "Manuálna konfigurácia"
 
 #: win32\ChatCommands.cpp:66
 msgid ""
-"Manually refreshes DC++'s share list by going through the shared directories "
-"and adding new folders and files. DC++ automatically refreshes once an hour "
-"by default, and also refreshes after the list of shared directories is "
-"changed."
+"Manually refreshes NoxDC++'s share list by going through the shared "
+"directories and adding new folders and files. NoxDC++ automatically "
+"refreshes once an hour by default, and also refreshes after the list of "
+"shared directories is changed."
 msgstr ""
 
 #: win32\settings\UserMatchDlg.cpp:76 win32\settings\UserMatchPage.cpp:213
@@ -2756,8 +2760,8 @@ msgstr "Z&meniť"
 
 #: win32\settings\CertificatesPage.cpp:106
 #, fuzzy
-msgid "Most of these options require that you restart DC++."
-msgstr "Poznámka: niektoré z týchto ponúk vyžadujú reštart DC++"
+msgid "Most of these options require that you restart NoxDC++."
+msgstr "Poznámka: niektoré z týchto ponúk vyžadujú reštart NoxDC++"
 
 #: win32\frames\adl_search\ADLSearchFrame.cpp:103 win32\frames\favorites\FavHubsFrame.cpp:132
 #: win32\frames\favorites\FavHubsFrame.cpp:368 win32\settings\PluginPage.cpp:114 win32\settings\PluginPage.cpp:260
@@ -2923,8 +2927,8 @@ msgid "Note: TLS might not protect search results and non-keyprinted hubs."
 msgstr "Poznámka: TLS nemusí ochrániť výsledky vyhľadávania a hub-y bez kľúčov"
 
 #: win32\settings\AppearancePage.cpp:116
-msgid "Note: some of these options require that you restart DC++"
-msgstr "Poznámka: niektoré z týchto ponúk vyžadujú reštart DC++"
+msgid "Note: some of these options require that you restart NoxDC++"
+msgstr "Poznámka: niektoré z týchto ponúk vyžadujú reštart NoxDC++"
 
 #: win32\settings\SearchTypesPage.cpp:102
 msgid "Note; Custom search types will only be applied to ADC hubs!"
@@ -3172,11 +3176,11 @@ msgstr "Prosím, zadajte heslo"
 
 #: win32\dialog\HashProgressDlg.cpp:66
 msgid ""
-"Please wait while DC++ indexes your files (they won't be shared until "
+"Please wait while NoxDC++ indexes your files (they won't be shared until "
 "they've been indexed)..."
 msgstr ""
-"Prosím počkajte kým DC++ zindexije vaše súbory (nebudú sa zdieľať kým nebudú "
-"zindexované)..."
+"Prosím počkajte kým NoxDC++ zindexije vaše súbory (nebudú sa zdieľať kým "
+"nebudú zindexované)..."
 
 #: win32\settings\PluginPage.cpp:127
 msgid "Plugin information"
@@ -3661,8 +3665,8 @@ msgstr "Posielať neznáme /command príkazy hub-u"
 
 #: win32\ChatCommands.cpp:72
 msgid ""
-"Sends a random DC++ advertising message to the chat, including a link to the "
-"DC++ homepage and the version number."
+"Sends a random NoxDC++ advertising message to the chat, including a link to "
+"the NoxDC++ homepage and the version number."
 msgstr ""
 
 #: win32\settings\CommandDlg.cpp:86 win32\settings\UCPage.cpp:135 win32\settings\UCPage.cpp:194
@@ -3795,8 +3799,8 @@ msgid "Show testing release announcements and information"
 msgstr ""
 
 #: win32\StylesPage.cpp:138
-msgid "Show those generated by DC++"
-msgstr "Zobrazovať tie ktoré vygenerovalo DC++"
+msgid "Show those generated by NoxDC++"
+msgstr "Zobrazovať tie ktoré vygenerovalo NoxDC++"
 
 #: win32\settings\AppearancePage.cpp:40
 msgid "Show timestamps in chat by default"
@@ -3912,7 +3916,7 @@ msgid "Start"
 msgstr "Spustené..."
 
 #: win32\settings\AdvancedPage.cpp:52
-msgid "Start DC++ when Windows starts"
+msgid "Start NoxDC++ when Windows starts"
 msgstr ""
 
 #: win32\frames\private_chat\PrivateFrame.cpp:521
@@ -4499,7 +4503,7 @@ msgstr ""
 msgid ""
 "Warning: fraudulent hub list detected!\r\n"
 "\r\n"
-"The current hub list (%1%) has been blacklisted by DC++ for the following "
+"The current hub list (%1%) has been blacklisted by NoxDC++ for the following "
 "reason:\r\n"
 "%2%\r\n"
 "\r\n"

@@ -15,6 +15,7 @@
 #include <dcpp/core/geo/GeoManager.h>
 #include <dcpp/events/LogManager.h>
 #include <dcpp/settings/SettingsManager.h>
+#include <dcpp/core/version.h>
 #include <dcpp/core/timer/TimerManager.h>
 #include <wincrypt.h>
 
@@ -114,7 +115,7 @@ std::string GeoIPUpdate::protectKey(const std::string& key) {
 		return {};
 
 	DATA_BLOB in { static_cast<DWORD>(key.size()), reinterpret_cast<BYTE*>(const_cast<char*>(key.data())) }, out {};
-	if(!CryptProtectData(&in, L"DC++ MaxMind license key", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
+	if(!CryptProtectData(&in, _T(APPNAME) L" MaxMind license key", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
 		throw Exception("Could not protect MaxMind license key");
 
 	std::string stored;
@@ -233,7 +234,7 @@ void GeoIPUpdate::startUpdate(bool force) {
 }
 
 void GeoIPTransfer::receive() {
-	HttpConnection connection("DC++ GeoLite2 Updater");
+	HttpConnection connection(APPNAME " GeoLite2 Updater");
 	HttpConnection::Options options;
 	options.maxBody = 32 * 1024 * 1024;
 	options.httpsOnly = true;

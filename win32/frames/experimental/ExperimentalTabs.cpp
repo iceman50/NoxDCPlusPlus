@@ -1116,13 +1116,13 @@ void OtherTab::build() {
 		lockRemove->setHelpId(IDH_SETTINGS_WINDOWS_LOCK_PASSWORD);
 		lockRemove->onClicked([this] { handleRemoveLockPassword(); });
 
-		lockOptions.push_back(addCheck(cur, T_("Lock DC++ when it is minimized"), SettingsManager::LOCK_ON_MINIMIZE,
+		lockOptions.push_back(addCheck(cur, T_("Lock NoxDC++ when it is minimized"), SettingsManager::LOCK_ON_MINIMIZE,
 			IDH_SETTINGS_WINDOWS_LOCK_ON_MINIMIZE));
-		lockOptions.push_back(addCheck(cur, T_("Lock DC++ when it starts"), SettingsManager::LOCK_ON_STARTUP,
+		lockOptions.push_back(addCheck(cur, T_("Lock NoxDC++ when it starts"), SettingsManager::LOCK_ON_STARTUP,
 			IDH_SETTINGS_WINDOWS_LOCK_ON_STARTUP));
 		lockOptions.push_back(addCheck(cur, T_("Ask for the lock password before exiting"), SettingsManager::LOCK_PASSWORD_TO_EXIT,
 			IDH_SETTINGS_WINDOWS_LOCK_PASSWORD_TO_EXIT));
-		cur->addChild(Label::Seed(T_("Type /lock in any chat to lock DC++ straight away.")))
+		cur->addChild(Label::Seed(T_("Type /lock in any chat to lock NoxDC++ straight away.")))
 			->setHelpId(IDH_SETTINGS_WINDOWS_LOCK_PASSWORD);
 	}
 

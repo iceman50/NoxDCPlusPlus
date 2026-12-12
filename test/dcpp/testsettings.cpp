@@ -11,6 +11,7 @@
 
 #include <dcpp/connectivity/ConnectivityManager.h>
 #include <dcpp/core/io/File.h>
+#include <dcpp/user/CID.h>
 #include <dcpp/favorites/HubEntry.h>
 #include <dcpp/events/LogManager.h>
 #include <dcpp/settings/SettingsManager.h>
@@ -216,6 +217,21 @@ TEST_F(SettingsMigrationTest, persists_icon_pack_selection)
 	File::deleteFile(path);
 }
 
+namespace {
+
+// What save() wrote, with the root tag that DC++ gives its settings.
+void asFileOfDcpp(const string& path) {
+	auto data = File(path, File::READ, File::OPEN).read();
+	for(const string tag: { "<NoxDCPlusPlus>", "</NoxDCPlusPlus>" }) {
+		const auto i = data.find(tag);
+		ASSERT_NE(string::npos, i);
+		data.erase(i + (tag[1] == '/' ? 2 : 1), 3);
+	}
+	File(path, File::WRITE, File::CREATE | File::TRUNCATE).write(data);
+}
+
+} // namespace
+
 TEST_F(SettingsMigrationTest, repairs_values_truncated_by_experimental_page_spinner)
 {
 	const auto path = Util::getTempPath() + "dcpp-test-truncated-spinner-settings.xml";
@@ -228,6 +244,8 @@ TEST_F(SettingsMigrationTest, repairs_values_truncated_by_experimental_page_spin
 	// Other settings that legitimately used the same maximum must remain untouched.
 	settings->set(SettingsManager::MAX_SUDP_PACKET, 32767);
 	settings->save(path);
+	// Only a file of DC++ can have this in it.
+	asFileOfDcpp(path);
 
 	SettingsManager::deleteInstance();
 	SettingsManager::newInstance();
@@ -332,5 +350,44 @@ TEST_F(SettingsMigrationTest, persists_private_send_opt_in_expiry_and_approved_c
 	EXPECT_EQ(7, settings->get(SettingsManager::PFT_OFFER_MINUTES));
 	EXPECT_EQ(23, settings->get(SettingsManager::PFT_TRANSFER_MINUTES));
 	EXPECT_EQ(pins, settings->get(SettingsManager::PFT_CONTACT_PINS));
+	File::deleteFile(path);
+}
+
+namespace {
+
+string writeSettings(const string& root, const string& cid) {
+	const auto path = Util::getTempPath() + "dcpp-test-import-settings-" + root + ".xml";
+	File(path, File::WRITE, File::CREATE | File::TRUNCATE).write(
+		"<" + root + "><Settings><ConfigVersion type=\"string\">0.01</ConfigVersion>"
+		"<CID type=\"string\">" + cid + "</CID>"
+		"<RequireTLS type=\"int\">0</RequireTLS></Settings></" + root + ">");
+	return path;
+}
+
+} // namespace
+
+TEST_F(SettingsMigrationTest, brings_a_file_of_dcpp_up_to_date_and_keeps_its_identity)
+{
+	const auto cid = CID::generate().toBase32();
+	// DC++ 0.01 is older than every version that changed a setting.
+	const auto path = writeSettings("DCPlusPlus", cid);
+	auto settings = SettingsManager::getInstance();
+	settings->load(path);
+	EXPECT_EQ(cid, settings->get(SettingsManager::PRIVATE_ID));
+	EXPECT_TRUE(settings->get(SettingsManager::REQUIRE_TLS));
+
+	settings->save(path);
+	const auto saved = File(path, File::READ, File::OPEN).read();
+	EXPECT_NE(string::npos, saved.find("<NoxDCPlusPlus>"));
+	EXPECT_EQ(string::npos, saved.find("<DCPlusPlus>"));
+	File::deleteFile(path);
+}
+
+TEST_F(SettingsMigrationTest, leaves_the_changes_of_dcpp_out_of_its_own_files)
+{
+	const auto path = writeSettings("NoxDCPlusPlus", CID::generate().toBase32());
+	auto settings = SettingsManager::getInstance();
+	settings->load(path);
+	EXPECT_FALSE(settings->get(SettingsManager::REQUIRE_TLS));
 	File::deleteFile(path);
 }

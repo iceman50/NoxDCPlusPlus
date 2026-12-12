@@ -177,13 +177,13 @@ void Util::initialize(PathsMap pathOverrides) {
 	} else {
 		const auto roamingPath = getKnownFolderPath(roamingAppData);
 		if(!roamingPath.empty()) {
-			paths[PATH_USER_CONFIG] = roamingPath + "\\DC++\\";
+			paths[PATH_USER_CONFIG] = roamingPath + "\\NoxDC++\\";
 		}
 
 		paths[PATH_DOWNLOADS] = getDownloadsPath(paths[PATH_USER_CONFIG]);
 
 		const auto localPath = getKnownFolderPath(localAppData);
-		paths[PATH_USER_LOCAL] = localPath.empty() ? paths[PATH_USER_CONFIG] : localPath + "\\DC++\\";
+		paths[PATH_USER_LOCAL] = localPath.empty() ? paths[PATH_USER_CONFIG] : localPath + "\\NoxDC++\\";
 	}
 
 	paths[PATH_RESOURCES] = exePath;
@@ -198,7 +198,7 @@ void Util::initialize(PathsMap pathOverrides) {
 	const char* home_ = getenv("HOME");
 	string home = home_ ? Text::toUtf8(home_) : "/tmp/";
 
-	paths[PATH_USER_CONFIG] = home + "/.dc++/";
+	paths[PATH_USER_CONFIG] = home + "/.noxdc++/";
 
 	loadBootConfig();
 
@@ -255,7 +255,7 @@ void Util::loadBootConfig() {
 	// Load boot settings
 	try {
 		SimpleXML boot;
-		boot.fromXML(File(getPath(PATH_GLOBAL_CONFIG) + "dcppboot.xml", File::READ, File::OPEN).read());
+		boot.fromXML(File(getPath(PATH_GLOBAL_CONFIG) + "noxboot.xml", File::READ, File::OPEN).read());
 		boot.stepIn();
 
 		if(boot.findChild("LocalMode")) {
@@ -592,9 +592,9 @@ map<string, string> Util::decodeQuery(const string& query) {
 string Util::getAwayMessage() {
 	const auto& msg = awayMsg.empty() ? SETTING(DEFAULT_AWAY_MESSAGE) : awayMsg;
 	if (SETTING(AWAY_TIMESTAMP)) {
-		return msg.empty() ? msg : formatTime(msg + "[%x %X]", awayTime) + " <DC++ v" VERSIONSTRING ">";
+		return msg.empty() ? msg : formatTime(msg + "[%x %X]", awayTime) + " <" APPNAME " v" VERSIONSTRING ">";
 	} else {
-		return msg.empty() ? msg : formatTime(msg, awayTime) + " <DC++ v" VERSIONSTRING ">";
+		return msg.empty() ? msg : formatTime(msg, awayTime) + " <" APPNAME " v" VERSIONSTRING ">";
 	}
 }
 

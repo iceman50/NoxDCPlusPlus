@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: win32\n"
-"Report-Msgid-Bugs-To: dcplusplus-devel@lists.sourceforge.net\n"
+"Report-Msgid-Bugs-To: https://github.com/iceman50/NoxDCPlusPlus/issues\n"
 "POT-Creation-Date: 2025-08-17 13:46+0200\n"
 "PO-Revision-Date: 2012-05-16 01:15+0000\n"
 "Last-Translator: Launchpad Translations Administrators <Unknown>\n"
@@ -26,7 +26,7 @@ msgstr ""
 #: win32\frames\settings\ACFrame.cpp:201
 #, fuzzy
 msgid " settings loaded"
-msgstr "DC++ 환경설정"
+msgstr "NoxDC++ 환경설정"
 
 #: win32\frames\finished\FinishedFrameBase.h:732
 msgid "% transferred"
@@ -502,8 +502,8 @@ msgid "ADLSearch Properties"
 msgstr "ADL 검색 등록정보"
 
 #: win32\dialog\AboutDlg.cpp:173 win32\MainWindow.cpp:416
-msgid "About DC++"
-msgstr "DC++ 정보"
+msgid "About NoxDC++"
+msgstr "NoxDC++ 정보"
 
 #: win32\frames\settings\ACFrame.cpp:58 win32\MainWindow.cpp:375
 msgid "About:config"
@@ -528,8 +528,8 @@ msgstr ""
 
 #: win32\settings\ConnectivityManualPage.cpp:189
 #, fuzzy
-msgid "Active mode (let DC++ configure my router with NAT-PMP / UPnP)"
-msgstr "방화벽-Active모드: UPnP 포트 매핑 (DC++가 공유기를 자동 설정)"
+msgid "Active mode (let NoxDC++ configure my router with NAT-PMP / UPnP)"
+msgstr "방화벽-Active모드: UPnP 포트 매핑 (NoxDC++가 공유기를 자동 설정)"
 
 #: win32\MainWindow.cpp:739
 #, fuzzy
@@ -668,7 +668,8 @@ msgid "Any"
 msgstr "모든 종류"
 
 #: win32\util\LinkActions.cpp:126
-msgid "Any program that is launched will have the same access rights as DC++."
+msgid ""
+"Any program that is launched will have the same access rights as NoxDC++."
 msgstr ""
 
 #: win32\settings\base\SettingsDialog.cpp:177
@@ -1248,7 +1249,7 @@ msgstr ""
 
 #: win32\MainWindow.cpp:777
 #, fuzzy, boost-format
-msgid "DC++ - %1%"
+msgid "NoxDC++ - %1%"
 msgstr "D: %1%"
 
 #: win32\frames\search\MagnetDlg.cpp:70
@@ -1368,14 +1369,14 @@ msgstr ""
 #: win32\MainWindow.cpp:424
 #, fuzzy
 msgid "Discussion forum"
-msgstr "DC++ 토론 포럼"
+msgstr "NoxDC++ 토론 포럼"
 
 #: win32\settings\NotificationsPage.cpp:92
 msgid "Display a balloon popup"
 msgstr ""
 
 #: win32\settings\NotificationsPage.cpp:117
-msgid "Display the balloon only when DC++ is in the background"
+msgid "Display the balloon only when NoxDC++ is in the background"
 msgstr ""
 
 #: win32\ChatCommands.cpp:80
@@ -1387,7 +1388,7 @@ msgstr ""
 #: win32\frames\hub\HubFrame.cpp:542
 msgid ""
 "Displays the connectivity status information, auto detected or manually "
-"chosen connection mode, IP and ports that DC++ is currently using for "
+"chosen connection mode, IP and ports that NoxDC++ is currently using for "
 "connections with all users."
 msgstr ""
 
@@ -1634,7 +1635,7 @@ msgid "Enable away mode after"
 msgstr ""
 
 #: win32\settings\GeneralPage.cpp:106
-msgid "Enable away mode when DC++ is minimized"
+msgid "Enable away mode when NoxDC++ is minimized"
 msgstr ""
 
 #: win32\settings\GeneralPage.cpp:110
@@ -1712,11 +1713,13 @@ msgstr "버전 정보 처리 오류"
 
 #: win32\util\ShellIntegration.cpp:177
 msgid ""
-"Error registering DC++ for automatic startup (could not find or create key)"
+"Error registering NoxDC++ for automatic startup (could not find or create "
+"key)"
 msgstr ""
 
 #: win32\util\ShellIntegration.cpp:188
-msgid "Error registering DC++ for automatic startup (could not set key value)"
+msgid ""
+"Error registering NoxDC++ for automatic startup (could not set key value)"
 msgstr ""
 
 #: win32\util\ShellIntegration.cpp:116
@@ -1726,7 +1729,8 @@ msgstr "\"%1%://\" 링크 처리자 등록 오류"
 
 #: win32\util\ShellIntegration.cpp:218
 msgid ""
-"Error unregistering DC++ for automatic startup (could not delete key value)"
+"Error unregistering NoxDC++ for automatic startup (could not delete key "
+"value)"
 msgstr ""
 
 #: win32\frames\queue\QueueFrame.cpp:59
@@ -2206,7 +2210,7 @@ msgstr ""
 #: win32\MainWindow.cpp:420
 #, fuzzy
 msgid "Homepage"
-msgstr "DC++ 홈페이지"
+msgstr "NoxDC++ 홈페이지"
 
 #: win32\frames\favorites\FavHubProperties.cpp:73 win32\frames\search\SearchFrame.cpp:56 win32\settings\TabsPage.cpp:36
 #: win32\TransferView.cpp:51 win32\settings\UCPage.cpp:38 win32\frames\finished\FinishedFrameBase.h:742
@@ -2549,11 +2553,11 @@ msgstr ""
 
 #: win32\settings\ConnectivityManualPage.cpp:55 win32\settings\ConnectivityPage.cpp:64
 #: win32\settings\ProxyPage.cpp:56
-msgid "Let DC++ determine the best connectivity settings"
+msgid "Let NoxDC++ determine the best connectivity settings"
 msgstr ""
 
 #: win32\settings\TabsPage.cpp:70
-msgid "Let DC++ draw tabs"
+msgid "Let NoxDC++ draw tabs"
 msgstr ""
 
 #: win32\settings\DownloadPage.cpp:78
@@ -2688,10 +2692,10 @@ msgstr "List configuration"
 
 #: win32\ChatCommands.cpp:66
 msgid ""
-"Manually refreshes DC++'s share list by going through the shared directories "
-"and adding new folders and files. DC++ automatically refreshes once an hour "
-"by default, and also refreshes after the list of shared directories is "
-"changed."
+"Manually refreshes NoxDC++'s share list by going through the shared "
+"directories and adding new folders and files. NoxDC++ automatically "
+"refreshes once an hour by default, and also refreshes after the list of "
+"shared directories is changed."
 msgstr ""
 
 #: win32\settings\UserMatchDlg.cpp:76 win32\settings\UserMatchPage.cpp:213
@@ -2853,8 +2857,8 @@ msgstr "수정"
 
 #: win32\settings\CertificatesPage.cpp:106
 #, fuzzy
-msgid "Most of these options require that you restart DC++."
-msgstr "주의; 이 옵션들 대부분은 변경한 후 DC++를 다시 실행하였을 때 적용됨"
+msgid "Most of these options require that you restart NoxDC++."
+msgstr "주의; 이 옵션들 대부분은 변경한 후 NoxDC++를 다시 실행하였을 때 적용됨"
 
 #: win32\frames\adl_search\ADLSearchFrame.cpp:103 win32\frames\favorites\FavHubsFrame.cpp:132
 #: win32\frames\favorites\FavHubsFrame.cpp:368 win32\settings\PluginPage.cpp:114 win32\settings\PluginPage.cpp:260
@@ -3024,8 +3028,8 @@ msgstr ""
 
 #: win32\settings\AppearancePage.cpp:116
 #, fuzzy
-msgid "Note: some of these options require that you restart DC++"
-msgstr "주의; 이 옵션들 대부분은 변경한 후 DC++를 다시 실행하였을 때 적용됨"
+msgid "Note: some of these options require that you restart NoxDC++"
+msgstr "주의; 이 옵션들 대부분은 변경한 후 NoxDC++를 다시 실행하였을 때 적용됨"
 
 #: win32\settings\SearchTypesPage.cpp:102
 msgid "Note; Custom search types will only be applied to ADC hubs!"
@@ -3272,7 +3276,7 @@ msgstr "색상 및 사운드"
 
 #: win32\util\UiServices.cpp:65
 msgid "Please enter a nickname in the settings dialog!"
-msgstr "'DC++ 환경설정'에서 닉네임을 입력하세요!"
+msgstr "'NoxDC++ 환경설정'에서 닉네임을 입력하세요!"
 
 #: win32\frames\hub\HubFrame.cpp:699
 msgid "Please enter a password"
@@ -3280,11 +3284,10 @@ msgstr "비밀번호를 입력하세요"
 
 #: win32\dialog\HashProgressDlg.cpp:66
 msgid ""
-"Please wait while DC++ indexes your files (they won't be shared until "
+"Please wait while NoxDC++ indexes your files (they won't be shared until "
 "they've been indexed)..."
 msgstr ""
-"DC++가 공유에 새로 추가된 파일의 Hash(파일 ID)를 작성하여 색인화합니다... (색"
-"인화되기 전에는 공유되지 않음)"
+"NoxDC++가 공유에 새로 추가된 파일의 Hash(파일 ID)를 작성하여 색인화합니다... (색인화되기 전에는 공유되지 않음)"
 
 #: win32\settings\PluginPage.cpp:127
 #, fuzzy
@@ -3527,10 +3530,10 @@ msgstr ""
 #, fuzzy
 msgid "Register with Windows to handle .dcext files"
 msgstr ""
-"DC++가 \"magnet:\" URI(Uniform Resource Identifier) 링크를 처리하도록 Windows"
+"NoxDC++가 \"magnet:\" URI(Uniform Resource Identifier) 링크를 처리하도록 Windows"
 "에 등록함 (Direct Connect 네트워크에서 주어진 Hash(파일 ID)와 일치하는 파일"
-"을 찾게 해주는 링크이며, magnet.exe가 이미 시스템에 설치되어 있는 경우, DC+"
-"+는 설치된 기존 프로그램(magnet.exe)과 DC++ 중에서 이 링크의 처리자를 선택하"
+"을 찾게 해주는 링크이며, magnet.exe가 이미 시스템에 설치되어 있는 경우, NoxDC++"
+"는 설치된 기존 프로그램(magnet.exe)과 NoxDC++ 중에서 이 링크의 처리자를 선택하"
 "도록 물음)"
 
 #: win32\settings\AdvancedPage.cpp:34
@@ -3539,7 +3542,7 @@ msgid ""
 "Register with Windows to handle adc://, adcs://, dchub:// and nmdcs:// URL "
 "links"
 msgstr ""
-"DC++가 \"dchub://\", \"adc://\" 및 \"adcs://\" URL(Uniform Resource Locator) "
+"NoxDC++가 \"dchub://\", \"adc://\" 및 \"adcs://\" URL(Uniform Resource Locator) "
 "링크를 처리하도록 Windows에 등록함 (Direct Connect 프로토콜 호환 링크들로서, "
 "웹페이지상의 링크 및 인터넷 바로가기(url-파일)에 포함되어 처리될 수 있으며, "
 "또한 웹브라우저의 주소 표시줄 및 Windows 시작 메뉴의 '실행'에 직접 입력되어 "
@@ -3548,10 +3551,10 @@ msgstr ""
 #: win32\settings\AdvancedPage.cpp:35
 msgid "Register with Windows to handle magnet: URI links"
 msgstr ""
-"DC++가 \"magnet:\" URI(Uniform Resource Identifier) 링크를 처리하도록 Windows"
+"NoxDC++가 \"magnet:\" URI(Uniform Resource Identifier) 링크를 처리하도록 Windows"
 "에 등록함 (Direct Connect 네트워크에서 주어진 Hash(파일 ID)와 일치하는 파일"
-"을 찾게 해주는 링크이며, magnet.exe가 이미 시스템에 설치되어 있는 경우, DC+"
-"+는 설치된 기존 프로그램(magnet.exe)과 DC++ 중에서 이 링크의 처리자를 선택하"
+"을 찾게 해주는 링크이며, magnet.exe가 이미 시스템에 설치되어 있는 경우, NoxDC++"
+"는 설치된 기존 프로그램(magnet.exe)과 NoxDC++ 중에서 이 링크의 처리자를 선택하"
 "도록 물음)"
 
 #: win32\frames\adl_search\ADLSearchFrame.cpp:44 win32\frames\adl_search\ADLSProperties.cpp:67
@@ -3650,7 +3653,7 @@ msgstr "프록시(SOCKS5)"
 #: win32\frames\settings\ACFrame.cpp:168
 #, fuzzy
 msgid "Save settings now"
-msgstr "DC++ 환경설정"
+msgstr "NoxDC++ 환경설정"
 
 #: win32\settings\ConnectivityManualPage.cpp:81 win32\MainWindow.cpp:473
 #: win32\RichTextBox.cpp:111 win32\frames\search\SearchFrame.cpp:123
@@ -3794,13 +3797,13 @@ msgstr "닉네임당 한번씩만 보냄"
 #: win32\settings\AdvancedPage.cpp:44
 msgid "Send unknown /commands to the hub"
 msgstr ""
-"알 수 없는 명령어는 허브 창으로 보냄 (이 옵션을 켜면, DC++가 이해하지 못하는 "
+"알 수 없는 명령어는 허브 창으로 보냄 (이 옵션을 켜면, NoxDC++가 이해하지 못하는 "
 "명령어는 허브 창에 보통의 대화처럼 표시됨)"
 
 #: win32\ChatCommands.cpp:72
 msgid ""
-"Sends a random DC++ advertising message to the chat, including a link to the "
-"DC++ homepage and the version number."
+"Sends a random NoxDC++ advertising message to the chat, including a link to "
+"the NoxDC++ homepage and the version number."
 msgstr ""
 
 #: win32\settings\CommandDlg.cpp:86 win32\settings\UCPage.cpp:135 win32\settings\UCPage.cpp:194
@@ -3858,16 +3861,16 @@ msgstr ""
 #: win32\frames\settings\ACFrame.cpp:37
 #, fuzzy
 msgid "Setting name"
-msgstr "DC++ 환경설정"
+msgstr "NoxDC++ 환경설정"
 
 #: win32\MainWindow.cpp:487 win32\MainWindow.cpp:2008
 #: win32\settings\base\SettingsDialog.cpp:372
 msgid "Settings"
-msgstr "DC++ 환경설정"
+msgstr "NoxDC++ 환경설정"
 
 #: win32\MainWindow.cpp:334
 msgid "Settings\tCtrl+F3"
-msgstr "DC++ 환경설정...\tCtrl+F3"
+msgstr "NoxDC++ 환경설정...\tCtrl+F3"
 
 #: win32\settings\ExpertsPage.cpp:52
 msgid "Settings save interval"
@@ -3876,7 +3879,7 @@ msgstr ""
 #: win32\frames\settings\ACFrame.cpp:171
 #, fuzzy
 msgid "Settings saved"
-msgstr "DC++ 환경설정"
+msgstr "NoxDC++ 환경설정"
 
 #: win32\frames\settings\ACFrame.cpp:316
 msgid "Settings were exported to: "
@@ -3936,7 +3939,7 @@ msgid "Show testing release announcements and information"
 msgstr ""
 
 #: win32\StylesPage.cpp:138
-msgid "Show those generated by DC++"
+msgid "Show those generated by NoxDC++"
 msgstr ""
 
 #: win32\settings\AppearancePage.cpp:40
@@ -4008,7 +4011,7 @@ msgstr "소리"
 #: win32\settings\NotificationsPage.cpp:98
 #, fuzzy
 msgid "Sound settings"
-msgstr "DC++ 환경설정"
+msgstr "NoxDC++ 환경설정"
 
 #: win32\frames\adl_search\ADLSearchFrame.cpp:45 win32\frames\adl_search\ADLSProperties.cpp:72
 msgid "Source Type"
@@ -4058,7 +4061,7 @@ msgid "Start"
 msgstr "시작됨..."
 
 #: win32\settings\AdvancedPage.cpp:52
-msgid "Start DC++ when Windows starts"
+msgid "Start NoxDC++ when Windows starts"
 msgstr ""
 
 #: win32\frames\private_chat\PrivateFrame.cpp:521
@@ -4499,7 +4502,7 @@ msgstr "Host 이름 분석에 SOCKS5 서버 사용함"
 #: win32\settings\AdvancedPage.cpp:48
 msgid "Use extended menus with icons and titles"
 msgstr ""
-"DC++ 스타일의 아이콘과 타이틀이 첨가된 컨텍스트-메뉴를 사용함 (이 옵션을 끄"
+"NoxDC++ 스타일의 아이콘과 타이틀이 첨가된 컨텍스트-메뉴를 사용함 (이 옵션을 끄"
 "면, 오른쪽-클릭시 확장되는 컨텍스트-메뉴를 일반적인 Windows 스타일로 표시함)"
 
 #: win32\settings\BandwidthLimitPage.cpp:93
@@ -4660,7 +4663,7 @@ msgstr ""
 msgid ""
 "Warning: fraudulent hub list detected!\r\n"
 "\r\n"
-"The current hub list (%1%) has been blacklisted by DC++ for the following "
+"The current hub list (%1%) has been blacklisted by NoxDC++ for the following "
 "reason:\r\n"
 "%2%\r\n"
 "\r\n"

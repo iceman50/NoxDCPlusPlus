@@ -42,10 +42,10 @@ namespace ChatCommands {
 
 namespace {
 
-#define LINE2 _T("-- https://dcplusplus.sourceforge.io <DC++ ") _T(VERSIONSTRING) _T(">")
+#define LINE2 _T("-- https://github.com/iceman50/NoxDCPlusPlus <NoxDC++ ") _T(VERSIONSTRING) _T(">")
 const TCHAR
 	*msgs[] = {
-		_T("\r\n-- I'm a happy DC++ user. You could be happy too.\r\n") LINE2,
+		_T("\r\n-- I'm a happy NoxDC++ user. You could be happy too.\r\n") LINE2,
 		_T("\r\n-- Neo-...what? Nope...never heard of it...\r\n") LINE2,
 		_T("\r\n-- Evolution of species: Ape --> Man\r\n-- Evolution of science: \"The Earth is Flat\" --> \"The Earth is Round\"\r\n-- Evolution of DC: NMDC --> ADC\r\n") LINE2,
 		_T("\r\n-- I share, therefore I am.\r\n") LINE2,
@@ -76,20 +76,20 @@ static const map<tstring, tstring> cmdMap = {
 	{_T("/osinfo, /os"),							  T_("Sends the Windows version, processor, memory, drives, graphics adapters and screen size. Accepts rtf and preview like /stats.")},
 	{_T("/cinfo, /ci"),								  T_("Sends the client's name, version, compiler and build date. Accepts rtf and preview like /stats.")},
 	{_T("/libs"),									  T_("Sends the versions of the libraries the client uses. Accepts rtf and preview like /stats.")},
-	{_T("/refresh"),								  T_("Manually refreshes DC++'s share list by going through the shared directories and adding new folders and files. DC++ automatically refreshes once an hour by default, and also refreshes after the list of shared directories is changed.")},
+	{_T("/refresh"),								  T_("Manually refreshes NoxDC++'s share list by going through the shared directories and adding new folders and files. NoxDC++ automatically refreshes once an hour by default, and also refreshes after the list of shared directories is changed.")},
 	{_T("/me"),										  T_("Speak as a third person.")},
 	{_T("/slots #"),								  T_("Sets the current number of upload slots to the number you specify. If this is less than the current number of slots, no uploads are cancelled.")},
 	{_T("/dslots #"),								  T_("Sets the current number of download slots to the number you specify. If this is less than the current number of slots, no downloads are cancelled.")},
 	{_T("/search <string>"),						  T_("Opens a new search window with the specified search string. It does not automatically send the search.")},
 	{_T("/clear [lines to keep]"),					  T_("Clears the current window of all text. Optionally, you can specify how many of the latest (most recent) lines should be kept.")},
-	{_T("/dc++"),									  T_("Sends a random DC++ advertising message to the chat, including a link to the DC++ homepage and the version number.")},
+	{_T("/dc++"),									  T_("Sends a random NoxDC++ advertising message to the chat, including a link to the NoxDC++ homepage and the version number.")},
 	{_T("/away [message]"),							  T_("Sets Away status. New private message windows will be responded to, once, with the message you specified, or the default away message configured in the Personal information settings page.")},
 	{_T("/back"),									  T_("Un-sets Away status.")},
-	{_T("/lock"),									  T_("Locks DC++ until the lock password is entered. Set the password in Settings > Windows > Password lock.")},
+	{_T("/lock"),									  T_("Locks NoxDC++ until the lock password is entered. Set the password in Settings > Windows > Password lock.")},
 	{_T("/d <search string>"),						  T_("Launches your default web browser to the DuckDuckGo search engine with the specified search.")},
 	{_T("/g <search string>"),						  T_("Launches your default web browser to the Google search engine with the specified search.")},
 	{_T("/imdb <imdb query>"),						  T_("Launches your default web browser to the Internet Movie Database (imdb) with the specified query.")},
-	{_T("/rebuild"),								  T_("Rebuilds the hash database (HashStore.sqlite3), removing entries for files that are no longer shared, or old hashes for files that have since changed. This runs in the main DC++ thread, so the interface will freeze until the rebuild is finished.")},
+	{_T("/rebuild"),								  T_("Rebuilds the hash database (HashStore.sqlite3), removing entries for files that are no longer shared, or old hashes for files that have since changed. This runs in the main NoxDC++ thread, so the interface will freeze until the rebuild is finished.")},
 	{_T("/log <status, system, downloads, uploads>"), T_("If no parameter is specified, it launches the log for the hub or private chat with the associated application in Windows. If one of the parameters is specified it opens that log file. The status log is available only in the hub frame.")},
 	{_T("/help"),									  T_("Displays available commands. (The ones listed on this page.) Optionally, you can specify \"brief\" to have a brief listing.")},
 	{_T("/u <url>"),								  T_("Launches your default web browser with the given URL.")},

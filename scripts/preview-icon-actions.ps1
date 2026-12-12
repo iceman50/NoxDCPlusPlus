@@ -27,7 +27,7 @@ $font = [Drawing.Font]::new('Segoe UI',13,[Drawing.FontStyle]::Regular,[Drawing.
 $small = [Drawing.Font]::new('Segoe UI',10,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Pixel)
 try {
     $g.Clear([Drawing.ColorTranslator]::FromHtml('#101522'))
-    $g.DrawString('DC++ / window and file-list actions', $title, [Drawing.Brushes]::White, 24, 18)
+    $g.DrawString('NoxDC++ / window and file-list actions', $title, [Drawing.Brushes]::White, 24, 18)
     for($col=0; $col -lt 3; $col++) { $g.DrawString($labels[$col], $font, [Drawing.Brushes]::LightGray, (150+$col*305), 72) }
     for($row=0; $row -lt $packs.Count; $row++) {
         $top = 110+$row*128

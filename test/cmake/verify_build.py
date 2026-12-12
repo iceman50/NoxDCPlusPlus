@@ -26,10 +26,10 @@ def main():
     args = parser.parse_args()
     directory = args.build_dir.resolve()
     cache = directory / "CMakeCache.txt"
-    if not cache.exists() or ("DCPlusPlus_SOURCE_DIR:STATIC=" + (ROOT / "cmake").as_posix()) not in cache.read_text():
-        parser.error("expected an isolated DCPlusPlus CMake build directory")
-    linked = directory / "linked" / args.config / "DCPlusPlus.exe"
-    exe = directory / "bin" / args.config / "DCPlusPlus.exe"
+    if not cache.exists() or ("NoxDCPlusPlus_SOURCE_DIR:STATIC=" + (ROOT / "cmake").as_posix()) not in cache.read_text():
+        parser.error("expected an isolated NoxDCPlusPlus CMake build directory")
+    linked = directory / "linked" / args.config / "NoxDCPlusPlus.exe"
+    exe = directory / "bin" / args.config / "NoxDCPlusPlus.exe"
     pdb = exe.with_suffix(".pdb")
     if not all(path.is_file() for path in (linked, exe, pdb)):
         parser.error("build the MinGW application first")
@@ -49,7 +49,7 @@ def main():
                 assert original[name] == stripped[name], "Changed runtime section: " + name
         link = stripped[".gnu_debuglink"]
         end = link.index(b"\0")
-        assert link[:end] == b"DCPlusPlus.pdb", "Wrong debug companion name"
+        assert link[:end] == b"NoxDCPlusPlus.pdb", "Wrong debug companion name"
         assert struct.unpack_from("<I", link, (end + 4) & ~3)[0] == zlib.crc32(pdb.read_bytes()), "Wrong companion CRC"
 
     verify()

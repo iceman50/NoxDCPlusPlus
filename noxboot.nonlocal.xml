@@ -1,18 +1,18 @@
 <Boot>
 	<!--
-	LocalMode runs DC++ in local mode, where all defaults are relative to the ConfigPath set below.
-	This is useful when running DC++ off a USB stick or if you want to keep all in a single folder.
+	LocalMode runs NoxDC++ in local mode, where all defaults are relative to the ConfigPath set below.
+	This is useful when running NoxDC++ off a USB stick or if you want to keep all in a single folder.
 	The default is to run in LocalMode, but upon the user's choice the installer can install a
-	dcppboot.xml file that overrides the default.
+	noxboot.xml file that overrides the default.
 	When LocalMode is disabled, ConfigPath is ignored.
 	Set to 1 to enable, 0 to disable
 	
-	<LocalMode>1</LocalMode>
 	-->
+	<LocalMode>0</LocalMode>
 
 	<!-- 
 	ConfigPath specifies where settings, queue and other runtime data should be saved.
-	Relative paths are relative to the DC++ executable.
+	Relative paths are relative to the NoxDC++ executable.
 	You may use the following variables, which are interpreted on a per-user basis:
 
 	%[APPDATA] - Application data, typically c:\documents and settings\<username>\Application Data\

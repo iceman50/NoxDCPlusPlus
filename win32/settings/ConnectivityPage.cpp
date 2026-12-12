@@ -67,7 +67,7 @@ allowFirewall(0)
 		cur2->column(1).mode = GridInfo::FILL;
 		cur2->column(1).align = GridInfo::BOTTOM_RIGHT;
 
-		autoDetect = cur2->addChild(CheckBox::Seed(T_("Let DC++ determine the best connectivity settings")));
+		autoDetect = cur2->addChild(CheckBox::Seed(T_("Let NoxDC++ determine the best connectivity settings")));
 		items.emplace_back(autoDetect, SettingsManager::AUTO_DETECT_CONNECTION, PropPage::T_BOOL);
 		autoDetect->onClicked([this] { handleAutoClicked(); });
 
@@ -109,7 +109,7 @@ allowFirewall(0)
 		cur2->column(0).mode = GridInfo::FILL;
 		cur2->column(0).align = GridInfo::BOTTOM_RIGHT;
 
-		allowFirewall = cur2->addChild(Button::Seed(T_("Allow DC++ in Windows Firewall")));
+		allowFirewall = cur2->addChild(Button::Seed(T_("Allow NoxDC++ in Windows Firewall")));
 		allowFirewall->setHelpId(IDH_SETTINGS_CONNECTIVITY_FIREWALL_ALLOW);
 		allowFirewall->setElevationRequired();
 		allowFirewall->onClicked([this] { ConnectivityManager::getInstance()->allowInFirewall(getRoot()->handle()); });
@@ -181,16 +181,16 @@ void ConnectivityPage::updateFirewall() {
 		text = T_("Windows Firewall will be checked once the connectivity settings are applied.");
 		break;
 	case ConnectivityManager::FirewallState::NOT_NEEDED:
-		text = T_("DC++ is not in active mode, so other users don't connect to it and Windows Firewall doesn't matter.");
+		text = T_("NoxDC++ is not in active mode, so other users don't connect to it and Windows Firewall doesn't matter.");
 		break;
 	case ConnectivityManager::FirewallState::CHECKING:
-		text = firewall.fixing ? T_("Allowing DC++ in Windows Firewall...") : T_("Checking Windows Firewall...");
+		text = firewall.fixing ? T_("Allowing NoxDC++ in Windows Firewall...") : T_("Checking Windows Firewall...");
 		break;
 	case ConnectivityManager::FirewallState::CHECKED:
 		text = Text::toT(WindowsFirewall::describe(firewall.verdict));
 		if(firewall.verdict.canFix) {
 			text += _T(" ");
-			text += T_("Press the button below to allow DC++ on private and domain networks; Windows asks for administrator permission.");
+			text += T_("Press the button below to allow NoxDC++ on private and domain networks; Windows asks for administrator permission.");
 		}
 		break;
 	}

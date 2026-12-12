@@ -317,7 +317,7 @@ void ACFrame::fillList() {
 }
 
 void ACFrame::exportSettings() {
-	auto target = Text::toT("DCPlusPlus.xml");
+	auto target = Text::toT("NoxDCPlusPlus.xml");
 	if(SaveDialog(this).open(target)) {
 		SettingsManager::getInstance()->save(Text::fromT(target));
 		updateStatus(T_("Settings were exported to: ") + target);

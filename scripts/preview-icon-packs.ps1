@@ -51,7 +51,7 @@ try {
             $g = [Drawing.Graphics]::FromImage($sheet)
             try {
                 $g.Clear($bg.Color)
-                $g.DrawString("$displayName / DC++", $title, $fg, 28, 22)
+                $g.DrawString("$displayName / NoxDC++", $title, $fg, 28, 22)
                 $g.DrawString('86 icons  /  each cell: 16, 24 and 32 px  /  actual packaged frames', $label, $muted, 30, 66)
                 for($i = 0; $i -lt $names.Count; $i++) {
                     $x = 30 + ($i % 7) * 176
@@ -66,7 +66,7 @@ try {
 
             $left = $t * 360
             $og.FillRectangle($bg, $left, 0, 360, 840)
-            $og.DrawString('DC++  /  ICON COLLECTION', $font, $muted, ($left + 28), 28)
+            $og.DrawString('NoxDC++  /  ICON COLLECTION', $font, $muted, ($left + 28), 28)
             $og.DrawString($displayName, $title, $fg, ($left + 26), 54)
             $og.DrawString($subtitles[$t], $label, $muted, ($left + 28), 100)
             $featured = @('PublicHubs','Search','FavoriteHubs','Directory','Download','Upload','Settings','Trusted','Chat','UserOn','Queue','Plugins','Notepad','NetStats','Secure','Notifications')

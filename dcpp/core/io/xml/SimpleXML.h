@@ -111,6 +111,11 @@ public:
 
 	bool findChild(const string& aName) noexcept;
 
+	const string& getChildName() const {
+		checkChildSelected();
+		return (*currentChild)->name;
+	}
+
 	const string& getChildData() const {
 		checkChildSelected();
 		return (*currentChild)->data;

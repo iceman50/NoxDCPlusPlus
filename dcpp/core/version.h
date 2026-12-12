@@ -18,12 +18,12 @@
 
 #include <string>
 
-#define APPNAME "DC++"
-#define FULL_APPNAME "DC++ Experimental"
+#define APPNAME "NoxDC++"
+#define FULL_APPNAME "NoxDC++"
 
 // don't forget to update the .rc file as well!
-#define VERSIONSTRING "0.8842"
-#define VERSIONFLOAT 0.8842
+#define VERSIONSTRING "0.01"
+#define VERSIONFLOAT 0.01
 
 namespace dcpp {
 extern const std::string buildLabel;

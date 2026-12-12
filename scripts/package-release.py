@@ -14,11 +14,12 @@ import zlib
 root = Path(__file__).resolve().parent.parent
 binary = root / 'build/release-mingw-x64/bin'
 version = re.search(r'#define VERSIONSTRING "([^"]+)"', (root / 'dcpp/core/version.h').read_text()).group(1)
-candidate = '-RC' in version
+tester = '-test' in version
 parser = argparse.ArgumentParser(description='Package a clean portable release without personal data.')
 parser.add_argument('--allow-dirty', action='store_true', help='Build a local review artifact, not a publishable release')
 args = parser.parse_args()
-dirty = bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=root).strip())
+# The build counter advances with every build, so it alone doesn't make the tree dirty.
+dirty = bool(subprocess.check_output(['git', 'status', '--porcelain', '--', '.', ':!build-number.txt'], cwd=root).strip())
 assert not dirty or args.allow_dirty, 'Commit source changes before release packaging, or use --allow-dirty for local review'
 output = root / 'dist' / version
 output.mkdir(parents=True, exist_ok=True)
@@ -33,17 +34,17 @@ assert 0 <= (datetime.now(timezone.utc) - date).days <= 30, 'Database snapshot i
 spec = importlib.util.spec_from_file_location('debug_check', root / 'test/win32/test_debug_companion.py')
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-link = module.pe_sections(binary / 'DCPlusPlus.exe')['.gnu_debuglink']
+link = module.pe_sections(binary / 'NoxDCPlusPlus.exe')['.gnu_debuglink']
 end = link.index(b'\0')
-assert link[:end] == b'DCPlusPlus.pdb'
+assert link[:end] == b'NoxDCPlusPlus.pdb'
 crc = 0
-with (binary / 'DCPlusPlus.pdb').open('rb') as source:
+with (binary / 'NoxDCPlusPlus.pdb').open('rb') as source:
     for chunk in iter(lambda: source.read(1024 * 1024), b''):
         crc = zlib.crc32(chunk, crc)
 assert struct.unpack_from('<I', link, (end + 4) & ~3)[0] == crc
 
-files = {name: binary / name for name in ('DCPlusPlus.exe', 'DCPlusPlus.pdb')}
-for name in ('DCPlusPlus.chm', 'cshelp.rtf'):
+files = {name: binary / name for name in ('NoxDCPlusPlus.exe', 'NoxDCPlusPlus.pdb')}
+for name in ('NoxDCPlusPlus.chm', 'cshelp.rtf'):
     assert (binary / name).is_file(), f'{name} is missing; build with i18n=1 help=1'
     files[name] = binary / name
 if (binary / 'locale').is_dir():
@@ -82,15 +83,15 @@ to identify a household, individual, or street address. Data is supplied as-is.
 Configure database updates in the application using your own MaxMind account.
 This package contains no MaxMind account ID or license key.
 '''
-readme = f'''DC++ Experimental {version}, build {build} - Windows x64 portable {'release candidate' if candidate else 'release'}
+readme = f'''NoxDC++ {version}, build {build} - Windows x64 portable {'tester build' if tester else 'release'}
 Source commit: {revision}{" (uncommitted local review build)" if dirty else ""}
 Compiler: MinGW-w64 / MSVCRT / Release
-Release: https://github.com/iceman50/DCPlusPlus-Experimental/releases/tag/DCPlusPlus-Experimental-{version}
+Release: https://github.com/iceman50/NoxDCPlusPlus/releases/tag/NoxDCPlusPlus-{version}
 
-Extract the complete ZIP into a new writable folder and run DCPlusPlus.exe.
-Close other Experimental instances first. Settings and runtime data stay in
-the same folder as DCPlusPlus.exe. No personal configuration, queues, or credentials are
-bundled. Keep DCPlusPlus.pdb beside the executable for crash diagnostics.
+Extract the complete ZIP into a new writable folder and run NoxDCPlusPlus.exe.
+Close other NoxDC++ instances first. Settings and runtime data stay in
+the same folder as NoxDCPlusPlus.exe. No personal configuration, queues, or credentials are
+bundled. Keep NoxDCPlusPlus.pdb beside the executable for crash diagnostics.
 
 The package includes a GeoLite2 Country snapshot dated {date.date()}; country
 lookups are enabled by default. See GeoLite2-NOTICE.txt for attribution and
@@ -100,22 +101,21 @@ Touchscreen panning enhancements activate only on Windows 8.1 and later.
 See TOUCHSCREEN-TESTING.md for the physical-device checklist. Automated pan
 and version-gate checks passed; physical-device validation remains pending.
 
-{f'This is {version}, not the final 0.8842 release. ' if candidate else ''}Private Send remains experimental
+{f'This is {version}, a tester build. ' if tester else ''}Private Send remains experimental
 and disabled by default. See changelog-bfe.txt for the complete changes.
 '''
 extra = {'README.txt': readme + r'''
-Settings follow the standard DC++ layout. The portable package stores data
-beside DCPlusPlus.exe. The installer defaults to the existing DC++ settings
-in %APPDATA%\DC++ and runtime data in %LOCALAPPDATA%\DC++.
-For an executable-only replacement, retain your existing dcppboot.xml and
-supporting data. An explicit ConfigPath is honored as in DC++.
+The portable package stores data beside NoxDCPlusPlus.exe. The installer keeps
+settings in %APPDATA%\NoxDC++ and runtime data in %LOCALAPPDATA%\NoxDC++.
+For an executable-only replacement, retain your existing noxboot.xml and
+supporting data. An explicit ConfigPath in noxboot.xml is honored.
 ''' , 'GeoLite2-NOTICE.txt': notice,
-         'dcppboot.xml': (root / 'dcppboot.xml').read_text(encoding='utf-8')}
-boot = ET.fromstring(extra['dcppboot.xml'])
+         'noxboot.xml': (root / 'noxboot.xml').read_text(encoding='utf-8')}
+boot = ET.fromstring(extra['noxboot.xml'])
 assert boot.findtext('LocalMode', '1') == '1', 'Portable builds must use upstream local mode'
 assert boot.findtext('ConfigPath', '.').replace(chr(92), '/').rstrip('/') == '.', 'Portable builds must default to the executable directory'
 
-destination = output / f'DCPlusPlus-Experimental-{version}-x64-Portable.zip'
+destination = output / f'NoxDCPlusPlus-{version}-x64-Portable.zip'
 temporary = destination.with_suffix('.partial.zip')
 assert not destination.exists() and not temporary.exists()
 with zipfile.ZipFile(temporary, 'x', compression=zipfile.ZIP_DEFLATED) as archive:
@@ -125,7 +125,7 @@ with zipfile.ZipFile(temporary) as archive:
     assert archive.testzip() is None
     assert set(archive.namelist()) == set(files) | set(extra)
     assert not any(name.lower().startswith('profile/') for name in archive.namelist())
-    assert not any(name.lower() in {'dcplusplus.xml', 'favorites.xml', 'queue.xml', 'hashstore.sqlite3', 'plugins.xml'} for name in archive.namelist())
+    assert not any(name.lower() in {'dcplusplus.xml', 'noxdcplusplus.xml', 'favorites.xml', 'queue.xml', 'hashstore.sqlite3', 'plugins.xml'} for name in archive.namelist())
     for name, path in files.items():
         with archive.open(name) as packed, path.open('rb') as source:
             assert hashlib.file_digest(packed, 'sha256').digest() == hashlib.file_digest(source, 'sha256').digest(), name

@@ -43,7 +43,7 @@ ExperimentalLinkPage::ExperimentalLinkPage(dwt::Widget* parent) :
 	cur->column(0).mode = GridInfo::FILL;
 	cur->setSpacing(10);
 
-	cur->addChild(Label::Seed(T_("Themes, icon and emoticon packages and the options DC++ Experimental adds\r\n"
+	cur->addChild(Label::Seed(T_("Themes, icon and emoticon packages and the options NoxDC++ adds\r\n"
 		"have a window of their own: View > Experimental. Its tabs are Themes, Icons,\r\n"
 		"Emoticons, Chat and sharing, Chat reports, Transfers and hashing, Private Send,\r\n"
 		"Protocol limits and Other, which has the password lock and the country database.")));

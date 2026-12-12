@@ -84,21 +84,21 @@ file(GLOB_RECURSE resource_assets CONFIGURE_DEPENDS "${DCPP_ROOT}/res/*.ico" "${
 set_source_files_properties("${generated}/DCPlusPlus.rc" PROPERTIES
     COMPILE_DEFINITIONS "${DCPP_ARCH}"
     OBJECT_DEPENDS "${generated}/help/cshelp.h;${DCPP_ROOT}/res/DCPlusPlus.manifest.${DCPP_ARCH};${resource_assets}")
-add_executable(DCPlusPlus WIN32 "${DCPP_ROOT}/win32/main.cpp" "${generated}/DCPlusPlus.rc")
-target_link_libraries(DCPlusPlus PRIVATE win32_objects)
-add_dependencies(DCPlusPlus cmake_help_ids)
+add_executable(NoxDCPlusPlus WIN32 "${DCPP_ROOT}/win32/main.cpp" "${generated}/DCPlusPlus.rc")
+target_link_libraries(NoxDCPlusPlus PRIVATE win32_objects)
+add_dependencies(NoxDCPlusPlus cmake_help_ids)
 if(MINGW)
     # Keep the linker's output intact; either missing published output can be
     # regenerated without relinking or extracting symbols from a stripped EXE.
-    set_target_properties(DCPlusPlus PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/linked/$<CONFIG>")
+    set_target_properties(NoxDCPlusPlus PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/linked/$<CONFIG>")
     set(published "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
-    add_custom_command(OUTPUT "${published}/DCPlusPlus.exe" "${published}/DCPlusPlus.pdb"
+    add_custom_command(OUTPUT "${published}/NoxDCPlusPlus.exe" "${published}/NoxDCPlusPlus.pdb"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${published}"
-        COMMAND "${CMAKE_OBJCOPY}" --only-keep-debug "$<TARGET_FILE:DCPlusPlus>" "${published}/DCPlusPlus.pdb"
-        COMMAND "${CMAKE_OBJCOPY}" --strip-all "$<TARGET_FILE:DCPlusPlus>" "${published}/DCPlusPlus.exe"
-        COMMAND "${CMAKE_OBJCOPY}" "--add-gnu-debuglink=${published}/DCPlusPlus.pdb" "${published}/DCPlusPlus.exe"
-        DEPENDS DCPlusPlus VERBATIM)
-    add_custom_target(application ALL DEPENDS "${published}/DCPlusPlus.exe" "${published}/DCPlusPlus.pdb")
+        COMMAND "${CMAKE_OBJCOPY}" --only-keep-debug "$<TARGET_FILE:NoxDCPlusPlus>" "${published}/NoxDCPlusPlus.pdb"
+        COMMAND "${CMAKE_OBJCOPY}" --strip-all "$<TARGET_FILE:NoxDCPlusPlus>" "${published}/NoxDCPlusPlus.exe"
+        COMMAND "${CMAKE_OBJCOPY}" "--add-gnu-debuglink=${published}/NoxDCPlusPlus.pdb" "${published}/NoxDCPlusPlus.exe"
+        DEPENDS NoxDCPlusPlus VERBATIM)
+    add_custom_target(application ALL DEPENDS "${published}/NoxDCPlusPlus.exe" "${published}/NoxDCPlusPlus.pdb")
 else()
-    add_custom_target(application ALL DEPENDS DCPlusPlus)
+    add_custom_target(application ALL DEPENDS NoxDCPlusPlus)
 endif()

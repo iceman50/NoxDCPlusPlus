@@ -1,3 +1,4 @@
+# Copyright (C) 2026 iceman50
 def gen_compile(target, source, env):
     env.Execute(
         '"'
@@ -28,7 +29,7 @@ def gen_compile(target, source, env):
 
     f = open(str(target[0]), "w", encoding="utf-8")
     f.write(template[0])  # header
-    f.write("<h1>Compiling DC++</h1>")
+    f.write("<h1>Compiling NoxDC++</h1>")
     f.write(contents)
     f.write(template[1])  # footer
     f.close()

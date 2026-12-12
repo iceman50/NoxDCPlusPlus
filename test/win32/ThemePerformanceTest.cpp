@@ -55,7 +55,7 @@ int dwtMain(dwt::Application& app) {
 		dwt::Window::Seed seed;
 		seed.style &= ~WS_VISIBLE;
 		window->create(seed);
-		window->setText(L"DC++ theme profile (synthetic chat history)");
+		window->setText(L"NoxDC++ theme profile (synthetic chat history)");
 		window->resize(dwt::Rectangle(80, 80, 1000, 700));
 		if(profile) ShowWindow(window->handle(), SW_SHOWNOACTIVATE);
 		std::puts("messages_per_chat,round,refresh_ms,format_calls,replacements,paints_during_refresh");

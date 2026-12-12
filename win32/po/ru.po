@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: dcplusplus\n"
-"Report-Msgid-Bugs-To: dcplusplus-devel@lists.sourceforge.net\n"
+"Report-Msgid-Bugs-To: https://github.com/iceman50/NoxDCPlusPlus/issues\n"
 "POT-Creation-Date: 2025-08-17 13:46+0200\n"
 "PO-Revision-Date: 2025-08-23 07:33+0000\n"
 "Last-Translator: RoLex <hundrambit@gmail.com>\n"
@@ -498,8 +498,8 @@ msgid "ADLSearch Properties"
 msgstr "Настройки ADL поиска"
 
 #: win32\dialog\AboutDlg.cpp:173 win32\MainWindow.cpp:416
-msgid "About DC++"
-msgstr "О DC++"
+msgid "About NoxDC++"
+msgstr "О NoxDC++"
 
 #: win32\frames\settings\ACFrame.cpp:58 win32\MainWindow.cpp:375
 msgid "About:config"
@@ -518,7 +518,7 @@ msgid "Active mode (I have no router / I have configured my router)"
 msgstr "Активный режим (Без роутера / роутер настроен)"
 
 #: win32\settings\ConnectivityManualPage.cpp:189
-msgid "Active mode (let DC++ configure my router with NAT-PMP / UPnP)"
+msgid "Active mode (let NoxDC++ configure my router with NAT-PMP / UPnP)"
 msgstr "Активный режим (автоматическая настройка с помощью NAT-PMP / UPnP)"
 
 #: win32\MainWindow.cpp:739
@@ -666,9 +666,10 @@ msgid "Any"
 msgstr "Любой"
 
 #: win32\util\LinkActions.cpp:126
-msgid "Any program that is launched will have the same access rights as DC++."
+msgid ""
+"Any program that is launched will have the same access rights as NoxDC++."
 msgstr ""
-"Любая запущенная программа будет иметь те же права доступа, что и DC++."
+"Любая запущенная программа будет иметь те же права доступа, что и NoxDC++."
 
 #: win32\settings\base\SettingsDialog.cpp:177
 msgid "Appearance"
@@ -1222,8 +1223,8 @@ msgstr "Сообщество"
 
 #: win32\MainWindow.cpp:777
 #, boost-format
-msgid "DC++ - %1%"
-msgstr "DC++ - %1%"
+msgid "NoxDC++ - %1%"
+msgstr "NoxDC++ - %1%"
 
 #: win32\frames\search\MagnetDlg.cpp:70
 msgid ""
@@ -1338,7 +1339,7 @@ msgid "Display a balloon popup"
 msgstr "Отобразить всплывающее уведомление"
 
 #: win32\settings\NotificationsPage.cpp:117
-msgid "Display the balloon only when DC++ is in the background"
+msgid "Display the balloon only when NoxDC++ is in the background"
 msgstr "Отображать всплывающее сообщение только когда клиент свёрнут"
 
 #: win32\ChatCommands.cpp:80
@@ -1352,11 +1353,11 @@ msgstr ""
 #: win32\frames\hub\HubFrame.cpp:542
 msgid ""
 "Displays the connectivity status information, auto detected or manually "
-"chosen connection mode, IP and ports that DC++ is currently using for "
+"chosen connection mode, IP and ports that NoxDC++ is currently using for "
 "connections with all users."
 msgstr ""
 "Показывает информацию о текущих соединениях, определенном или выставленном "
-"вручную типе соединения, IP адресе и портах, которые DC++ использует в "
+"вручную типе соединения, IP адресе и портах, которые NoxDC++ использует в "
 "настоящее время для связи со всеми пользователями."
 
 #: win32\settings\LogPage.cpp:99
@@ -1587,7 +1588,7 @@ msgid "Enable away mode after"
 msgstr "Включить режим \"отошёл\" по прошествии"
 
 #: win32\settings\GeneralPage.cpp:106
-msgid "Enable away mode when DC++ is minimized"
+msgid "Enable away mode when NoxDC++ is minimized"
 msgstr "Включать режим \"отошёл\" когда клиент свёрнут"
 
 #: win32\settings\GeneralPage.cpp:110
@@ -1658,16 +1659,18 @@ msgstr "Ошибка обработки информации о версии"
 
 #: win32\util\ShellIntegration.cpp:177
 msgid ""
-"Error registering DC++ for automatic startup (could not find or create key)"
+"Error registering NoxDC++ for automatic startup (could not find or create "
+"key)"
 msgstr ""
-"Ошибка регистрации DC++ для автоматического запуска (не удалось найти или "
+"Ошибка регистрации NoxDC++ для автоматического запуска (не удалось найти или "
 "создать ключ)"
 
 #: win32\util\ShellIntegration.cpp:188
-msgid "Error registering DC++ for automatic startup (could not set key value)"
+msgid ""
+"Error registering NoxDC++ for automatic startup (could not set key value)"
 msgstr ""
-"Ошибка регистрации DC++ для автоматического запуска (не удалось установить "
-"значение ключа)"
+"Ошибка регистрации NoxDC++ для автоматического запуска (не удалось "
+"установить значение ключа)"
 
 #: win32\util\ShellIntegration.cpp:116
 #, boost-format
@@ -1676,10 +1679,11 @@ msgstr "Ошибка регистрации обработчика %1%"
 
 #: win32\util\ShellIntegration.cpp:218
 msgid ""
-"Error unregistering DC++ for automatic startup (could not delete key value)"
+"Error unregistering NoxDC++ for automatic startup (could not delete key "
+"value)"
 msgstr ""
-"Ошибка при снятии регистрации DC++ для автоматического запуска (не удалось "
-"удалить значение ключа)"
+"Ошибка при снятии регистрации NoxDC++ для автоматического запуска (не "
+"удалось удалить значение ключа)"
 
 #: win32\frames\queue\QueueFrame.cpp:59
 msgid "Errors"
@@ -2488,12 +2492,12 @@ msgstr "Запускает браузер по умолчанию с указа�
 
 #: win32\settings\ConnectivityManualPage.cpp:55 win32\settings\ConnectivityPage.cpp:64
 #: win32\settings\ProxyPage.cpp:56
-msgid "Let DC++ determine the best connectivity settings"
+msgid "Let NoxDC++ determine the best connectivity settings"
 msgstr "Автоматически определить настройки соединения"
 
 #: win32\settings\TabsPage.cpp:70
-msgid "Let DC++ draw tabs"
-msgstr "Стиль DC++"
+msgid "Let NoxDC++ draw tabs"
+msgstr "Стиль NoxDC++"
 
 #: win32\settings\DownloadPage.cpp:78
 msgid "Limits"
@@ -2620,14 +2624,14 @@ msgstr "Ручная настройка"
 
 #: win32\ChatCommands.cpp:66
 msgid ""
-"Manually refreshes DC++'s share list by going through the shared directories "
-"and adding new folders and files. DC++ automatically refreshes once an hour "
-"by default, and also refreshes after the list of shared directories is "
-"changed."
+"Manually refreshes NoxDC++'s share list by going through the shared "
+"directories and adding new folders and files. NoxDC++ automatically "
+"refreshes once an hour by default, and also refreshes after the list of "
+"shared directories is changed."
 msgstr ""
-"Вручную обновляет список общедоступных ресурсов DC++, добавляя новые папки и "
-"файлы. По умолчанию DC++ автоматически  обновляет список 1 раз в час, а "
-"также после изменения списка общедоступных папок."
+"Вручную обновляет список общедоступных ресурсов NoxDC++, добавляя новые "
+"папки и файлы. По умолчанию NoxDC++ автоматически  обновляет список 1 раз в "
+"час, а также после изменения списка общедоступных папок."
 
 #: win32\settings\UserMatchDlg.cpp:76 win32\settings\UserMatchPage.cpp:213
 msgid "Match bots"
@@ -2784,7 +2788,7 @@ msgid "Modify value"
 msgstr "Изменить значение"
 
 #: win32\settings\CertificatesPage.cpp:106
-msgid "Most of these options require that you restart DC++."
+msgid "Most of these options require that you restart NoxDC++."
 msgstr "Изменение этих настроек потребует перезапуска клиента"
 
 #: win32\frames\adl_search\ADLSearchFrame.cpp:103 win32\frames\favorites\FavHubsFrame.cpp:132
@@ -2952,8 +2956,8 @@ msgstr ""
 "Примечание: TLS может не защитить результаты поиска и хабы без сертификата."
 
 #: win32\settings\AppearancePage.cpp:116
-msgid "Note: some of these options require that you restart DC++"
-msgstr "Замечание: некоторые параметры требует перезапуска DC++"
+msgid "Note: some of these options require that you restart NoxDC++"
+msgstr "Замечание: некоторые параметры требует перезапуска NoxDC++"
 
 #: win32\settings\SearchTypesPage.cpp:102
 msgid "Note; Custom search types will only be applied to ADC hubs!"
@@ -3203,10 +3207,10 @@ msgstr "Введите пароль"
 
 #: win32\dialog\HashProgressDlg.cpp:66
 msgid ""
-"Please wait while DC++ indexes your files (they won't be shared until "
+"Please wait while NoxDC++ indexes your files (they won't be shared until "
 "they've been indexed)..."
 msgstr ""
-"Пожалуйста, подождите пока DC++ хэширует ваши файлы (до завершения "
+"Пожалуйста, подождите пока NoxDC++ хэширует ваши файлы (до завершения "
 "хеширования они не будут расшарены)..."
 
 #: win32\settings\PluginPage.cpp:127
@@ -3690,11 +3694,11 @@ msgstr "Отправлять неизвестные команды хабу"
 
 #: win32\ChatCommands.cpp:72
 msgid ""
-"Sends a random DC++ advertising message to the chat, including a link to the "
-"DC++ homepage and the version number."
+"Sends a random NoxDC++ advertising message to the chat, including a link to "
+"the NoxDC++ homepage and the version number."
 msgstr ""
-"Посылает в основной чат произвольное рекламное сообщение DC++, включая "
-"ссылку на домашнюю страницу DC++ и номер версии."
+"Посылает в основной чат произвольное рекламное сообщение NoxDC++, включая "
+"ссылку на домашнюю страницу NoxDC++ и номер версии."
 
 #: win32\settings\CommandDlg.cpp:86 win32\settings\UCPage.cpp:135 win32\settings\UCPage.cpp:194
 msgid "Separator"
@@ -3836,8 +3840,8 @@ msgid "Show testing release announcements and information"
 msgstr "Показывать оповещения и информацию о тестовых релизах"
 
 #: win32\StylesPage.cpp:138
-msgid "Show those generated by DC++"
-msgstr "Показать те что сгенерированы DC++"
+msgid "Show those generated by NoxDC++"
+msgstr "Показать те что сгенерированы NoxDC++"
 
 #: win32\settings\AppearancePage.cpp:40
 msgid "Show timestamps in chat by default"
@@ -3952,8 +3956,8 @@ msgid "Start"
 msgstr "Запустить"
 
 #: win32\settings\AdvancedPage.cpp:52
-msgid "Start DC++ when Windows starts"
-msgstr "Запускать DC++ вместе с Windows"
+msgid "Start NoxDC++ when Windows starts"
+msgstr "Запускать NoxDC++ вместе с Windows"
 
 #: win32\frames\private_chat\PrivateFrame.cpp:521
 msgid "Start a direct encrypted channel"
@@ -4550,7 +4554,7 @@ msgstr ""
 msgid ""
 "Warning: fraudulent hub list detected!\r\n"
 "\r\n"
-"The current hub list (%1%) has been blacklisted by DC++ for the following "
+"The current hub list (%1%) has been blacklisted by NoxDC++ for the following "
 "reason:\r\n"
 "%2%\r\n"
 "\r\n"
@@ -4562,7 +4566,7 @@ msgid ""
 msgstr ""
 "Внимание: Найден мошеннический список хабов!\r\n"
 "\r\n"
-"Данный список хабов  (%1%) был занесён в чёрный список DC++ по следующим "
+"Данный список хабов  (%1%) был занесён в чёрный список NoxDC++ по следующим "
 "причинам:\r\n"
 "%2%\r\n"
 "\r\n"

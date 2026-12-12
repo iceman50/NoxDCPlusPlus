@@ -4,10 +4,10 @@ Build the x64 MinGW release NSIS installer.
 
 .DESCRIPTION
 Stages the distributable payload, generates the English NSIS string catalog,
-and compiles installer/DCPlusPlus.nsi. The installed DCPlusPlus.exe is copied
-from the stripped DCPlusPlus.exe and is accompanied by its matching PDB, the BFE
+and compiles installer/DCPlusPlus.nsi. The installed NoxDCPlusPlus.exe is copied
+from the stripped NoxDCPlusPlus.exe and is accompanied by its matching PDB, the BFE
 changelog, legal notices, flat Themes, flat Emoticons, bundled icon packs, and the web interface.
-The English help (DCPlusPlus.chm and cshelp.rtf) must have been built with
+The English help (NoxDCPlusPlus.chm and cshelp.rtf) must have been built with
 i18n=1 help=1; the locale folder is included when that build produced one.
 
 .EXAMPLE
@@ -121,15 +121,15 @@ $OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
 
 $makensis = Resolve-Makensis -RequestedPath $MakensisPath
 $stageDirectory = Join-Path $repoRoot "build\installer-release"
-$strippedExecutable = Join-Path $ReleaseDirectory "DCPlusPlus.exe"
-$debugSymbols = Join-Path $ReleaseDirectory "DCPlusPlus.pdb"
+$strippedExecutable = Join-Path $ReleaseDirectory "NoxDCPlusPlus.exe"
+$debugSymbols = Join-Path $ReleaseDirectory "NoxDCPlusPlus.pdb"
 $themesDirectory = Join-Path $repoRoot "Themes"
 $emoticonsDirectory = Join-Path $repoRoot "Emoticons"
 $iconPacksDirectory = Join-Path $repoRoot "IconPacks"
 
 Assert-RequiredFile -Path $strippedExecutable -Description "Stripped release executable"
 Assert-RequiredFile -Path $debugSymbols -Description "Release PDB"
-$helpFiles = @("DCPlusPlus.chm", "cshelp.rtf")
+$helpFiles = @("NoxDCPlusPlus.chm", "cshelp.rtf")
 foreach($file in $helpFiles) {
 	Assert-RequiredFile -Path (Join-Path $ReleaseDirectory $file) -Description "Help file (build with i18n=1 help=1)"
 }
@@ -180,8 +180,8 @@ foreach($file in $installerFiles) {
 	Copy-Item -LiteralPath (Join-Path $repoRoot "installer\$file") -Destination $stageDirectory -Force
 }
 
-Copy-Item -LiteralPath $strippedExecutable -Destination (Join-Path $stageDirectory "DCPlusPlus.exe") -Force
-Copy-Item -LiteralPath $debugSymbols -Destination (Join-Path $stageDirectory "DCPlusPlus.pdb") -Force
+Copy-Item -LiteralPath $strippedExecutable -Destination (Join-Path $stageDirectory "NoxDCPlusPlus.exe") -Force
+Copy-Item -LiteralPath $debugSymbols -Destination (Join-Path $stageDirectory "NoxDCPlusPlus.pdb") -Force
 foreach($file in $helpFiles) {
 	Copy-Item -LiteralPath (Join-Path $ReleaseDirectory $file) -Destination $stageDirectory -Force
 }
@@ -189,8 +189,8 @@ if($haveLocale) {
 	Copy-Item -LiteralPath $localeDirectory -Destination (Join-Path $stageDirectory "locale") -Recurse -Force
 }
 Copy-Item -LiteralPath (Join-Path $repoRoot "changelog-bfe.txt") -Destination $stageDirectory -Force
-Copy-Item -LiteralPath (Join-Path $repoRoot "dcppboot.xml") -Destination $stageDirectory -Force
-Copy-Item -LiteralPath (Join-Path $repoRoot "dcppboot.nonlocal.xml") -Destination $stageDirectory -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "noxboot.xml") -Destination $stageDirectory -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "noxboot.nonlocal.xml") -Destination $stageDirectory -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "License.txt") -Destination $stageDirectory -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "ThirdPartyLicenses.txt") -Destination $stageDirectory -Force
 Copy-Item -LiteralPath $themesDirectory -Destination (Join-Path $stageDirectory "Themes") -Recurse -Force
@@ -201,7 +201,9 @@ Write-EnglishCatalog -StringsPath (Join-Path $stageDirectory "Strings.xml") -Sta
 
 Push-Location -LiteralPath $stageDirectory
 try {
-	$nsisArguments = @("/V4", "/DAPP_VERSION=$version")
+	$fileVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($strippedExecutable)
+	$numericVersion = "{0}.{1}.{2}.{3}" -f $fileVersion.FileMajorPart, $fileVersion.FileMinorPart, $fileVersion.FileBuildPart, $fileVersion.FilePrivatePart
+	$nsisArguments = @("/V4", "/DAPP_VERSION=$version", "/DAPP_VI_VERSION=$numericVersion")
 	if($haveLocale) {
 		$nsisArguments += "/DHAVE_LOCALE"
 	}
@@ -213,14 +215,14 @@ try {
 	Pop-Location
 }
 
-$rawInstaller = Join-Path $stageDirectory "DCPlusPlus-xxx.exe"
+$rawInstaller = Join-Path $stageDirectory "NoxDCPlusPlus-xxx.exe"
 Assert-RequiredFile -Path $rawInstaller -Description "Compiled installer"
 $revision = (& git -C $repoRoot rev-parse --short HEAD).Trim()
 if($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($revision)) {
 	throw "Unable to determine the Git revision."
 }
 $timestamp = [DateTime]::UtcNow.ToString("yyyyMMdd-HHmmss'Z'", [System.Globalization.CultureInfo]::InvariantCulture)
-$installerName = "DCPlusPlus-Experimental-$version-MinGW-w64-x64-Release-MSVCRT-$revision-$timestamp-Setup.exe"
+$installerName = "NoxDCPlusPlus-$version-MinGW-w64-x64-Release-MSVCRT-$revision-$timestamp-Setup.exe"
 $installerPath = Join-Path $OutputDirectory $installerName
 Copy-Item -LiteralPath $rawInstaller -Destination $installerPath -Force
 

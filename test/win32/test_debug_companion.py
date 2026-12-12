@@ -60,8 +60,8 @@ env['msvcproj'] = False
 dev = Dev(env)
 dev.prepare()
 env.Append(CXXFLAGS=['-gdwarf-5', '-O2' if env['mode'] == 'release' else '-O0'])
-linked = env.Program('intermediate/DCPlusPlus-unstripped', 'main.cpp')
-Default(dev.split_debug_info(env, '#/bin/DCPlusPlus', linked))
+linked = env.Program('intermediate/NoxDCPlusPlus-unstripped', 'main.cpp')
+Default(dev.split_debug_info(env, '#/bin/NoxDCPlusPlus', linked))
 """, encoding="utf-8")
                 source = directory / "main.cpp"
                 source.write_text("int main() { return 0; }\n", encoding="utf-8")
@@ -71,9 +71,9 @@ Default(dev.split_debug_info(env, '#/bin/DCPlusPlus', linked))
                                             cwd=directory, capture_output=True, timeout=90)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-                exe = directory / "bin" / "DCPlusPlus.exe"
+                exe = directory / "bin" / "NoxDCPlusPlus.exe"
                 pdb = exe.with_suffix(".pdb")
-                linked = directory / "intermediate" / "DCPlusPlus-unstripped.exe"
+                linked = directory / "intermediate" / "NoxDCPlusPlus-unstripped.exe"
 
                 def verify():
                     stripped = pe_sections(exe)
@@ -87,21 +87,21 @@ Default(dev.split_debug_info(env, '#/bin/DCPlusPlus', linked))
                             self.assertEqual(original[name], stripped[name], name)
                     link = stripped[".gnu_debuglink"]
                     end = link.index(b"\0")
-                    self.assertEqual(link[:end], b"DCPlusPlus.pdb")
+                    self.assertEqual(link[:end], b"NoxDCPlusPlus.pdb")
                     offset = (end + 4) & ~3
                     self.assertEqual(struct.unpack_from("<I", link, offset)[0],
                                      zlib.crc32(pdb.read_bytes()))
                     self.assertEqual(subprocess.run([str(exe)], timeout=10).returncode, 0)
-                    self.assertFalse(exe.with_name("DCPlusPlus-stripped.exe").exists())
+                    self.assertFalse(exe.with_name("NoxDCPlusPlus-stripped.exe").exists())
 
                 # An explicit request for only the EXE must produce both files.
-                build("bin/DCPlusPlus.exe")
+                build("bin/NoxDCPlusPlus.exe")
                 verify()
                 timestamps = [p.stat().st_mtime_ns for p in (linked, exe, pdb)]
                 build()  # The default target is the same pair, with no extra work.
                 self.assertEqual(timestamps, [p.stat().st_mtime_ns for p in (linked, exe, pdb)])
 
-                for missing, requested in ((pdb, "bin/DCPlusPlus.exe"), (exe, "bin/DCPlusPlus.pdb")):
+                for missing, requested in ((pdb, "bin/NoxDCPlusPlus.exe"), (exe, "bin/NoxDCPlusPlus.pdb")):
                     missing.unlink()
                     build(requested)
                     verify()
@@ -111,7 +111,7 @@ Default(dev.split_debug_info(env, '#/bin/DCPlusPlus', linked))
                 previous = hashlib.sha256(pdb.read_bytes()).digest()
                 source.write_text("int changed_symbol() { return 0; }\n"
                                   "int main() { return changed_symbol(); }\n", encoding="utf-8")
-                build("bin/DCPlusPlus.exe", "bin/DCPlusPlus.pdb")
+                build("bin/NoxDCPlusPlus.exe", "bin/NoxDCPlusPlus.pdb")
                 verify()
                 self.assertNotEqual(previous, hashlib.sha256(pdb.read_bytes()).digest())
                 build("-c")

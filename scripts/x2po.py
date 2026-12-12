@@ -1,4 +1,5 @@
 #  -*- coding: utf-8 -*-
+# Copyright (C) 2026 iceman50
 #@PydevCodeAnalysisIgnore
 
 import sys, re, codecs
@@ -340,15 +341,15 @@ plural = plurals.get(locale, "plurals=2; plural=(n != 1);")
 language = langs.get(locale, "XXX");
 
 out.write(r"""
-# LANGUAGE translations for the DC++ package.
+# LANGUAGE translations for the NoxDC++ package.
 # Copyright (C) 2008 The translators
-# This file is distributed under the same license as the DC++ package.
+# This file is distributed under the same license as the NoxDC++ package.
 #  <TRANSLATOR>, 2008.
 #
 msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT\n"
-"Report-Msgid-Bugs-To: dcplusplus-devel@lists.sourceforge.net\n"
+"Report-Msgid-Bugs-To: https://github.com/iceman50/NoxDCPlusPlus/issues\n"
 "Last-Translator:  <TRANSLATOR>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
