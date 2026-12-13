@@ -593,9 +593,12 @@ void ClientManager::on(NmdcSearch, Client* aClient, const string& aSeeker, int a
 {
 	bool isPassive = (aSeeker.compare(0, 4, "Hub:") == 0);
 
-	// We don't wan't to answer passive searches if we're in passive mode...
+	// We don't wan't to answer passive searches if we're in passive mode, unless we can reach the seeker by NAT traversal...
 	if(isPassive && !ClientManager::getInstance()->isActive()) {
-		return;
+		const auto seeker = static_cast<NmdcHub*>(aClient)->findUser(aSeeker.substr(4));
+		if(!seeker || NmdcHub::isUnreachable(*seeker->getUser())) {
+			return;
+		}
 	}
 
 	auto l = ShareManager::getInstance()->search(aString, aSearchType, aSize, aFileType, isPassive ? 5 : 10, aClient->getHubUrl());

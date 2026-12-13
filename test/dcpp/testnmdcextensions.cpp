@@ -358,12 +358,20 @@ TEST(testnmdcextensions, ConnectPortForms) {
 	NmdcHub::ConnectPort port;
 	ASSERT_TRUE(NmdcHub::parseConnectPort("412", port));
 	EXPECT_EQ("412", port.port);
-	EXPECT_FALSE(port.secure);
+	EXPECT_FALSE(port.secure || port.nat);
 
 	ASSERT_TRUE(NmdcHub::parseConnectPort("412S", port));
 	EXPECT_TRUE(port.secure);
+	ASSERT_TRUE(NmdcHub::parseConnectPort("412NS Bob", port));
+	EXPECT_EQ('N', port.nat);
+	EXPECT_EQ("Bob", port.sender);
+	ASSERT_TRUE(NmdcHub::parseConnectPort("412R", port));
+	EXPECT_EQ('R', port.nat);
 
-	for(const auto field: { "", "S", "4123456", "412x", "-1" }) {
+	// A name only comes with "N".
+	for(const auto field: { "412N", "412 Bob", "412S Bob", "412R Bob", "412NS Bob Carl",
+		"", "S", "4123456", "412x", "-1" })
+	{
 		EXPECT_FALSE(NmdcHub::parseConnectPort(field, port)) << field;
 	}
 }
@@ -428,23 +436,29 @@ TEST_F(NmdcExtensionTest, SupportsAndMyInfoStateWhatIsEnabled) {
 	lock();
 	EXPECT_TRUE(sentLike(hubOut, "$Supports ", "ZPipe0 FailOver TLS |")) << print(hubOut);
 	EXPECT_EQ(0x11, info());
+	setPassive(true);
+	EXPECT_EQ(0x31, info());
 
 	SettingsManager::getInstance()->set(SettingsManager::NMDC_TLS, false);
 	lock();
 	EXPECT_TRUE(sentLike(hubOut, "$Supports ", "ZPipe0 FailOver |")) << print(hubOut);
+	EXPECT_EQ(0x21, info());
+	setPassive(false);
 	EXPECT_EQ(0x01, info());
 }
 
 TEST_F(NmdcExtensionTest, MyInfoSaysWhatAUserSupports) {
 	openHub();
-	auto& bob = addUser("Bob", withTls);
+	auto& bob = addUser("Bob", withTlsAndNat);
 	EXPECT_TRUE(bob.getUser()->isSet(User::TLS));
+	EXPECT_TRUE(bob.getUser()->isSet(User::NAT));
 	EXPECT_EQ("LAN(T3)", bob.getIdentity().get("CO"));
 	addUser("Bob", plain);
 	EXPECT_FALSE(bob.getUser()->isSet(User::TLS));
+	EXPECT_FALSE(bob.getUser()->isSet(User::NAT));
 	// Our own user is shared by every hub and keeps its flags.
-	addUser("Me", withTls);
-	EXPECT_FALSE(ClientManager::getInstance()->getMe()->isSet(User::TLS));
+	addUser("Me", withTlsAndNat);
+	EXPECT_FALSE(ClientManager::getInstance()->getMe()->isSet(User::NAT));
 }
 
 TEST_F(NmdcExtensionTest, UsersWithTlsAreAskedForIt) {
@@ -477,6 +491,53 @@ TEST_F(NmdcExtensionTest, OnlyNumericAddressesAreConnectedTo) {
 	EXPECT_EQ(0u, connectionCount());
 	h.emulateCommand("$ConnectToMe Me 127.0.0.1:1");
 	EXPECT_EQ(1u, connectionCount());
+}
+
+TEST_F(NmdcExtensionTest, TwoPassiveUsersConnectByNatTraversal) {
+	setPassive(true);
+	auto& h = openHub();
+	auto& bob = addUser("Bob", withTlsAndNat);
+	addUser("Old", withTls);
+
+	// Bob asks us; with NAT traversal we tell Bob where to connect.
+	h.emulateCommand("$RevConnectToMe Bob Me");
+	EXPECT_TRUE(sentLike(hubOut, "$ConnectToMe Bob " + myAddress + ":", "NS Me|")) << print(hubOut);
+	EXPECT_TRUE(bob.getUser()->isSet(User::PASSIVE));
+	EXPECT_FALSE(NmdcHub::isUnreachable(*bob.getUser()));
+
+	// Without it, nothing changed: we say once that we are passive too.
+	hubOut.clear();
+	h.emulateCommand("$RevConnectToMe Old Me");
+	EXPECT_TRUE(sent(hubOut, "$RevConnectToMe Me Old|")) << print(hubOut);
+	EXPECT_TRUE(NmdcHub::isUnreachable(*h.findUser("Old")->getUser()));
+
+	// Active, the ordinary request is answered as before.
+	setPassive(false);
+	manager->listen();
+	hubOut.clear();
+	h.emulateCommand("$RevConnectToMe Bob Me");
+	EXPECT_TRUE(sent(hubOut, "$ConnectToMe Bob " + myAddress + ":" + manager->getSecurePort() + "S|")) << print(hubOut);
+}
+
+TEST_F(NmdcExtensionTest, AnNatOfferIsAnsweredAndAReplyIsOnlyTakenWhenAskedFor) {
+	setPassive(true);
+	auto& h = openHub();
+	addUser("Bob", withTlsAndNat);
+
+	// An "R" that nothing asked for is left alone.
+	h.emulateCommand("$ConnectToMe Me 127.0.0.1:1RS");
+	EXPECT_EQ(0u, connectionCount());
+
+	h.emulateCommand("$ConnectToMe Me 127.0.0.1:1NS Bob");
+	EXPECT_TRUE(sentLike(hubOut, "$ConnectToMe Bob " + myAddress + ":", "RS|")) << print(hubOut);
+	EXPECT_EQ(1u, connectionCount());
+
+	// We asked Bob, and then the reply is taken, once.
+	h.emulateCommand("$RevConnectToMe Bob Me");
+	h.emulateCommand("$ConnectToMe Me 127.0.0.1:2RS");
+	EXPECT_EQ(2u, connectionCount());
+	h.emulateCommand("$ConnectToMe Me 127.0.0.1:3RS");
+	EXPECT_EQ(2u, connectionCount());
 }
 
 TEST_F(NmdcExtensionTest, HubFailoverAddressesDoNotReplaceTheUsersOrGiveUpEncryption) {

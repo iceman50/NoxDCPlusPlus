@@ -48,6 +48,9 @@ class SocketException;
 struct NmdcConnectOptions {
 	/** Use TLS (the port was given with an "S"). */
 	bool secure = false;
+	/** For the NAT traversal of two passive users: our part of it, and the port to connect from. */
+	BufferedSocket::NatRoles natRole = BufferedSocket::NAT_NONE;
+	string localPort;
 };
 
 /** Limits how many connections hubs and their users can make us open to one address, so that a hub
@@ -376,7 +379,8 @@ public:
 		return expectedConnections.add(aNick, aMyNick, aHubUrl, GET_TICK(), aSecure);
 	}
 
-	void nmdcConnect(const string& aServer, const string& aPort, const string& aMyNick, const string& hubUrl, const string& encoding,
+	/** @return whether the connection was started */
+	bool nmdcConnect(const string& aServer, const string& aPort, const string& aMyNick, const string& hubUrl, const string& encoding,
 		const NmdcConnectOptions& options = NmdcConnectOptions());
 
 	/** Outgoing NMDC connections that have not finished their handshake, above which no more are started. */

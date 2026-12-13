@@ -169,6 +169,8 @@ void BufferedSocket::threadConnect(const string& aAddr, const string& aPort, con
 			if (natRole == NAT_NONE)
 				throw;
 			Thread::sleep(SHORT_TIMEOUT);
+			// Given up while waiting: don't go on trying.
+			if(disconnecting) return;
 		}
 	}
 

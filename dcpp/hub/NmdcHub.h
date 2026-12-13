@@ -20,6 +20,7 @@
 #define DCPLUSPLUS_DCPP_NMDC_HUB_H
 
 #include <list>
+#include <vector>
 
 #include <dcpp/core/timer/TimerManager.h>
 #include <dcpp/settings/SettingsManager.h>
@@ -77,23 +78,32 @@ public:
 	/** Bits of the status byte at the end of the connection field of a $MyINFO. */
 	enum MyInfoFlags {
 		MYINFO_NORMAL = 0x01,
-		MYINFO_TLS = 0x10
+		MYINFO_TLS = 0x10,
+		MYINFO_NAT = 0x20
 	};
 
 	/** The status byte of a $MyINFO line as received; 0 when it has none. */
 	static uint8_t myInfoFlag(const string& line) noexcept;
 
-	/** What follows "ip:" in a $ConnectToMe: the port with its flags. */
+	/** What follows "ip:" in a $ConnectToMe: the port with its flags, and the sender's nick. */
 	struct ConnectPort {
 		string port;
 		/** "S": use TLS. */
 		bool secure = false;
+		/** "N" or "R" of a NAT traversal between two passive users; 0 without one. */
+		char nat = 0;
+		/** Named after the address in the "N" form. */
+		string sender;
 	};
 	/** @return false when the text is none of the forms, and ret is not to be used */
 	static bool parseConnectPort(const string& field, ConnectPort& ret) noexcept;
 
 	/** Whether to use TLS with other NMDC users. */
 	static bool useTls();
+	/** Whether we are passive in a way that NAT traversal can help with. */
+	static bool canTraverseNat();
+	/** Whether no connection can be made with this user: both sides are passive, without NAT traversal. */
+	static bool isUnreachable(const User& user);
 
 private:
 	friend class ClientManager;
@@ -102,6 +112,17 @@ private:
 		SUPPORTS_NOGETINFO = 0x02,
 		SUPPORTS_USERIP2 = 0x04
 	};
+
+	/** A passive user that we sent the "N" form and whose "R" reply we await. */
+	struct NatRequest {
+		string nick;
+		bool secure;
+		uint64_t tick;
+	};
+	static constexpr uint64_t NAT_EXPIRY = 30 * 1000;
+	static constexpr size_t MAX_NAT_REQUESTS = 50;
+	/** Only used on the thread of the hub's socket. */
+	std::vector<NatRequest> natRequests;
 
 	mutable CriticalSection cs;
 
@@ -152,7 +173,10 @@ private:
 	void getNickList() { send("$GetNickList|"); }
 	void connectToMe(const OnlineUser& aUser);
 	void revConnectToMe(const OnlineUser& aUser);
+	/** Start a NAT traversal with a passive user by sending the "N" form. */
+	void connectNat(const OnlineUser& aUser);
 	void onConnectToMe(const string& param);
+	void onRevConnectToMe(const string& param);
 	void onFailOver(const string& param);
 	void myInfo(bool alwaysSend);
 	void supports(const StringList& feat);

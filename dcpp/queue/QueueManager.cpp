@@ -20,6 +20,7 @@
 #include <dcpp/queue/QueueManager.h>
 
 #include <dcpp/hub/ClientManager.h>
+#include <dcpp/hub/NmdcHub.h>
 #include <dcpp/connection/ConnectionManager.h>
 #include <dcpp/transfer/download/Download.h>
 #include <dcpp/core/io/FileReader.h>
@@ -879,7 +880,7 @@ bool QueueManager::addSource(QueueItem* qi, const HintedUser& aUser, Flags::Mask
 
 	qi->addSource(aUser);
 
-	if(aUser.user->isSet(User::PASSIVE) && !ClientManager::getInstance()->isActive() ) {
+	if(NmdcHub::isUnreachable(*aUser.user)) {
 		qi->removeSource(aUser, QueueItem::Source::FLAG_PASSIVE);
 		wantConnection = false;
 	} else if(qi->isFinished()) {

@@ -22,6 +22,7 @@
 
 #include <dcpp/hub/Client.h>
 #include <dcpp/hub/ClientManager.h>
+#include <dcpp/hub/NmdcHub.h>
 #include <dcpp/connectivity/ConnectivityManager.h>
 #include <dcpp/core/crypto/CryptoManager.h>
 #include <dcpp/transfer/download/DownloadManager.h>
@@ -585,7 +586,7 @@ void ConnectionManager::on(TimerManagerListener::Second, uint64_t aTick) noexcep
 			continue;
 		}
 
-		if(current.getUser().user->isSet(User::PASSIVE) && !ClientManager::getInstance()->isActive()) {
+		if(NmdcHub::isUnreachable(*current.getUser().user)) {
 			passiveUsers.push_back(current.getUser());
 			removed.push_back(current.getToken());
 			continue;
@@ -898,14 +899,14 @@ bool ConnectionManager::allowIncomingConnection(const string& remoteIp, uint64_t
 	return ++state.attempts <= maxAttempts;
 }
 
-void ConnectionManager::nmdcConnect(const string& aServer, const string& aPort, const string& aNick, const string& hubUrl, const string& encoding,
+bool ConnectionManager::nmdcConnect(const string& aServer, const string& aPort, const string& aNick, const string& hubUrl, const string& encoding,
 	const NmdcConnectOptions& options)
 {
 	if(shuttingDown)
-		return;
+		return false;
 
 	if (checkHubCCBlock(aServer, aPort, hubUrl))
-		return;
+		return false;
 
 	string hubIp;
 	bool allowPrivatePeers = false;
@@ -921,22 +922,22 @@ void ConnectionManager::nmdcConnect(const string& aServer, const string& aPort, 
 	}
 	if(!Util::isSafePeerEndpoint(aServer, aPort, hubIp, allowPrivatePeers)) {
 		logUnsafeEndpoint(aServer, aPort, hubUrl);
-		return;
+		return false;
 	}
 
 	if(options.secure && !CryptoManager::getInstance()->TLSOk()) {
-		return;
+		return false;
 	}
 
-	switch(connectLimiter.add(aServer, aPort, false, GET_TICK())) {
+	switch(connectLimiter.add(aServer, aPort, options.natRole != BufferedSocket::NAT_NONE, GET_TICK())) {
 		case NmdcConnectLimiter::ALLOWED:
 			break;
 		case NmdcConnectLimiter::REFUSED_FIRST:
 			LogManager::getInstance()->message(str(F_("Not connecting to %1%:%2% as the hub %3% asks: too many connections to that address in a minute") %
 				aServer % aPort % hubUrl), LogMessage::SEV_WARNING, _("Security"));
-			return;
+			return false;
 		case NmdcConnectLimiter::REFUSED:
-			return;
+			return false;
 	}
 
 	{
@@ -949,7 +950,7 @@ void ConnectionManager::nmdcConnect(const string& aServer, const string& aPort, 
 				LogManager::getInstance()->message(str(F_("Not connecting to %1%:%2% as the hub %3% asks: too many connections are still being set up") %
 					aServer % aPort % hubUrl), LogMessage::SEV_WARNING, _("Security"));
 			}
-			return;
+			return false;
 		}
 	}
 
@@ -960,11 +961,13 @@ void ConnectionManager::nmdcConnect(const string& aServer, const string& aPort, 
 	uc->setState(UserConnection::STATE_CONNECT);
 	uc->setFlag(UserConnection::FLAG_NMDC);
 	try {
-		uc->connect(aServer, aPort, Util::emptyString, BufferedSocket::NAT_NONE);
+		uc->connect(aServer, aPort, options.localPort, options.natRole);
 	} catch(const Exception&) {
 		putConnection(uc);
 		delete uc;
+		return false;
 	}
+	return true;
 }
 
 void ConnectionManager::adcConnect(const OnlineUser& aUser, const string& aPort, const string& aToken, bool secure) {

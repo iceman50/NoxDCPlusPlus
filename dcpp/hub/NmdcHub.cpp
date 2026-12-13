@@ -20,6 +20,7 @@
 #include <dcpp/hub/NmdcHub.h>
 
 #include <dcpp/hub/ProtectedIps.h>
+#include <dcpp/hub/AdcHub.h> // the NAT0 name, as users' features are listed
 #include <dcpp/message/ChatMessage.h>
 #include <dcpp/hub/ClientManager.h>
 #include <dcpp/connection/ConnectionManager.h>
@@ -584,11 +585,18 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 
 		// Our own user is shared by all hubs, so its flags are left alone.
 		if(u.getUser() != ClientManager::getInstance()->getMe()) {
-			if(myInfoFlag(aLine) & MYINFO_TLS) {
+			const auto flags = myInfoFlag(aLine);
+			if(flags & MYINFO_TLS) {
 				u.getUser()->setFlag(User::TLS);
 			} else {
 				u.getUser()->unsetFlag(User::TLS);
 			}
+			if(flags & MYINFO_NAT) {
+				u.getUser()->setFlag(User::NAT);
+			} else {
+				u.getUser()->unsetFlag(User::NAT);
+			}
+			u.getIdentity().set("SU", (flags & MYINFO_NAT) ? AdcHub::NAT0_FEATURE : Util::emptyString);
 		}
 
 		u.getIdentity().set("CO", connection);
@@ -633,27 +641,7 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 			return;
 		}
 
-		string::size_type j = param.find(' ');
-		if(j == string::npos) {
-			return;
-		}
-
-		OnlineUser* u = findUser(param.substr(0, j));
-		if(u == NULL || ConnectionManager::refusesIgnored(*u))
-			return;
-
-		if(ClientManager::getInstance()->isActive()) {
-			connectToMe(*u);
-		} else {
-			if(!u->getUser()->isSet(User::PASSIVE)) {
-				u->getUser()->setFlag(User::PASSIVE);
-				// Notify the user that we're passive too...
-				revConnectToMe(*u);
-				updated(*u);
-
-				return;
-			}
-		}
+		onRevConnectToMe(param);
 	} else if(cmd == "$FailOver") {
 		onFailOver(param);
 	} else if(cmd == "$SR") {
@@ -971,6 +959,22 @@ void NmdcHub::connectToMe(const OnlineUser& aUser) {
 	send("$ConnectToMe " + nick + " " + localIp + ":" + (secure ? securePort + "S" : ConnectionManager::getInstance()->getPort()) + "|");
 }
 
+void NmdcHub::connectNat(const OnlineUser& aUser) {
+	const auto tick = GET_TICK();
+	natRequests.erase(std::remove_if(natRequests.begin(), natRequests.end(), [&](const NatRequest& r) {
+		return tick >= r.tick + NAT_EXPIRY || r.nick == aUser.getIdentity().getNick();
+	}), natRequests.end());
+	if(natRequests.size() >= MAX_NAT_REQUESTS || !sock) {
+		return;
+	}
+
+	const bool secure = useTls() && aUser.getUser()->isSet(User::TLS);
+	natRequests.push_back({ aUser.getIdentity().getNick(), secure, tick });
+	// The connection will come from the port that we reach the hub from, which our router has open for it.
+	send("$ConnectToMe " + fromUtf8(aUser.getIdentity().getNick()) + " " + localIp + ":" + std::to_string(sock->getLocalPort()) +
+		"N" + (secure ? "S" : "") + " " + fromUtf8(getMyNick()) + "|");
+}
+
 void NmdcHub::onConnectToMe(const string& param) {
 	auto i = param.find(' ');
 	if(i == string::npos || i + 1 >= param.size()) {
@@ -1001,10 +1005,72 @@ void NmdcHub::onConnectToMe(const string& param) {
 		return;
 	}
 
+	OnlineUser* sender = to.sender.empty() ? nullptr : findUser(to.sender);
+	if(!to.sender.empty() && (!sender || sender->getUser() == ClientManager::getInstance()->getMe())) {
+		return;
+	}
+
 	// For simplicity, we make the assumption that users on a hub have the same character encoding
 	NmdcConnectOptions options;
 	options.secure = to.secure;
+
+	if(to.nat == 'N') {
+		// A passive user asks us, passive too, to connect from the port we reach the hub from.
+		if(!canTraverseNat() || !sock || ConnectionManager::refusesIgnored(*sender)) {
+			return;
+		}
+		options.natRole = BufferedSocket::NAT_CLIENT;
+		options.localPort = std::to_string(sock->getLocalPort());
+		if(ConnectionManager::getInstance()->nmdcConnect(server, to.port, getMyNick(), getHubUrl(), getEncoding(), options)) {
+			send("$ConnectToMe " + fromUtf8(to.sender) + " " + localIp + ":" + options.localPort +
+				"R" + (to.secure ? "S" : "") + "|");
+		}
+		return;
+	}
+
+	if(to.nat == 'R') {
+		// The reply to an "N" that we sent; it doesn't say from whom.
+		const auto tick = GET_TICK();
+		const auto request = std::find_if(natRequests.begin(), natRequests.end(), [&](const NatRequest& r) {
+			return tick < r.tick + NAT_EXPIRY && r.secure == to.secure;
+		});
+		if(request == natRequests.end() || !canTraverseNat() || !sock) {
+			return;
+		}
+		natRequests.erase(request);
+		options.natRole = BufferedSocket::NAT_SERVER;
+		options.localPort = std::to_string(sock->getLocalPort());
+	}
+
 	ConnectionManager::getInstance()->nmdcConnect(server, to.port, getMyNick(), getHubUrl(), getEncoding(), options);
+}
+
+void NmdcHub::onRevConnectToMe(const string& param) {
+	const auto j = param.find(' ');
+	if(j == string::npos) {
+		return;
+	}
+
+	OnlineUser* u = findUser(param.substr(0, j));
+	if(u == NULL || ConnectionManager::refusesIgnored(*u))
+		return;
+
+	if(ClientManager::getInstance()->isActive()) {
+		connectToMe(*u);
+	} else if(canTraverseNat() && u->getUser()->isSet(User::NAT)) {
+		if(!u->getUser()->isSet(User::PASSIVE)) {
+			u->getUser()->setFlag(User::PASSIVE);
+			updated(*u);
+		}
+		connectNat(*u);
+	} else {
+		if(!u->getUser()->isSet(User::PASSIVE)) {
+			u->getUser()->setFlag(User::PASSIVE);
+			// Notify the user that we're passive too...
+			revConnectToMe(*u);
+			updated(*u);
+		}
+	}
 }
 
 void NmdcHub::onFailOver(const string& param) {
@@ -1043,17 +1109,40 @@ uint8_t NmdcHub::myInfoFlag(const string& line) noexcept {
 }
 
 bool NmdcHub::parseConnectPort(const string& field, ConnectPort& ret) noexcept {
-	auto port = field;
-	ret.secure = !port.empty() && port.back() == 'S';
-	if(ret.secure) {
+	const auto space = field.find(' ');
+	auto port = field.substr(0, space);
+	ret.sender = space == string::npos ? string() : field.substr(space + 1);
+
+	auto takeSuffix = [&port](char c) {
+		if(port.empty() || port.back() != c) {
+			return false;
+		}
 		port.pop_back();
-	}
+		return true;
+	};
+	ret.secure = takeSuffix('S');
+	ret.nat = takeSuffix('N') ? 'N' : takeSuffix('R') ? 'R' : 0;
 	ret.port = port;
-	return !port.empty() && port.size() <= 5 && port.find_first_not_of("0123456789") == string::npos;
+
+	if(port.empty() || port.size() > 5 || port.find_first_not_of("0123456789") != string::npos) {
+		return false;
+	}
+	// "N" names its sender.
+	const bool named = ret.nat == 'N';
+	return named ? !ret.sender.empty() && ret.sender.find(' ') == string::npos : ret.sender.empty();
 }
 
 bool NmdcHub::useTls() {
 	return SETTING(NMDC_TLS) && CryptoManager::getInstance()->TLSOk();
+}
+
+bool NmdcHub::canTraverseNat() {
+	return !ClientManager::getInstance()->isActive() && CONNSETTING(OUTGOING_CONNECTIONS) != SettingsManager::OUTGOING_SOCKS5;
+}
+
+bool NmdcHub::isUnreachable(const User& user) {
+	return user.isSet(User::PASSIVE) && !ClientManager::getInstance()->isActive() &&
+		!(user.isSet(User::NAT) && canTraverseNat());
 }
 
 void NmdcHub::revConnectToMe(const OnlineUser& aUser) {
@@ -1109,7 +1198,7 @@ void NmdcHub::myInfo(bool alwaysSend) {
 		"$MyINFO $ALL " + fromUtf8(getMyNick()) + " " + fromUtf8(escape(get(Description))) +
 		tmp1 + versionString + tmp2 + modeChar + tmp3 + getCounts();
 	string myInfoB = tmp4 + Util::toString(SETTING(SLOTS));
-	const auto flags = static_cast<char>(MYINFO_NORMAL | (useTls() ? MYINFO_TLS : 0));
+	const auto flags = static_cast<char>(MYINFO_NORMAL | (useTls() ? MYINFO_TLS : 0) | (canTraverseNat() ? MYINFO_NAT : 0));
 	string myInfoC = uMin +
 		">$ $" + uploadSpeed + flags + "$" + fromUtf8(escape(get(Email))) + '$';
 	string myInfoD = std::to_string(ShareManager::getInstance()->getShareSizeForHub(getHubUrl())) + "$|";
@@ -1288,6 +1377,7 @@ void NmdcHub::on(Connected) noexcept {
 	}
 
 	supportFlags = 0;
+	natRequests.clear();
 	lastMyInfoA.clear();
 	lastMyInfoB.clear();
 	lastMyInfoC.clear();
