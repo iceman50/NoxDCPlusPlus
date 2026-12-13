@@ -582,7 +582,16 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 		u.getIdentity().setBot(connection.empty()); // No connection = bot...
 		u.getIdentity().setHub(false);
 
-		u.getIdentity().set("CO", connection); 
+		// Our own user is shared by all hubs, so its flags are left alone.
+		if(u.getUser() != ClientManager::getInstance()->getMe()) {
+			if(myInfoFlag(aLine) & MYINFO_TLS) {
+				u.getUser()->setFlag(User::TLS);
+			} else {
+				u.getUser()->unsetFlag(User::TLS);
+			}
+		}
+
+		u.getIdentity().set("CO", connection);
 		i = j + 1;
 		j = param.find('$', i);
 
@@ -618,28 +627,7 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 		if(state != STATE_NORMAL) {
 			return;
 		}
-		string::size_type i = param.find(' ');
-		string::size_type j;
-		if( (i == string::npos) || ((i + 1) >= param.size()) ) {
-			return;
-		}
-		i++;
-		j = param.find(':', i);
-		if(j == string::npos) {
-			return;
-		}
-		// Only numeric addresses: a name that another user chose is not looked up.
-		const auto server = param.substr(i, j-i);
-		in_addr address = {};
-		if(::inet_pton(AF_INET, server.c_str(), &address) != 1 || isProtectedIP(server)) {
-			return;
-		}
-		if(j+1 >= param.size()) {
-			return;
-		}
-		string port = param.substr(j+1);
-		// For simplicity, we make the assumption that users on a hub have the same character encoding
-		ConnectionManager::getInstance()->nmdcConnect(server, port, getMyNick(), getHubUrl(), getEncoding());
+		onConnectToMe(param);
 	} else if(cmd == "$RevConnectToMe") {
 		if(state != STATE_NORMAL) {
 			return;
@@ -754,7 +742,7 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 			}
 
 			if(CryptoManager::getInstance()->isExtended(lock)) {
-				supports({
+				StringList features {
 					"UserCommand",
 					"NoGetINFO",
 					"NoHello",
@@ -762,7 +750,11 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 					"TTHSearch",
 					"ZPipe0",
 					"FailOver"
-				});
+				};
+				if(useTls()) {
+					features.push_back("TLS");
+				}
+				supports(features);
 			}
 
 			key(CryptoManager::getInstance()->makeKey(lock));
@@ -973,8 +965,46 @@ void NmdcHub::connectToMe(const OnlineUser& aUser) {
 	checkstate();
 	dcdebug("NmdcHub::connectToMe %s\n", aUser.getIdentity().getNick().c_str());
 	string nick = fromUtf8(aUser.getIdentity().getNick());
-	ConnectionManager::getInstance()->nmdcExpect(nick, getMyNick(), getHubUrl());
-	send("$ConnectToMe " + nick + " " + localIp + ":" + ConnectionManager::getInstance()->getPort() + "|");
+	const auto& securePort = ConnectionManager::getInstance()->getSecurePort();
+	const bool secure = ConnectionManager::getInstance()->nmdcExpect(nick, getMyNick(), getHubUrl(),
+		useTls() && aUser.getUser()->isSet(User::TLS) && !securePort.empty());
+	send("$ConnectToMe " + nick + " " + localIp + ":" + (secure ? securePort + "S" : ConnectionManager::getInstance()->getPort()) + "|");
+}
+
+void NmdcHub::onConnectToMe(const string& param) {
+	auto i = param.find(' ');
+	if(i == string::npos || i + 1 >= param.size()) {
+		return;
+	}
+	++i;
+	const auto j = param.find(':', i);
+	if(j == string::npos) {
+		return;
+	}
+	// Only numeric addresses: a name that another user chose is not looked up.
+	const auto server = param.substr(i, j - i);
+	in_addr address = {};
+	if(::inet_pton(AF_INET, server.c_str(), &address) != 1 || isProtectedIP(server)) {
+		return;
+	}
+	if(j + 1 >= param.size()) {
+		return;
+	}
+
+	ConnectPort to;
+	if(!parseConnectPort(param.substr(j + 1), to)) {
+		// Not a form that we know: the connection refuses the port, and logs it.
+		to = ConnectPort();
+		to.port = param.substr(j + 1);
+	}
+	if(to.secure && !useTls()) {
+		return;
+	}
+
+	// For simplicity, we make the assumption that users on a hub have the same character encoding
+	NmdcConnectOptions options;
+	options.secure = to.secure;
+	ConnectionManager::getInstance()->nmdcConnect(server, to.port, getMyNick(), getHubUrl(), getEncoding(), options);
 }
 
 void NmdcHub::onFailOver(const string& param) {
@@ -992,6 +1022,38 @@ void NmdcHub::onFailOver(const string& param) {
 		urls.push_back(address);
 	}
 	setHubFailovers(urls);
+}
+
+uint8_t NmdcHub::myInfoFlag(const string& line) noexcept {
+	// $MyINFO $ALL nick description$ $connection+flag$email$share$
+	const auto all = line.find("$ALL ");
+	if(all == string::npos) {
+		return 0;
+	}
+	const auto description = line.find('$', all + 5);
+	if(description == string::npos) {
+		return 0;
+	}
+	const auto start = description + 3;
+	const auto end = start < line.size() ? line.find('$', start) : string::npos;
+	if(end == string::npos || end == start) {
+		return 0;
+	}
+	return static_cast<uint8_t>(line[end - 1]);
+}
+
+bool NmdcHub::parseConnectPort(const string& field, ConnectPort& ret) noexcept {
+	auto port = field;
+	ret.secure = !port.empty() && port.back() == 'S';
+	if(ret.secure) {
+		port.pop_back();
+	}
+	ret.port = port;
+	return !port.empty() && port.size() <= 5 && port.find_first_not_of("0123456789") == string::npos;
+}
+
+bool NmdcHub::useTls() {
+	return SETTING(NMDC_TLS) && CryptoManager::getInstance()->TLSOk();
 }
 
 void NmdcHub::revConnectToMe(const OnlineUser& aUser) {
@@ -1047,8 +1109,9 @@ void NmdcHub::myInfo(bool alwaysSend) {
 		"$MyINFO $ALL " + fromUtf8(getMyNick()) + " " + fromUtf8(escape(get(Description))) +
 		tmp1 + versionString + tmp2 + modeChar + tmp3 + getCounts();
 	string myInfoB = tmp4 + Util::toString(SETTING(SLOTS));
+	const auto flags = static_cast<char>(MYINFO_NORMAL | (useTls() ? MYINFO_TLS : 0));
 	string myInfoC = uMin +
-		">$ $" + uploadSpeed + "\x01$" + fromUtf8(escape(get(Email))) + '$';
+		">$ $" + uploadSpeed + flags + "$" + fromUtf8(escape(get(Email))) + '$';
 	string myInfoD = std::to_string(ShareManager::getInstance()->getShareSizeForHub(getHubUrl())) + "$|";
 	// we always send A and C; however, B (slots) and D (share size) can frequently change so we delay them if needed
  	if(lastMyInfoA != myInfoA || lastMyInfoC != myInfoC ||

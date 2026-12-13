@@ -898,7 +898,9 @@ bool ConnectionManager::allowIncomingConnection(const string& remoteIp, uint64_t
 	return ++state.attempts <= maxAttempts;
 }
 
-void ConnectionManager::nmdcConnect(const string& aServer, const string& aPort, const string& aNick, const string& hubUrl, const string& encoding) {
+void ConnectionManager::nmdcConnect(const string& aServer, const string& aPort, const string& aNick, const string& hubUrl, const string& encoding,
+	const NmdcConnectOptions& options)
+{
 	if(shuttingDown)
 		return;
 
@@ -919,6 +921,10 @@ void ConnectionManager::nmdcConnect(const string& aServer, const string& aPort, 
 	}
 	if(!Util::isSafePeerEndpoint(aServer, aPort, hubIp, allowPrivatePeers)) {
 		logUnsafeEndpoint(aServer, aPort, hubUrl);
+		return;
+	}
+
+	if(options.secure && !CryptoManager::getInstance()->TLSOk()) {
 		return;
 	}
 
@@ -947,7 +953,7 @@ void ConnectionManager::nmdcConnect(const string& aServer, const string& aPort, 
 		}
 	}
 
-	UserConnection* uc = getConnection(true, false);
+	UserConnection* uc = getConnection(true, options.secure);
 	uc->setToken(aNick);
 	uc->setHubUrl(hubUrl);
 	uc->setEncoding(encoding);

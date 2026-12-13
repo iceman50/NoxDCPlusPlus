@@ -344,6 +344,49 @@ public:
 	std::condition_variable events;
 };
 
+TEST(testnmdcextensions, MyInfoFlagIsTheLastByteOfTheConnection) {
+	EXPECT_EQ(0x31, NmdcHub::myInfoFlag(myInfo("Bob", withTlsAndNat)));
+	EXPECT_EQ(0x01, NmdcHub::myInfoFlag(myInfo("Bob", plain)));
+	// A byte above 0x7f is one byte of the line, whatever the hub's encoding.
+	EXPECT_EQ(0x91, NmdcHub::myInfoFlag(myInfo("Bob", '\x91')));
+	EXPECT_EQ(0, NmdcHub::myInfoFlag("$MyINFO $ALL Bob description$ $$$0$"));
+	EXPECT_EQ(0, NmdcHub::myInfoFlag("$MyINFO $ALL Bob"));
+	EXPECT_EQ(0, NmdcHub::myInfoFlag("$MyINFO $ALL Bob description$"));
+}
+
+TEST(testnmdcextensions, ConnectPortForms) {
+	NmdcHub::ConnectPort port;
+	ASSERT_TRUE(NmdcHub::parseConnectPort("412", port));
+	EXPECT_EQ("412", port.port);
+	EXPECT_FALSE(port.secure);
+
+	ASSERT_TRUE(NmdcHub::parseConnectPort("412S", port));
+	EXPECT_TRUE(port.secure);
+
+	for(const auto field: { "", "S", "4123456", "412x", "-1" }) {
+		EXPECT_FALSE(NmdcHub::parseConnectPort(field, port)) << field;
+	}
+}
+
+TEST(testnmdcextensions, UnansweredTlsRequestsAreMadeAgainWithout) {
+	const auto retry = ExpectedMap::SECURE_RETRY;
+	ExpectedMap expected;
+	EXPECT_TRUE(expected.add("Bob", "Me", hubUrl, 1000, true));
+	// Asked again soon: as before.
+	EXPECT_TRUE(expected.add("Bob", "Me", hubUrl, 1000 + retry - 1, true));
+	// Nothing came: without TLS, and if that isn't answered either, with it again.
+	EXPECT_FALSE(expected.add("Bob", "Me", hubUrl, 1000 + retry, true));
+	EXPECT_TRUE(expected.add("Bob", "Me", hubUrl, 1000 + 2 * retry, true));
+	EXPECT_FALSE(expected.add("Bob", "Me", hubUrl, 1000 + 3 * retry, true));
+	// The request without TLS was answered: this peer is asked that way for a while.
+	EXPECT_EQ(hubUrl, expected.remove("Bob").second);
+	const auto answered = 1000 + 3 * retry;
+	EXPECT_FALSE(expected.add("Bob", "Me", hubUrl, answered + 1, true));
+	expected.remove("Bob");
+	EXPECT_TRUE(expected.add("Bob", "Me", hubUrl, answered + ExpectedMap::PLAIN_PEER_EXPIRY, true));
+	expected.remove("Bob");
+}
+
 TEST(testnmdcextensions, ConnectionsToOneAddressAreLimited) {
 	NmdcConnectLimiter limiter;
 	for(size_t i = 0; i < NmdcConnectLimiter::PER_ENDPOINT; ++i) {
@@ -370,11 +413,67 @@ TEST(testnmdcextensions, ConnectionsToOneAddressAreLimited) {
 	EXPECT_EQ(NmdcConnectLimiter::ALLOWED, limiter.add("198.51.100.3", "2000", false, 1000));
 }
 
+TEST_F(NmdcExtensionTest, SupportsAndMyInfoStateWhatIsEnabled) {
+	auto& h = openHub();
+	auto lock = [&] {
+		hubOut.clear();
+		h.receiveLock();
+	};
+	auto info = [&] {
+		hubOut.clear();
+		h.myInfo(true);
+		return hubOut.empty() ? uint8_t(0) : NmdcHub::myInfoFlag(hubOut.back());
+	};
+
+	lock();
+	EXPECT_TRUE(sentLike(hubOut, "$Supports ", "ZPipe0 FailOver TLS |")) << print(hubOut);
+	EXPECT_EQ(0x11, info());
+
+	SettingsManager::getInstance()->set(SettingsManager::NMDC_TLS, false);
+	lock();
+	EXPECT_TRUE(sentLike(hubOut, "$Supports ", "ZPipe0 FailOver |")) << print(hubOut);
+	EXPECT_EQ(0x01, info());
+}
+
+TEST_F(NmdcExtensionTest, MyInfoSaysWhatAUserSupports) {
+	openHub();
+	auto& bob = addUser("Bob", withTls);
+	EXPECT_TRUE(bob.getUser()->isSet(User::TLS));
+	EXPECT_EQ("LAN(T3)", bob.getIdentity().get("CO"));
+	addUser("Bob", plain);
+	EXPECT_FALSE(bob.getUser()->isSet(User::TLS));
+	// Our own user is shared by every hub and keeps its flags.
+	addUser("Me", withTls);
+	EXPECT_FALSE(ClientManager::getInstance()->getMe()->isSet(User::TLS));
+}
+
+TEST_F(NmdcExtensionTest, UsersWithTlsAreAskedForIt) {
+	manager->listen();
+	ASSERT_FALSE(manager->getPort().empty());
+	ASSERT_FALSE(manager->getSecurePort().empty());
+	auto& h = openHub();
+	auto& bob = addUser("Bob", withTls);
+	auto& old = addUser("Old", plain);
+
+	h.connectToMe(bob);
+	EXPECT_TRUE(sent(hubOut, "$ConnectToMe Bob " + myAddress + ":" + manager->getSecurePort() + "S|")) << print(hubOut);
+	h.connectToMe(old);
+	EXPECT_TRUE(sent(hubOut, "$ConnectToMe Old " + myAddress + ":" + manager->getPort() + "|")) << print(hubOut);
+
+	SettingsManager::getInstance()->set(SettingsManager::NMDC_TLS, false);
+	hubOut.clear();
+	h.connectToMe(bob);
+	EXPECT_TRUE(sent(hubOut, "$ConnectToMe Bob " + myAddress + ":" + manager->getPort() + "|")) << print(hubOut);
+}
+
 TEST_F(NmdcExtensionTest, OnlyNumericAddressesAreConnectedTo) {
 	auto& h = openHub();
 	h.emulateCommand("$ConnectToMe Me localhost:412");
 	h.emulateCommand("$ConnectToMe Me 127.1:412");
 	h.emulateCommand("$ConnectToMe Me 127.0.0.1:412x");
+	EXPECT_EQ(0u, connectionCount());
+	SettingsManager::getInstance()->set(SettingsManager::NMDC_TLS, false);
+	h.emulateCommand("$ConnectToMe Me 127.0.0.1:1S");
 	EXPECT_EQ(0u, connectionCount());
 	h.emulateCommand("$ConnectToMe Me 127.0.0.1:1");
 	EXPECT_EQ(1u, connectionCount());

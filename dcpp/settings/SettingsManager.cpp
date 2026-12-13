@@ -168,7 +168,7 @@ const string SettingsManager::settingTags[] =
 	"LogMainChat", "LogPrivateChat", "LogStatusMessages", "LogSystem", "LogUploads", "MagnetAsk",
 	"MagnetRegister", "MinimizeToTray", "NoAwayMsgToBots", "NoIpOverride", "NoIpOverride6", "OpenUserCmdHelp",
 	"OwnerDrawnMenus", "PopupBotPms", "PopupHubPms", "PopupPMs", "PopunderFilelist", "PopunderPm",
-	"LowestPrio", "PromptPassword", "QueueFrameShowTree", "RequirePQPrivate", "RequireTLS", "SearchFilterShared",
+	"LowestPrio", "PromptPassword", "QueueFrameShowTree", "RequirePQPrivate", "RequireTLS", "NmdcTLS", "SearchFilterShared",
 	"SearchOnlyFreeSlots", "SegmentedDL", "SendBloom", "SendUnknownCommands",
 	"SFVCheck", "ShareHidden", "ShowJoins", "ShowMenuBar", "ShowStatusbar", "ShowToolbar",
 	"ShowTransferview", "SkipZeroByte", "SocksResolve", "SortFavUsersFirst",
@@ -520,6 +520,7 @@ SettingsManager::SettingsManager() {
 	setDefault(MAX_PM_WINDOWS, 50);
 	setDefault(REQUIRE_PQ_PRIVATE, false);
 	setDefault(REQUIRE_TLS, true); // True by default: We assume TLS is commonplace enough among ADC clients.
+	setDefault(NMDC_TLS, true); // Only used with NMDC users that say they support it.
 	setDefault(ENABLE_CCPM, true);
 	setDefault(ALWAYS_CCPM, false);
 	setDefault(DONT_LOG_CCPM, false);

@@ -1,6 +1,7 @@
 == 12-12-2026 - 0.1 ==
 NoxDC++ is based on DC++ 0.884 by Jacek Sieka and the DC++ Project, and continues DC++ Experimental (0.8842). Its web server's API is modeled on the AirDC++ Web API, with credit to the AirDC++ Project (https://airdcpp.net).
 * Fix the share filter for file extensions, which could lose entries of a long list and share files that should be skipped (iceman50)
+* NMDC: encrypt file transfers with users who support TLS, asking again without it if their encrypted port can't be reached (iceman50)
 * NMDC: use the failover addresses that a hub names ($FailOver) (iceman50)
 * Don't automatically follow redirects, or save failover addresses, from an encrypted hub to an unencrypted one (iceman50)
 * NMDC: limit the connections that hubs and their users can make us open, and accept only numeric addresses in them (iceman50)

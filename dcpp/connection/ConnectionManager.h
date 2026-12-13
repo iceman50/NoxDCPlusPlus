@@ -44,6 +44,12 @@ using std::vector;
 
 class SocketException;
 
+/** How to open the connection that an NMDC $ConnectToMe asks for. */
+struct NmdcConnectOptions {
+	/** Use TLS (the port was given with an "S"). */
+	bool secure = false;
+};
+
 /** Limits how many connections hubs and their users can make us open to one address, so that a hub
 can't use its users to flood somebody else. */
 class NmdcConnectLimiter {
@@ -158,18 +164,51 @@ public:
 	/** How long a $ConnectToMe waits for its connection; a peer that never connects leaves no entry for good. */
 	static constexpr uint64_t EXPIRY = 3 * 60 * 1000;
 
-	void add(const string& aNick, const string& aMyNick, const string& aHubUrl, uint64_t now) {
+	/** A request for a TLS connection that stayed unanswered this long is made again without TLS: the
+	peer's encrypted port may be unreachable while its other port is open. */
+	static constexpr uint64_t SECURE_RETRY = 30 * 1000;
+	/** For how long a peer that only answered without TLS is asked without it. */
+	static constexpr uint64_t PLAIN_PEER_EXPIRY = 60 * 60 * 1000;
+
+	/** @param aSecure whether TLS could be used for the connection
+	@return whether to ask for TLS */
+	bool add(const string& aNick, const string& aMyNick, const string& aHubUrl, uint64_t now, bool aSecure = false) {
 		Lock l(cs);
 		auto range = expectedConnections.equal_range(aNick);
 		for(auto i = range.first; i != range.second; ++i) {
-			if(i->second.myNick == aMyNick && hubHintsEqual(i->second.hubUrl, aHubUrl)) {
+			auto& e = i->second;
+			if(e.myNick == aMyNick && hubHintsEqual(e.hubUrl, aHubUrl)) {
 				// Asked again: it waits from now, behind the hubs asked in the meantime.
-				i->second.tick = now;
-				i->second.order = ++lastOrder;
-				return;
+				e.tick = now;
+				e.order = ++lastOrder;
+				if(!aSecure) {
+					e.secure = false;
+					e.fellBack = false;
+					return false;
+				}
+				// Alternate while nothing answers.
+				if(now >= e.since + SECURE_RETRY) {
+					e.fellBack = e.secure;
+					e.secure = !e.secure;
+					e.since = now;
+				}
+				return e.secure;
 			}
 		}
-		expectedConnections.emplace(aNick, Expectation { aMyNick, aHubUrl, now, ++lastOrder });
+
+		bool secure = aSecure;
+		if(secure) {
+			auto i = plainPeers.find(peerKey(aNick, aHubUrl));
+			if(i != plainPeers.end()) {
+				if(now < i->second + PLAIN_PEER_EXPIRY) {
+					secure = false;
+				} else {
+					plainPeers.erase(i);
+				}
+			}
+		}
+		expectedConnections.emplace(aNick, Expectation { aMyNick, aHubUrl, now, ++lastOrder, now, secure, false });
+		return secure;
 	}
 
 	size_t count(const string& aNick) const {
@@ -199,6 +238,10 @@ public:
 		}
 
 		StringPair tmp(chosen->second.myNick, chosen->second.hubUrl);
+		if(chosen->second.fellBack) {
+			// It answered the request without TLS after ignoring the one with it: ask it that way for a while.
+			plainPeers[peerKey(aNick, chosen->second.hubUrl)] = chosen->second.tick;
+		}
 		expectedConnections.erase(chosen);
 		return tmp;
 	}
@@ -208,6 +251,13 @@ public:
 		for(auto i = expectedConnections.begin(); i != expectedConnections.end();) {
 			if(now >= i->second.tick + EXPIRY) {
 				i = expectedConnections.erase(i);
+			} else {
+				++i;
+			}
+		}
+		for(auto i = plainPeers.begin(); i != plainPeers.end();) {
+			if(now >= i->second + PLAIN_PEER_EXPIRY) {
+				i = plainPeers.erase(i);
 			} else {
 				++i;
 			}
@@ -224,10 +274,19 @@ private:
 		string hubUrl;
 		uint64_t tick;
 		uint64_t order;
+		/** When it was last chosen whether to ask for TLS. */
+		uint64_t since;
+		bool secure;
+		/** Asked without TLS because the request with it wasn't answered. */
+		bool fellBack;
 	};
+
+	static string peerKey(const string& aNick, const string& aHubUrl) { return aNick + '|' + aHubUrl; }
 
 	typedef std::unordered_multimap<string, Expectation> ExpectMap;
 	ExpectMap expectedConnections;
+	/** The peers that only answered without TLS, and when. */
+	unordered_map<string, uint64_t> plainPeers;
 	uint64_t lastOrder = 0;
 
 	mutable CriticalSection cs;
@@ -311,11 +370,14 @@ public:
 	static constexpr uint64_t PM_CONNECT_TIMEOUT = 30 * 1000;
 	void cancelPMConnect(const HintedUser& user, const string& token);
 
-	void nmdcExpect(const string& aNick, const string& aMyNick, const string& aHubUrl) {
-		expectedConnections.add(aNick, aMyNick, aHubUrl, GET_TICK());
+	/** Note that a user was asked to connect to us. @param aSecure whether TLS could be used
+	@return whether to ask for TLS */
+	bool nmdcExpect(const string& aNick, const string& aMyNick, const string& aHubUrl, bool aSecure = false) {
+		return expectedConnections.add(aNick, aMyNick, aHubUrl, GET_TICK(), aSecure);
 	}
 
-	void nmdcConnect(const string& aServer, const string& aPort, const string& aMyNick, const string& hubUrl, const string& encoding);
+	void nmdcConnect(const string& aServer, const string& aPort, const string& aMyNick, const string& hubUrl, const string& encoding,
+		const NmdcConnectOptions& options = NmdcConnectOptions());
 
 	/** Outgoing NMDC connections that have not finished their handshake, above which no more are started. */
 	static constexpr size_t MAX_PENDING_NMDC = 200;

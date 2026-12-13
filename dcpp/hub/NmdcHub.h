@@ -73,7 +73,28 @@ public:
 	virtual void send(const AdcCommand&) { dcassert(0); }
 
 	static string validateMessage(string tmp, bool reverse);
-	
+
+	/** Bits of the status byte at the end of the connection field of a $MyINFO. */
+	enum MyInfoFlags {
+		MYINFO_NORMAL = 0x01,
+		MYINFO_TLS = 0x10
+	};
+
+	/** The status byte of a $MyINFO line as received; 0 when it has none. */
+	static uint8_t myInfoFlag(const string& line) noexcept;
+
+	/** What follows "ip:" in a $ConnectToMe: the port with its flags. */
+	struct ConnectPort {
+		string port;
+		/** "S": use TLS. */
+		bool secure = false;
+	};
+	/** @return false when the text is none of the forms, and ret is not to be used */
+	static bool parseConnectPort(const string& field, ConnectPort& ret) noexcept;
+
+	/** Whether to use TLS with other NMDC users. */
+	static bool useTls();
+
 private:
 	friend class ClientManager;
 	enum SupportFlags {
@@ -131,6 +152,7 @@ private:
 	void getNickList() { send("$GetNickList|"); }
 	void connectToMe(const OnlineUser& aUser);
 	void revConnectToMe(const OnlineUser& aUser);
+	void onConnectToMe(const string& param);
 	void onFailOver(const string& param);
 	void myInfo(bool alwaysSend);
 	void supports(const StringList& feat);
