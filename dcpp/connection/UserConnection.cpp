@@ -22,6 +22,7 @@
 #include <dcpp/protocol/AdcCommand.h>
 #include <dcpp/message/ChatMessage.h>
 #include <dcpp/hub/ClientManager.h>
+#include <dcpp/hub/NmdcHub.h>
 #include <dcpp/core/header/format.h>
 #include <dcpp/plugins/PluginManager.h>
 #include <dcpp/transfer/private/PrivateTransferProtocol.h>
@@ -54,6 +55,22 @@ const string UserConnection::UPLOAD = "Upload";
 const string UserConnection::DOWNLOAD = "Download";
 
 void UserConnection::on(BufferedSocketListener::Line, const string& aLine) noexcept {
+	if(aLine.empty()) {
+		// Only NMDC chat channels report these.
+		if(getState() == STATE_CHANNEL_WAIT) {
+			fire(UserConnectionListener::ChannelConfirmed(), this);
+		} else if(getState() == STATE_CMD) {
+			setLastActivity(GET_TICK());
+		}
+		return;
+	}
+
+	// Once an NMDC chat channel is open; its handshake is that of any NMDC connection.
+	if(channelRole != CHANNEL_NONE && getState() == STATE_CMD) {
+		onChannelLine(aLine);
+		return;
+	}
+
 	// Dispatch before *any* plugin/debug hook. A typed control record cannot be
 	// smuggled into an ordinary chat message, nor can a private GET reach the
 	// public share resolver. During the handshake normal SUP/INF still apply.
@@ -79,7 +96,7 @@ void UserConnection::on(BufferedSocketListener::Line, const string& aLine) noexc
 		return;
 	}
 
-	if(aLine[0] == '$' && (isSet(FLAG_PM) || isSet(FLAG_PRIVATE_TRANSFER))) {
+	if(aLine[0] == '$' && ((isSet(FLAG_PM) && channelRole == CHANNEL_NONE) || isSet(FLAG_PRIVATE_TRANSFER))) {
 		disconnect(true);
 		return;
 	}
@@ -175,6 +192,9 @@ void UserConnection::connect(const string& aServer, const string& aPort, const s
 	port = aPort;
 	socket = BufferedSocket::getSocket(0);
 	socket->addListener(this);
+	if(channelRole == CHANNEL_CONNECTOR) {
+		socket->setReportEmptyLines();
+	}
 
 	// Keep the user we are connecting to, so the INF handler rejects a peer that answers with
 	// another user's CID. Without it, any user could send a connection request and then claim
@@ -244,6 +264,16 @@ bool UserConnection::pm(const string& message, bool thirdPerson, bool explicitRi
 
 		if(PluginManager::getInstance()->runHook(HOOK_CHAT_PM_OUT, ou, message))
 			return true;
+	}
+
+	if(isSet(FLAG_NMDC)) {
+		// An NMDC chat channel carries plain UTF-8 text, whatever the hub's encoding is.
+		if(explicitRichText || channelRole == CHANNEL_NONE || getState() != STATE_CMD)
+			return false;
+		const auto text = thirdPerson ? "/me " + message : message;
+		send("$MSG " + NmdcHub::escape(text) + '|');
+		handleNmdcPM(text, true);
+		return true;
 	}
 
 	string preparedMessage = message;
@@ -398,11 +428,88 @@ void UserConnection::handle(AdcCommand::STA t, const AdcCommand& c) {
 	fire(t, this, c);
 }
 
+void UserConnection::onChannelLine(const string& aLine) noexcept {
+	setLastActivity(GET_TICK());
+	if(PluginManager::getInstance()->runHook(HOOK_NETWORK_CONN_IN, this, aLine))
+		return;
+
+	const auto space = aLine.find(' ');
+	const auto command = aLine.substr(0, space);
+
+	if(command == "$MSG") {
+		if(getState() != STATE_CMD || space == string::npos || !Text::validateUtf8(aLine)) {
+			disconnect(true);
+			return;
+		}
+		handleNmdcPM(NmdcHub::unescape(aLine.substr(space + 1)), false);
+		return;
+	}
+
+	if(command == "$FILE") {
+		onChannelFile(aLine);
+		return;
+	}
+	if(aLine == "$Close transfer") {
+		// Both users are passive, and a file transfer between them needs the ports of this channel.
+		dropNow();
+		return;
+	}
+
+	// Files don't go over a chat channel.
+	static const char* const fileCommands[] = { "$ADCGET", "$ADCSND", "$Get", "$Send", "$GetListLen", "$GetBlock",
+		"$GetZBlock", "$UGetBlock", "$UGetZBlock" };
+	const bool fileCommand = std::any_of(std::begin(fileCommands), std::end(fileCommands),
+		[&](const char* c) { return command == c; });
+	if(fileCommand) {
+		error("No files on a chat channel");
+		disconnect();
+		return;
+	}
+
+	// Other commands belong to extensions we don't have.
+	if(command == "$Error" || aLine[0] != '$') {
+		disconnect(true);
+	}
+}
+
+void UserConnection::onChannelFile(const string& aLine) noexcept {
+	// "$FILE TTH size name": a file of the chat, such as a picture. We don't fetch it over the channel;
+	// it is shown as a magnet link, which gets it like any other file of the sender.
+	const auto tth = aLine.find(' ') + 1;
+	const auto size = aLine.find(' ', tth) + 1;
+	const auto name = size ? aLine.find(' ', size) + 1 : 0;
+	if(getState() != STATE_CMD || !tth || !size || !name || !Text::validateUtf8(aLine)) {
+		return;
+	}
+	const auto root = aLine.substr(tth, size - tth - 1);
+	const auto bytes = aLine.substr(size, name - size - 1);
+	const auto fileName = NmdcHub::unescape(aLine.substr(name));
+	if(root.size() != 39 || root.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != string::npos ||
+		bytes.empty() || bytes.size() > 18 || bytes.find_first_not_of("0123456789") != string::npos ||
+		fileName.empty())
+	{
+		return;
+	}
+	handleNmdcPM(RichText::makeAttachmentMagnet(fileName, root, Util::toInt64(bytes)), false);
+}
+
+void UserConnection::handleNmdcPM(string message, bool echo) noexcept {
+	const bool thirdPerson = message.compare(0, 4, "/me ") == 0;
+	if(thirdPerson) {
+		message.erase(0, 4);
+	}
+	deliverPM(message, echo, thirdPerson, 0, false);
+}
+
 void UserConnection::handlePM(const AdcCommand& c, bool echo) noexcept {
 	auto message = c.getParam(0);
 	const bool richText = RichText::prepareIncomingMessage(message,
 		supportsRTF0() && c.hasFlag("RT", 1));
+	string tmp;
+	deliverPM(message, echo, c.hasFlag("ME", 1), c.getParam("TS", 1, tmp) ? Util::toInt64(tmp) : 0, richText);
+}
 
+void UserConnection::deliverPM(const string& message, bool echo, bool thirdPerson, int64_t timestamp, bool richText) noexcept {
 	auto cm = ClientManager::getInstance();
 	auto lock = cm->lock();
 	auto peer = cm->findOnlineUserHint(user->getCID(), hubUrl);
@@ -426,10 +533,8 @@ void UserConnection::handlePM(const AdcCommand& c, bool echo) noexcept {
 		offlineSender.setNick(echo ? mentionNick : cm->getNick(getHintedUser()));
 		if(echo) offlineSender.setSelf();
 	}
-	string tmp;
 	fire(UserConnectionListener::PrivateMessage(), this, ChatMessage(message, peer ? peer->getIdentity() : offlineSender,
-		echo ? user : cm->getMe(), sender, c.hasFlag("ME", 1),
-		c.getParam("TS", 1, tmp) ? Util::toInt64(tmp) : 0, richText, mentionNick, peer));
+		echo ? user : cm->getMe(), sender, thirdPerson, timestamp, richText, mentionNick, peer));
 }
 
 void UserConnection::on(Connected) noexcept {

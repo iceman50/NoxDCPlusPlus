@@ -122,6 +122,16 @@ void logKeyprintFailure(UserConnection* conn, const string& advertised) {
 		LogMessage::SEV_WARNING, _("Certificates"));
 }
 
+/** Of two chat channels between the same two NMDC users, both keep the one that the user with the higher
+nick (in byte order) connected. Lower ranks are preferred. */
+string nmdcChannelRank(const UserConnection& uc) {
+	// Until the channel is taken, the connection's token is our own nick.
+	const auto connector = uc.getChannelRole() == UserConnection::CHANNEL_CONNECTOR;
+	const auto& mine = uc.getToken();
+	const auto& theirs = uc.getChannelPeer();
+	return (connector ? mine > theirs : theirs > mine) ? "0" : "1";
+}
+
 bool matchesConnectionHub(const HintedUser& queuedUser, const CID& cid, const string& hubUrl) {
 	return queuedUser.user->getCID() == cid &&
 		hubHintMatches(queuedUser.hint, hubUrl);
@@ -242,13 +252,14 @@ ConnectionManager::TokenMap::iterator ConnectionManager::findToken(const string&
 
 void ConnectionManager::cancelPMConnect(const HintedUser& user, const string& token) {
 	if(!user.user || token.empty()) return;
+	channelRequests.cancel(token);
 	Lock l(cs);
 	auto i = findToken(token, user.user->getCID());
 	if(i != tokens.end() && i->second.type == CONNECTION_TYPE_PM && hubHintMatches(user.hint, i->second.hubUrl))
 		tokens.erase(i);
 	for(auto connection: userConnections) {
 		if(connection->isSet(UserConnection::FLAG_PM) && !connection->isSet(UserConnection::FLAG_ASSOCIATED) &&
-			connection->getUser() == user.user && connection->getToken() == token &&
+			connection->getUser() == user.user && (connection->getToken() == token || connection->getChannelToken() == token) &&
 			hubHintMatches(user.hint, connection->getHubUrl()))
 			connection->disconnect(true);
 	}
@@ -552,6 +563,8 @@ void ConnectionManager::on(TimerManagerListener::Second, uint64_t aTick) noexcep
 			if(connection->isSet(UserConnection::FLAG_PM) && !connection->isSet(UserConnection::FLAG_ASSOCIATED) &&
 				aTick >= connection->getConnectTick() + PM_CONNECT_TIMEOUT)
 				connection->disconnect(true);
+			if(connection->getYieldTick() && aTick >= connection->getYieldTick())
+				connection->dropNow();
 		}
 		for(auto i = tokens.begin(); i != tokens.end();) {
 			if(i->second.type == CONNECTION_TYPE_PM && aTick >= i->second.created + PM_CONNECT_TIMEOUT) {
@@ -727,6 +740,7 @@ void ConnectionManager::on(TimerManagerListener::Second, uint64_t aTick) noexcep
 
 void ConnectionManager::on(TimerManagerListener::Minute, uint64_t aTick) noexcept {
 	expectedConnections.expire(aTick);
+	channelRequests.expire(aTick);
 	connectLimiter.expire(aTick);
 	pendingLimitLogged = false;
 	logRefusedCounts(aTick);
@@ -775,6 +789,10 @@ void ConnectionManager::on(TimerManagerListener::Minute, uint64_t aTick) noexcep
 				conn->isSet(UserConnection::FLAG_ASSOCIATED) && conn->getState() == UserConnection::STATE_CMD;
 			if(!establishedPM && (conn->getLastActivity() + 180*1000) < aTick) {
 				conn->disconnect(true);
+			} else if(establishedPM && conn->getChannelRole() != UserConnection::CHANNEL_NONE &&
+				conn->getLastActivity() + 2 * 60 * 1000 < aTick) {
+				// A quiet NMDC chat channel: a lone "|" shows whether it still works.
+				conn->callAsync([conn] { conn->nmdcEmptyCommand(); });
 			}
 		}
 	}
@@ -924,7 +942,6 @@ bool ConnectionManager::nmdcConnect(const string& aServer, const string& aPort, 
 		logUnsafeEndpoint(aServer, aPort, hubUrl);
 		return false;
 	}
-
 	if(options.secure && !CryptoManager::getInstance()->TLSOk()) {
 		return false;
 	}
@@ -960,14 +977,52 @@ bool ConnectionManager::nmdcConnect(const string& aServer, const string& aPort, 
 	uc->setEncoding(encoding);
 	uc->setState(UserConnection::STATE_CONNECT);
 	uc->setFlag(UserConnection::FLAG_NMDC);
+	uc->setNatTraversal(options.natRole != BufferedSocket::NAT_NONE);
+
+	UserPtr user;
+	if(!options.channelPeer.empty()) {
+		// The user is known before it connects, so that a failure can be told.
+		user = ClientManager::getInstance()->findUser(
+			ClientManager::getInstance()->makeCid(Text::nmdcToUtf8(options.channelPeer, encoding), hubUrl));
+		string token;
+		channelRequests.take(options.channelPeer, hubUrl, GET_TICK(), token);
+		uc->setChannelRole(UserConnection::CHANNEL_CONNECTOR);
+		uc->setChannelPeer(options.channelPeer);
+		uc->setChannelToken(token);
+		uc->setFlag(UserConnection::FLAG_PM);
+	}
+
 	try {
-		uc->connect(aServer, aPort, options.localPort, options.natRole);
+		uc->connect(aServer, aPort, options.localPort, options.natRole, user);
 	} catch(const Exception&) {
 		putConnection(uc);
 		delete uc;
 		return false;
 	}
 	return true;
+}
+
+void ConnectionManager::nmdcYieldChannel(const UserPtr& aUser) {
+	Lock l(cs);
+	for(auto connection: userConnections) {
+		if(connection->getChannelRole() != UserConnection::CHANNEL_NONE && connection->getNatTraversal() &&
+			connection->getUser() == aUser && connection->getState() == UserConnection::STATE_CMD &&
+			!connection->getYieldTick())
+		{
+			// The other end drops it at once; if it doesn't, we do after a few seconds.
+			connection->setYieldTick(GET_TICK() + 3000);
+			connection->callAsync([connection] { connection->sendRaw("$Close transfer|"); });
+		}
+	}
+}
+
+void ConnectionManager::nmdcChannelRefused(const string& aNick, const UserPtr& aUser, const string& aHubUrl, const string& aReason) {
+	string token;
+	if(!channelRequests.take(aNick, aHubUrl, GET_TICK(), token) || token.empty() || !aUser) {
+		return;
+	}
+	ConnectionQueueItem item(HintedUser(aUser, aHubUrl), CONNECTION_TYPE_PM, token);
+	fire(ConnectionManagerListener::Failed(), &item, aReason);
 }
 
 void ConnectionManager::adcConnect(const OnlineUser& aUser, const string& aPort, const string& aToken, bool secure) {
@@ -1151,8 +1206,16 @@ void ConnectionManager::identifyNmdc(UserConnection* aSource, const string& aNic
 	string nick = Text::nmdcToUtf8(aNick, aSource->getEncoding());
 	CID cid = ClientManager::getInstance()->makeCid(nick, aSource->getHubUrl());
 
+	const bool channel = aSource->getChannelRole() == UserConnection::CHANNEL_CONNECTOR;
+	if(channel && aNick != aSource->getChannelPeer()) {
+		// Only the user that the hub named may answer on a chat channel.
+		putConnection(aSource);
+		return;
+	}
+	aSource->setChannelPeer(aNick);
+
 	// First, we try looking in the pending downloads...hopefully it's one of them...
-	{
+	if(!channel) {
 		Lock l(cs);
 		for(auto& cqi: downloads) {
 			if((cqi.getState() == ConnectionQueueItem::CONNECTING || cqi.getState() == ConnectionQueueItem::WAITING) &&
@@ -1167,7 +1230,7 @@ void ConnectionManager::identifyNmdc(UserConnection* aSource, const string& aNic
 		}
 	}
 
-	if(!aSource->getUser()) {
+	if(!aSource->getUser() || channel) {
 		// Make sure we know who it is, i e that he/she is connected...
 
 		aSource->setUser(ClientManager::getInstance()->findUser(cid));
@@ -1177,7 +1240,9 @@ void ConnectionManager::identifyNmdc(UserConnection* aSource, const string& aNic
 			return;
 		}
 		// We don't need this connection for downloading...make it an upload connection instead...
-		aSource->setFlag(UserConnection::FLAG_UPLOAD);
+		if(!channel) {
+			aSource->setFlag(UserConnection::FLAG_UPLOAD);
+		}
 	}
 
 	if(ClientManager::getInstance()->isOp(aSource->getUser(), aSource->getHubUrl()))
@@ -1254,24 +1319,47 @@ void ConnectionManager::on(UserConnectionListener::CLock, UserConnection* aSourc
 		return;
 	}
 
+	const bool channel = aSource->getChannelRole() == UserConnection::CHANNEL_CONNECTOR;
+	if(channel) {
+		if(!aSource->isSecure() || !SETTING(ENABLE_CCPM) || (SETTING(REQUIRE_PQ_PRIVATE) && !aSource->isPostQuantum())) {
+			aSource->error(SETTING(REQUIRE_PQ_PRIVATE) && !aSource->isPostQuantum() ?
+				"CCPM needs a post-quantum key exchange" : "CCPM refused");
+			aSource->disconnect();
+			return;
+		}
+	}
+
 	if( CryptoManager::getInstance()->isExtended(aLock) ) {
 		StringList defFeatures = features;
 		if(SETTING(COMPRESS_TRANSFERS)) {
 			defFeatures.push_back(UserConnection::FEATURE_ZLIB_GET);
 			defFeatures.push_back(UserConnection::FEATURE_ZSTD_GET);
 		}
+		if(channel) {
+			defFeatures.push_back("CCPM");
+		}
 
 		aSource->supports(defFeatures);
 	}
 
 	aSource->setState(UserConnection::STATE_DIRECTION);
-	aSource->direction(aSource->getDirectionString(), aSource->getNumber());
+	aSource->direction(channel ? "PM" : aSource->getDirectionString(), aSource->getNumber());
 	aSource->key(CryptoManager::getInstance()->makeKey(aLock));
 }
 
 void ConnectionManager::on(UserConnectionListener::Direction, UserConnection* aSource, const string& dir, const string& num) noexcept {
 	if(aSource->getState() != UserConnection::STATE_DIRECTION) {
 		dcdebug("CM::onDirection %p received direction twice, ignoring\n", (void*)aSource);
+		return;
+	}
+
+	if(aSource->getChannelRole() == UserConnection::CHANNEL_CONNECTOR) {
+		// We said what this connection is for; the other end has no say in its direction.
+		aSource->setState(UserConnection::STATE_KEY);
+		return;
+	}
+	if(dir == "PM") {
+		takeNmdcChannel(aSource);
 		return;
 	}
 
@@ -1379,9 +1467,10 @@ void ConnectionManager::addNewConnection(UserConnection* uc, ConnectionType type
 		// First-arrival wins can select opposite sockets at the two endpoints,
 		// causing both to close. Rank by shared wire identity instead. The TCP
 		// initiator's CID breaks ties when both initiators chose the same token.
-		const auto pmRank = type == CONNECTION_TYPE_PM ? uc->getToken() + ":" +
+		const auto pmRank = type != CONNECTION_TYPE_PM ? Util::emptyString :
+			uc->getChannelRole() != UserConnection::CHANNEL_NONE ? nmdcChannelRank(*uc) : uc->getToken() + ":" +
 			(uc->isSet(UserConnection::FLAG_INCOMING) ? uc->getUser()->getCID() :
-			 ClientManager::getInstance()->getMyCID()).toBase32() : Util::emptyString;
+			 ClientManager::getInstance()->getMyCID()).toBase32();
 		const bool multiple = type == CONNECTION_TYPE_UPLOAD && uc->isMCN();
 		auto i = multiple ? find_if(container.begin(), container.end(), [&](const ConnectionQueueItem& cqi) {
 			return cqi.getUser() == uc->getUser() && cqi.getProtocolToken() == uc->getToken();
@@ -1423,6 +1512,10 @@ void ConnectionManager::addNewConnection(UserConnection* uc, ConnectionType type
 			if(type == CONNECTION_TYPE_PM || type == CONNECTION_TYPE_PRIVATE) {
 				uc->setState(UserConnection::STATE_CMD);
 			}
+			if(uc->getChannelRole() == UserConnection::CHANNEL_WAITER) {
+				// Tell the other end that the channel is taken, before anything is sent on it.
+				uc->nmdcEmptyCommand();
+			}
 
 			dcdebug("ConnectionManager::addNewConnection, leaving to uploadmanager or PM handler\n");
 			addConn = true;
@@ -1441,6 +1534,39 @@ void ConnectionManager::addNewConnection(UserConnection* uc, ConnectionType type
 	}
 }
 
+void ConnectionManager::takeNmdcChannel(UserConnection* aSource) {
+	// PM comes over TLS, from a user we asked or answered a moment ago.
+	if(!aSource->isSecure()) {
+		aSource->error("CCPM needs TLS");
+		aSource->disconnect();
+		return;
+	}
+	if(SETTING(REQUIRE_PQ_PRIVATE) && !aSource->isPostQuantum()) {
+		aSource->error("CCPM needs a post-quantum key exchange");
+		aSource->disconnect();
+		return;
+	}
+	string token;
+	if(!SETTING(ENABLE_CCPM) || !channelRequests.take(aSource->getChannelPeer(), aSource->getHubUrl(), GET_TICK(), token)) {
+		putConnection(aSource);
+		return;
+	}
+
+	// A download that the connection was meant for gets another one.
+	aSource->unsetFlag(UserConnection::FLAG_DOWNLOAD);
+	aSource->unsetFlag(UserConnection::FLAG_UPLOAD);
+	aSource->setFlag(UserConnection::FLAG_PM);
+	aSource->setChannelRole(UserConnection::CHANNEL_WAITER);
+	aSource->setChannelToken(token);
+	aSource->setState(UserConnection::STATE_KEY);
+}
+
+void ConnectionManager::on(UserConnectionListener::ChannelConfirmed, UserConnection* aSource) noexcept {
+	if(aSource->getState() == UserConnection::STATE_CHANNEL_WAIT) {
+		addNewConnection(aSource, CONNECTION_TYPE_PM);
+	}
+}
+
 void ConnectionManager::on(UserConnectionListener::Key, UserConnection* aSource, const string&/* aKey*/) noexcept {
 	if(aSource->getState() != UserConnection::STATE_KEY) {
 		dcdebug("CM::onKey Bad state, ignoring");
@@ -1449,7 +1575,12 @@ void ConnectionManager::on(UserConnectionListener::Key, UserConnection* aSource,
 
 	dcassert(aSource->getUser());
 
-	if(aSource->isSet(UserConnection::FLAG_DOWNLOAD)) {
+	if(aSource->getChannelRole() == UserConnection::CHANNEL_CONNECTOR) {
+		// The channel is ours once the other end confirms that it took it.
+		aSource->setState(UserConnection::STATE_CHANNEL_WAIT);
+	} else if(aSource->getChannelRole() == UserConnection::CHANNEL_WAITER) {
+		addNewConnection(aSource, CONNECTION_TYPE_PM);
+	} else if(aSource->isSet(UserConnection::FLAG_DOWNLOAD)) {
 		addDownloadConnection(aSource);
 	} else {
 		addNewConnection(aSource, CONNECTION_TYPE_UPLOAD);
@@ -1692,7 +1823,8 @@ void ConnectionManager::failed(UserConnection* aSource, const string& aError, bo
 	if(aSource->isSet(UserConnection::FLAG_PM) && !aSource->isSet(UserConnection::FLAG_ASSOCIATED) && aSource->getUser()) {
 		LogManager::getInstance()->message(str(F_("Direct encrypted channel to %1% failed: %2%") %
 			ClientManager::getInstance()->getNick(aSource->getHintedUser()) % aError), LogMessage::SEV_WARNING, _("Messages"));
-		ConnectionQueueItem item(aSource->getHintedUser(), CONNECTION_TYPE_PM, aSource->getToken());
+		ConnectionQueueItem item(aSource->getHintedUser(), CONNECTION_TYPE_PM,
+			aSource->getChannelToken().empty() ? aSource->getToken() : aSource->getChannelToken());
 		fire(ConnectionManagerListener::Failed(), &item, aError);
 	}
 	// A download connection that had nothing to download when it closed, from either side, is no failed attempt.

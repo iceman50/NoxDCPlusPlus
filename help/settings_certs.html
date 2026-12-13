@@ -25,7 +25,7 @@ which means the files will be created and loaded from a subfolder named 'Certifi
   <dt>Require TLS ADC client-client connections</dt>
   <dd cshelp="IDH_SETTINGS_CERTIFICATES_REQUIRE_TLS">Enable this to force encrypted only transfers between clients in ADC hubs. Note that this may result connection problems to clients that doesn't properly support TLS versions and / or safe encryption methods that NoxDC++ require.</dd>
   <dt>Use TLS with NMDC users who support it</dt>
-  <dd cshelp="IDH_SETTINGS_CERTIFICATES_NMDC_TLS">Encrypt file transfers with users of NMDC hubs whose client says it supports TLS. If a user's encrypted port can't be reached, NoxDC++ asks again without encryption, so that the transfer still works. NMDC has no keyprints, so the certificate of the other side is not checked. Turn this off if you have trouble connecting to NMDC users.</dd>
+  <dd cshelp="IDH_SETTINGS_CERTIFICATES_NMDC_TLS">Encrypt file transfers and <a href="window_pm.html#ccpm">direct private message channels</a> with users of NMDC hubs whose client says it supports TLS. If a user's encrypted port can't be reached, NoxDC++ asks again without encryption, so that the transfer still works; direct channels are only ever encrypted. NMDC has no keyprints, so the certificate of the other side is not checked. Turn this off if you have trouble connecting to NMDC users.</dd>
   <dt>Allow TLS connections to hubs without trusted certificate</dt>
   <dd cshelp="IDH_SETTINGS_CERTIFICATES_ALLOW_UNTRUSTED_HUBS">With this option disabled, all hubs you connect to must have a certificate in your Trusted certificate folder.</dd>
   <dt>Allow TLS connections to clients without trusted certificate</dt>

@@ -141,6 +141,8 @@ private:
 	unsigned autoCCPMAttempts;
 	bool autoCCPMReconnectScheduled;
 	string ccpmAttemptToken;
+	/** Whether the attempt was started without the user asking for it now. */
+	bool ccpmAttemptAutomatic = false;
 	bool privateSendReady = false;
 	tstring lastStatus;
 

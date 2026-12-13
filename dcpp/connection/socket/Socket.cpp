@@ -1085,6 +1085,13 @@ void Socket::close() noexcept {
 	sock6.reset();
 }
 
+void Socket::setAbortive() noexcept {
+	linger value = {};
+	value.l_onoff = 1;
+	if(sock4.valid()) ::setsockopt(sock4, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&value), sizeof(value));
+	if(sock6.valid()) ::setsockopt(sock6, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&value), sizeof(value));
+}
+
 void Socket::disconnect() noexcept {
 	shutdown();
 	close();

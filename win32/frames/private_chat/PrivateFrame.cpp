@@ -38,6 +38,7 @@
 #include <win32/resource.h>
 
 #include <dcpp/hub/AdcHub.h>
+#include <dcpp/hub/NmdcHub.h>
 #include <dcpp/message/ChatMessage.h>
 #include <dcpp/hub/ClientManager.h>
 #include <dcpp/hub/Client.h>
@@ -769,7 +770,8 @@ void PrivateFrame::handlePrivateSend() {
 	// Recheck on click in case the channel or contact approval just changed.
 	updatePrivateSendAvailability();
 	if(privateSendReady && UiServices::mainWindow) {
-		if(online && !ccReady() && ccpmAttemptToken.empty()) startCC();
+		// Private Send doesn't go over the chat channels of NMDC hubs.
+		if(online && !ccReady() && ccpmAttemptToken.empty() && !replyTo.getUser().user->isNMDC()) startCC();
 		UiServices::mainWindow->openPrivateSend(replyTo.getUser());
 	}
 }
@@ -828,9 +830,16 @@ void PrivateFrame::startCC(bool silent) {
 			return;
 		}
 
-		tstring err = ou->getUser()->isNMDC() ? T_("A secure ADC hub is required; this feature is not supported on NMDC hubs") :
-			!ou->getUser()->isSet(User::TLS) ? T_("The user does not support secure encrypted connections") :
-			!ou->getIdentity().supports(AdcHub::CCPM_FEATURE) ? T_("The user does not support the CCPM ADC extension") : _T("");
+		tstring err;
+		if(ou->getUser()->isNMDC()) {
+			err = !NmdcHub::useChannels() ? T_("On NMDC hubs this needs TLS with NMDC users, see the Security & certificates settings") :
+				!ou->getClient().supportsDirectChat() ? T_("This hub does not support direct channels (CCPM)") :
+				!ou->getUser()->isSet(User::TLS) ? T_("The user does not support secure encrypted connections") :
+				NmdcHub::isUnreachable(*ou->getUser()) ? T_("The two of you can't reach each other, as both are passive") : _T("");
+		} else {
+			err = !ou->getUser()->isSet(User::TLS) ? T_("The user does not support secure encrypted connections") :
+				!ou->getIdentity().supports(AdcHub::CCPM_FEATURE) ? T_("The user does not support the CCPM ADC extension") : _T("");
+		}
 		if(!err.empty()) {
 			if(!silent) { addStatus(str(TF_("Cannot start the direct encrypted channel: %1%") % err)); }
 			return;
@@ -846,6 +855,7 @@ void PrivateFrame::startCC(bool silent) {
 		acceptCCPMConnections = true;
 	}
 	cancelAutoCCPMReconnect();
+	ccpmAttemptAutomatic = silent;
 	ccpmAttemptToken = ConnectionManager::getInstance()->makeToken();
 	const auto token = ccpmAttemptToken;
 	setTimer([this, token] {
@@ -870,6 +880,12 @@ void PrivateFrame::failCCPMAttempt(const string& token, const tstring& reason) {
 		auto activeConn = conn.load();
 		if(activeConn && activeConn->getState() == UserConnection::STATE_CMD && activeConn->isSecure()) return;
 		acceptCCPMConnections = false;
+	}
+	if(ccpmAttemptAutomatic && replyTo.getUser().user->isNMDC()) {
+		// Most NMDC clients don't have this; an attempt that nobody asked for is given up without fuss.
+		allowAutoCCPM = false;
+		cancelAutoCCPMReconnect();
+		return;
 	}
 	addStatus(str(TF_("Cannot establish the direct encrypted channel: %1%") % reason));
 	nextAutoCCPMAttempt = GET_TICK() + getCCPMReconnectDelay(autoCCPMAttempts);
@@ -1283,6 +1299,11 @@ bool PrivateFrame::queueMessage(const string& text, bool thirdPerson, bool direc
 bool PrivateFrame::sendMessage(const tstring& msg, bool thirdPerson, bool explicitRichText, bool allowQueue) {
 	auto msg8 = Text::fromT(msg);
 	if(explicitRichText && !SETTING(ENABLE_RICH_TEXT)) {
+		return false;
+	}
+	// Having asked for a direct channel with an NMDC user, nothing goes through the hub until that succeeds or fails.
+	if(replyTo.getUser().user->isNMDC() && !ccpmAttemptToken.empty() && !ccpmAttemptAutomatic && !ccReady()) {
+		addStatus(T_("Waiting for the direct encrypted channel; the message was not sent"));
 		return false;
 	}
 	auto outbox = MessageOutboxManager::getInstance();

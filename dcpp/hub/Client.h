@@ -59,6 +59,9 @@ public:
 		bool echo = true, bool explicitRichText = false) = 0;
 	/** Whether this hub route has negotiated support for ADC RTF0 messages. */
 	virtual bool supportsRichText() const noexcept { return false; }
+	/** Whether an NMDC hub lets its users open direct chat channels (CCPM) with each other; ADC users say
+	so themselves. */
+	virtual bool supportsDirectChat() const noexcept { return false; }
 	virtual void sendUserCmd(const UserCommand& command, const ParamMap& params) = 0;
 	virtual void search(int aSizeMode, int64_t aSize, int aFileType, const string& aString, const string& aToken, const StringList& aExtList, const string& aKey) = 0;
 	virtual void password(const string& pwd) = 0;

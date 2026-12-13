@@ -63,7 +63,7 @@ bool hasEmbeddedNmdcCommand(const string& line, size_t start) noexcept {
 		"$HubName", "$Supports", "$UserCommand", "$Lock", "$Hello", "$ForceMove",
 		"$HubIsFull", "$ValidateDenide", "$UserIP", "$NickList", "$OpList", "$To:",
 		"$GetPass", "$BadPass", "$ZOn", "$ValidateNick", "$MyPass", "$Version", "$Key",
-		"$GetNickList", "$FailOver"
+		"$GetNickList", "$FailOver", "$CCPM"
 	};
 
 	for(const auto command: commands) {
@@ -141,12 +141,20 @@ NmdcHub::~NmdcHub() {
 
 #define checkstate() if(state != STATE_NORMAL) return
 
-void NmdcHub::connect(const OnlineUser& aUser, const string&, ConnectionType) {
+void NmdcHub::connect(const OnlineUser& aUser, const string& token, ConnectionType type) {
 	checkstate();
 	dcdebug("NmdcHub::connect %s\n", aUser.getIdentity().getNick().c_str());
+	if(type == CONNECTION_TYPE_PM) {
+		connectChannel(aUser, token);
+		return;
+	}
 	if(ClientManager::getInstance()->isActive()) {
 		connectToMe(aUser);
 	} else {
+		if(canTraverseNat() && aUser.getUser()->isSet(User::PASSIVE) && aUser.getUser()->isSet(User::NAT)) {
+			// The transfer will be made by NAT traversal, through the ports that a chat channel may hold.
+			ConnectionManager::getInstance()->nmdcYieldChannel(aUser.getUser());
+		}
 		revConnectToMe(aUser);
 	}
 }
@@ -599,7 +607,7 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 			u.getIdentity().set("SU", (flags & MYINFO_NAT) ? AdcHub::NAT0_FEATURE : Util::emptyString);
 		}
 
-		u.getIdentity().set("CO", connection);
+		u.getIdentity().set("CO", connection); 
 		i = j + 1;
 		j = param.find('$', i);
 
@@ -640,10 +648,22 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 		if(state != STATE_NORMAL) {
 			return;
 		}
-
 		onRevConnectToMe(param);
 	} else if(cmd == "$FailOver") {
 		onFailOver(param);
+	} else if(cmd == "$CCPM") {
+		// The hub refused the direct chat channel that we asked a user for.
+		const auto space = param.find(' ');
+		if(state != STATE_NORMAL || space == string::npos || !(supportFlags & SUPPORTS_CCPM)) {
+			return;
+		}
+		const auto nick = param.substr(0, space);
+		const auto reason = param.substr(space + 1);
+		const auto u = findUser(nick);
+		ConnectionManager::getInstance()->nmdcChannelRefused(fromUtf8(nick), u ? u->getUser() : UserPtr(), getHubUrl(),
+			reason == "unreachable" ? _("The hub says the two of you can't reach each other") :
+			reason == "denied" ? _("The hub doesn't allow a direct channel between the two of you") :
+			_("The user or the hub has direct channels turned off"));
 	} else if(cmd == "$SR") {
 		SearchManager::getInstance()->onData(aLine);
 	} else if(cmd == "$HubName") {
@@ -675,6 +695,8 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 				supportFlags |= SUPPORTS_NOGETINFO;
 			} else if(i == "UserIP2") {
 				supportFlags |= SUPPORTS_USERIP2;
+			} else if(i == "CCPM") {
+				supportFlags |= SUPPORTS_CCPM;
 			}
 		}
 	} else if(cmd == "$UserCommand") {
@@ -741,6 +763,9 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 				};
 				if(useTls()) {
 					features.push_back("TLS");
+				}
+				if(useChannels()) {
+					features.push_back("CCPM");
 				}
 				supports(features);
 			}
@@ -959,20 +984,38 @@ void NmdcHub::connectToMe(const OnlineUser& aUser) {
 	send("$ConnectToMe " + nick + " " + localIp + ":" + (secure ? securePort + "S" : ConnectionManager::getInstance()->getPort()) + "|");
 }
 
-void NmdcHub::connectNat(const OnlineUser& aUser) {
+void NmdcHub::connectChannel(const OnlineUser& aUser, const string& aToken) {
+	if(!supportsDirectChat() || !useChannels() || !aUser.getUser()->isSet(User::TLS)) {
+		return;
+	}
+	const auto nick = fromUtf8(aUser.getIdentity().getNick());
+	if(ClientManager::getInstance()->isActive()) {
+		const auto& securePort = ConnectionManager::getInstance()->getSecurePort();
+		if(securePort.empty()) {
+			return;
+		}
+		ConnectionManager::getInstance()->nmdcExpectChannel(nick, getMyNick(), getHubUrl(), aToken);
+		send("$ConnectToMe " + nick + " " + localIp + ":" + securePort + "PS|");
+	} else {
+		ConnectionManager::getInstance()->nmdcRequestChannel(nick, getHubUrl(), aToken);
+		send("$RevConnectToMe " + fromUtf8(getMyNick()) + " " + nick + " P|");
+	}
+}
+
+void NmdcHub::connectNat(const OnlineUser& aUser, bool channel) {
 	const auto tick = GET_TICK();
 	natRequests.erase(std::remove_if(natRequests.begin(), natRequests.end(), [&](const NatRequest& r) {
-		return tick >= r.tick + NAT_EXPIRY || r.nick == aUser.getIdentity().getNick();
+		return tick >= r.tick + NAT_EXPIRY || (r.nick == aUser.getIdentity().getNick() && r.channel == channel);
 	}), natRequests.end());
 	if(natRequests.size() >= MAX_NAT_REQUESTS || !sock) {
 		return;
 	}
 
-	const bool secure = useTls() && aUser.getUser()->isSet(User::TLS);
-	natRequests.push_back({ aUser.getIdentity().getNick(), secure, tick });
+	const bool secure = channel || (useTls() && aUser.getUser()->isSet(User::TLS));
+	natRequests.push_back({ aUser.getIdentity().getNick(), channel, secure, tick });
 	// The connection will come from the port that we reach the hub from, which our router has open for it.
 	send("$ConnectToMe " + fromUtf8(aUser.getIdentity().getNick()) + " " + localIp + ":" + std::to_string(sock->getLocalPort()) +
-		"N" + (secure ? "S" : "") + " " + fromUtf8(getMyNick()) + "|");
+		"N" + (channel ? "P" : "") + (secure ? "S" : "") + " " + fromUtf8(getMyNick()) + "|");
 }
 
 void NmdcHub::onConnectToMe(const string& param) {
@@ -1009,30 +1052,37 @@ void NmdcHub::onConnectToMe(const string& param) {
 	if(!to.sender.empty() && (!sender || sender->getUser() == ClientManager::getInstance()->getMe())) {
 		return;
 	}
+	if(to.channel && (!supportsDirectChat() || !useChannels() || sender->getIdentity().noChat())) {
+		return;
+	}
 
 	// For simplicity, we make the assumption that users on a hub have the same character encoding
 	NmdcConnectOptions options;
 	options.secure = to.secure;
+	if(to.channel) {
+		options.channelPeer = fromUtf8(to.sender);
+	}
 
 	if(to.nat == 'N') {
 		// A passive user asks us, passive too, to connect from the port we reach the hub from.
-		if(!canTraverseNat() || !sock || ConnectionManager::refusesIgnored(*sender)) {
+		if(!canTraverseNat() || !sock || (!to.channel && ConnectionManager::refusesIgnored(*sender))) {
 			return;
 		}
 		options.natRole = BufferedSocket::NAT_CLIENT;
 		options.localPort = std::to_string(sock->getLocalPort());
 		if(ConnectionManager::getInstance()->nmdcConnect(server, to.port, getMyNick(), getHubUrl(), getEncoding(), options)) {
 			send("$ConnectToMe " + fromUtf8(to.sender) + " " + localIp + ":" + options.localPort +
-				"R" + (to.secure ? "S" : "") + "|");
+				"R" + (to.channel ? "P" : "") + (to.secure ? "S" : "") + "|");
 		}
 		return;
 	}
 
 	if(to.nat == 'R') {
-		// The reply to an "N" that we sent; it doesn't say from whom.
+		// The reply to an "N" that we sent; only the chat channel form says from whom.
 		const auto tick = GET_TICK();
 		const auto request = std::find_if(natRequests.begin(), natRequests.end(), [&](const NatRequest& r) {
-			return tick < r.tick + NAT_EXPIRY && r.secure == to.secure;
+			return tick < r.tick + NAT_EXPIRY && r.channel == to.channel && r.secure == to.secure &&
+				(!to.channel || r.nick == to.sender);
 		});
 		if(request == natRequests.end() || !canTraverseNat() || !sock) {
 			return;
@@ -1040,6 +1090,11 @@ void NmdcHub::onConnectToMe(const string& param) {
 		natRequests.erase(request);
 		options.natRole = BufferedSocket::NAT_SERVER;
 		options.localPort = std::to_string(sock->getLocalPort());
+		// The one who receives "R" waits for the channel that the other end announces.
+		options.channelPeer.clear();
+		if(to.channel) {
+			ConnectionManager::getInstance()->nmdcRequestChannel(fromUtf8(to.sender), getHubUrl(), Util::emptyString);
+		}
 	}
 
 	ConnectionManager::getInstance()->nmdcConnect(server, to.port, getMyNick(), getHubUrl(), getEncoding(), options);
@@ -1052,7 +1107,30 @@ void NmdcHub::onRevConnectToMe(const string& param) {
 	}
 
 	OnlineUser* u = findUser(param.substr(0, j));
-	if(u == NULL || ConnectionManager::refusesIgnored(*u))
+	if(u == NULL)
+		return;
+
+	const bool channel = param.size() >= 2 && param.compare(param.size() - 2, 2, " P") == 0;
+	if(channel) {
+		if(!supportsDirectChat() || !useChannels() || u->getIdentity().noChat() || !u->getUser()->isSet(User::TLS) ||
+			u->getUser() == ClientManager::getInstance()->getMe())
+		{
+			return;
+		}
+		const auto nick = fromUtf8(u->getIdentity().getNick());
+		if(ClientManager::getInstance()->isActive()) {
+			const auto& securePort = ConnectionManager::getInstance()->getSecurePort();
+			if(!securePort.empty()) {
+				ConnectionManager::getInstance()->nmdcExpectChannel(nick, getMyNick(), getHubUrl(), Util::emptyString);
+				send("$ConnectToMe " + nick + " " + localIp + ":" + securePort + "PS|");
+			}
+		} else if(canTraverseNat() && u->getUser()->isSet(User::NAT)) {
+			connectNat(*u, true);
+		}
+		return;
+	}
+
+	if(ConnectionManager::refusesIgnored(*u))
 		return;
 
 	if(ClientManager::getInstance()->isActive()) {
@@ -1062,7 +1140,7 @@ void NmdcHub::onRevConnectToMe(const string& param) {
 			u->getUser()->setFlag(User::PASSIVE);
 			updated(*u);
 		}
-		connectNat(*u);
+		connectNat(*u, false);
 	} else {
 		if(!u->getUser()->isSet(User::PASSIVE)) {
 			u->getUser()->setFlag(User::PASSIVE);
@@ -1121,19 +1199,27 @@ bool NmdcHub::parseConnectPort(const string& field, ConnectPort& ret) noexcept {
 		return true;
 	};
 	ret.secure = takeSuffix('S');
+	ret.channel = takeSuffix('P');
 	ret.nat = takeSuffix('N') ? 'N' : takeSuffix('R') ? 'R' : 0;
 	ret.port = port;
 
 	if(port.empty() || port.size() > 5 || port.find_first_not_of("0123456789") != string::npos) {
 		return false;
 	}
-	// "N" names its sender.
-	const bool named = ret.nat == 'N';
+	// Channels go only over TLS. The hub names the sender of each of them, and "N" names its sender too.
+	if(ret.channel && !ret.secure) {
+		return false;
+	}
+	const bool named = ret.channel || ret.nat == 'N';
 	return named ? !ret.sender.empty() && ret.sender.find(' ') == string::npos : ret.sender.empty();
 }
 
 bool NmdcHub::useTls() {
 	return SETTING(NMDC_TLS) && CryptoManager::getInstance()->TLSOk();
+}
+
+bool NmdcHub::useChannels() {
+	return SETTING(ENABLE_CCPM) && useTls();
 }
 
 bool NmdcHub::canTraverseNat() {

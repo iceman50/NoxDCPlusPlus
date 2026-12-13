@@ -95,6 +95,8 @@ public:
 	bool isPrivateTransferSecure() const { return sock && sock->isPrivateTransferSecure(); }
 
 	void setPrivateTransfer() noexcept { privateTransfer.store(true); }
+	/** Report a separator with nothing before it as an empty line; they are otherwise skipped. */
+	void setReportEmptyLines() noexcept { reportEmptyLines.store(true); }
 	bool isTrusted() const { return sock->isTrusted(); }
 	bool getExpiredCertificate(time_t& notAfter) const { return sock->getExpiredCertificate(notAfter); }
 	bool isKeyprintMismatch() const { return sock && sock->isKeyprintMismatch(); }
@@ -113,6 +115,8 @@ public:
 	void callAsync(function<void ()> f) { Lock l(cs); addTask(ASYNC_CALL, new CallData(f)); }
 
 	void disconnect(bool graceless = false) noexcept { Lock l(cs); if(graceless) disconnecting = true; addTask(DISCONNECT, 0); }
+	/** Drop the connection without TCP's closing wait, so that the ports of both ends are free at once. */
+	void dropNow() noexcept { abortive = true; disconnect(true); }
 
 	string getLocalIp() const { return sock->getLocalIp(); }
 	uint16_t getLocalPort() const { return sock->getLocalPort(); }
@@ -165,6 +169,8 @@ private:
 
 	CriticalSection cs;
 	std::atomic<bool> privateTransfer { false };
+	std::atomic<bool> reportEmptyLines { false };
+	std::atomic<bool> abortive { false };
 
 	Semaphore taskSem;
 	SocketWakeup taskWakeup;

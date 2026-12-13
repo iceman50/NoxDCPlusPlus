@@ -90,9 +90,11 @@ public:
 		string port;
 		/** "S": use TLS. */
 		bool secure = false;
+		/** "P": a direct chat channel. */
+		bool channel = false;
 		/** "N" or "R" of a NAT traversal between two passive users; 0 without one. */
 		char nat = 0;
-		/** Named after the address in the "N" form. */
+		/** Named after the address in the "N" and "P" forms. */
 		string sender;
 	};
 	/** @return false when the text is none of the forms, and ret is not to be used */
@@ -100,22 +102,28 @@ public:
 
 	/** Whether to use TLS with other NMDC users. */
 	static bool useTls();
+	/** Whether to use direct chat channels (CCPM). */
+	static bool useChannels();
 	/** Whether we are passive in a way that NAT traversal can help with. */
 	static bool canTraverseNat();
 	/** Whether no connection can be made with this user: both sides are passive, without NAT traversal. */
 	static bool isUnreachable(const User& user);
+	/** Whether this hub lets us ask its users for direct chat channels. */
+	virtual bool supportsDirectChat() const noexcept { return (supportFlags & SUPPORTS_CCPM) != 0; }
 
 private:
 	friend class ClientManager;
 	enum SupportFlags {
 		SUPPORTS_USERCOMMAND = 0x01,
 		SUPPORTS_NOGETINFO = 0x02,
-		SUPPORTS_USERIP2 = 0x04
+		SUPPORTS_USERIP2 = 0x04,
+		SUPPORTS_CCPM = 0x08
 	};
 
 	/** A passive user that we sent the "N" form and whose "R" reply we await. */
 	struct NatRequest {
 		string nick;
+		bool channel;
 		bool secure;
 		uint64_t tick;
 	};
@@ -173,8 +181,10 @@ private:
 	void getNickList() { send("$GetNickList|"); }
 	void connectToMe(const OnlineUser& aUser);
 	void revConnectToMe(const OnlineUser& aUser);
+	/** Ask a user for a direct chat channel; aToken is the attempt that waits for it. */
+	void connectChannel(const OnlineUser& aUser, const string& aToken);
 	/** Start a NAT traversal with a passive user by sending the "N" form. */
-	void connectNat(const OnlineUser& aUser);
+	void connectNat(const OnlineUser& aUser, bool channel);
 	void onConnectToMe(const string& param);
 	void onRevConnectToMe(const string& param);
 	void onFailOver(const string& param);

@@ -51,6 +51,76 @@ struct NmdcConnectOptions {
 	/** For the NAT traversal of two passive users: our part of it, and the port to connect from. */
 	BufferedSocket::NatRoles natRole = BufferedSocket::NAT_NONE;
 	string localPort;
+	/** For a direct chat channel (NMDC CCPM) that a user asked for: that user's nick, as the hub knows
+	it. Empty for a file connection. */
+	string channelPeer;
+};
+
+/** The direct chat channels (NMDC CCPM) that we asked a user for, or whose request we answered. A channel
+is only taken from a user that is listed here. */
+class NmdcChannelRequests {
+public:
+	/** How long a user has to answer. */
+	static constexpr uint64_t EXPIRY = 60 * 1000;
+
+	/** @param aToken the connection attempt that waits for this channel; empty when the user asked for it */
+	void add(const string& aNick, const string& aHubUrl, const string& aToken, uint64_t now) {
+		Lock l(cs);
+		auto i = find(aNick, aHubUrl);
+		if(i != requests.end()) {
+			i->tick = now;
+			if(!aToken.empty()) {
+				i->token = aToken;
+			}
+			return;
+		}
+		requests.push_back({ aNick, aHubUrl, aToken, now });
+	}
+
+	/** Forget the request for aNick on the hub. @return whether there was one; aToken receives its attempt */
+	bool take(const string& aNick, const string& aHubUrl, uint64_t now, string& aToken) {
+		Lock l(cs);
+		auto i = find(aNick, aHubUrl);
+		if(i == requests.end() || now >= i->tick + EXPIRY) {
+			return false;
+		}
+		aToken = i->token;
+		requests.erase(i);
+		return true;
+	}
+
+	/** Forget the attempt, which its user gave up. */
+	void cancel(const string& aToken) {
+		if(aToken.empty()) {
+			return;
+		}
+		Lock l(cs);
+		requests.erase(std::remove_if(requests.begin(), requests.end(), [&](const Request& r) { return r.token == aToken; }), requests.end());
+	}
+
+	/** Forget the requests nobody answered. */
+	void expire(uint64_t now) {
+		Lock l(cs);
+		requests.erase(std::remove_if(requests.begin(), requests.end(), [&](const Request& r) { return now >= r.tick + EXPIRY; }),
+			requests.end());
+	}
+
+private:
+	struct Request {
+		string nick;
+		string hubUrl;
+		string token;
+		uint64_t tick;
+	};
+
+	vector<Request>::iterator find(const string& aNick, const string& aHubUrl) {
+		return std::find_if(requests.begin(), requests.end(), [&](const Request& r) {
+			return r.nick == aNick && r.hubUrl == aHubUrl;
+		});
+	}
+
+	vector<Request> requests;
+	CriticalSection cs;
 };
 
 /** Limits how many connections hubs and their users can make us open to one address, so that a hub
@@ -166,7 +236,6 @@ class ExpectedMap {
 public:
 	/** How long a $ConnectToMe waits for its connection; a peer that never connects leaves no entry for good. */
 	static constexpr uint64_t EXPIRY = 3 * 60 * 1000;
-
 	/** A request for a TLS connection that stayed unanswered this long is made again without TLS: the
 	peer's encrypted port may be unreachable while its other port is open. */
 	static constexpr uint64_t SECURE_RETRY = 30 * 1000;
@@ -174,13 +243,14 @@ public:
 	static constexpr uint64_t PLAIN_PEER_EXPIRY = 60 * 60 * 1000;
 
 	/** @param aSecure whether TLS could be used for the connection
+	@param aChannel a direct chat channel, which is expected beside a file connection from the same user
 	@return whether to ask for TLS */
-	bool add(const string& aNick, const string& aMyNick, const string& aHubUrl, uint64_t now, bool aSecure = false) {
+	bool add(const string& aNick, const string& aMyNick, const string& aHubUrl, uint64_t now, bool aSecure = false, bool aChannel = false) {
 		Lock l(cs);
 		auto range = expectedConnections.equal_range(aNick);
 		for(auto i = range.first; i != range.second; ++i) {
 			auto& e = i->second;
-			if(e.myNick == aMyNick && hubHintsEqual(e.hubUrl, aHubUrl)) {
+			if(e.myNick == aMyNick && e.channel == aChannel && hubHintsEqual(e.hubUrl, aHubUrl)) {
 				// Asked again: it waits from now, behind the hubs asked in the meantime.
 				e.tick = now;
 				e.order = ++lastOrder;
@@ -189,8 +259,8 @@ public:
 					e.fellBack = false;
 					return false;
 				}
-				// Alternate while nothing answers.
-				if(now >= e.since + SECURE_RETRY) {
+				// A channel never goes without TLS; a file connection alternates while nothing answers.
+				if(!aChannel && now >= e.since + SECURE_RETRY) {
 					e.fellBack = e.secure;
 					e.secure = !e.secure;
 					e.since = now;
@@ -200,7 +270,7 @@ public:
 		}
 
 		bool secure = aSecure;
-		if(secure) {
+		if(secure && !aChannel) {
 			auto i = plainPeers.find(peerKey(aNick, aHubUrl));
 			if(i != plainPeers.end()) {
 				if(now < i->second + PLAIN_PEER_EXPIRY) {
@@ -210,7 +280,7 @@ public:
 				}
 			}
 		}
-		expectedConnections.emplace(aNick, Expectation { aMyNick, aHubUrl, now, ++lastOrder, now, secure, false });
+		expectedConnections.emplace(aNick, Expectation { aMyNick, aHubUrl, now, ++lastOrder, now, secure, false, aChannel });
 		return secure;
 	}
 
@@ -282,6 +352,7 @@ private:
 		bool secure;
 		/** Asked without TLS because the request with it wasn't answered. */
 		bool fellBack;
+		bool channel;
 	};
 
 	static string peerKey(const string& aNick, const string& aHubUrl) { return aNick + '|' + aHubUrl; }
@@ -379,6 +450,23 @@ public:
 		return expectedConnections.add(aNick, aMyNick, aHubUrl, GET_TICK(), aSecure);
 	}
 
+	/** A direct chat channel (NMDC CCPM) is asked for, with the connection attempt aToken, or answered,
+	without one. */
+	void nmdcRequestChannel(const string& aNick, const string& aHubUrl, const string& aToken) {
+		channelRequests.add(aNick, aHubUrl, aToken, GET_TICK());
+	}
+	/** As nmdcRequestChannel, and the user is to connect to us. */
+	void nmdcExpectChannel(const string& aNick, const string& aMyNick, const string& aHubUrl, const string& aToken) {
+		expectedConnections.add(aNick, aMyNick, aHubUrl, GET_TICK(), true, true);
+		nmdcRequestChannel(aNick, aHubUrl, aToken);
+	}
+	/** The hub refused the channel we asked aNick for. */
+	void nmdcChannelRefused(const string& aNick, const UserPtr& aUser, const string& aHubUrl, const string& aReason);
+
+	/** Ask the chat channel that NAT traversal made with a user to make way for a file transfer: only one
+	connection fits between the ports of two passive users. */
+	void nmdcYieldChannel(const UserPtr& aUser);
+
 	/** @return whether the connection was started */
 	bool nmdcConnect(const string& aServer, const string& aPort, const string& aMyNick, const string& hubUrl, const string& encoding,
 		const NmdcConnectOptions& options = NmdcConnectOptions());
@@ -472,6 +560,7 @@ private:
 
 	ExpectedMap expectedConnections;
 	RefusedConnections refusedConnections;
+	NmdcChannelRequests channelRequests;
 	NmdcConnectLimiter connectLimiter;
 	std::atomic_bool pendingLimitLogged { false };
 
@@ -499,6 +588,8 @@ private:
 	void addNewConnection(UserConnection* uc, ConnectionType type);
 	/** Find the user an NMDC connection is from, by its $MyNick (and, for one we asked for, the hub its $Lock names). */
 	void identifyNmdc(UserConnection* aSource, const string& aNick, const string& aReferrer);
+	/** Turn an NMDC connection into the direct chat channel that its peer announced with "$Direction PM". */
+	void takeNmdcChannel(UserConnection* aSource);
 	/** Logs an incoming NMDC connection that no hub asked for, with the hub it names (see RefusedConnections). */
 	void logRefused(UserConnection* aSource, const string& aNick, const string& aReferrer);
 	void logRefusedCounts(uint64_t aTick);
@@ -530,6 +621,7 @@ private:
 	virtual void on(Direction, UserConnection*, const string&, const string&) noexcept;
 	virtual void on(MyNick, UserConnection*, const string&) noexcept;
 	virtual void on(Supports, UserConnection*, const StringList&) noexcept;
+	virtual void on(ChannelConfirmed, UserConnection*) noexcept;
 
 	virtual void on(AdcCommand::SUP, UserConnection*, const AdcCommand&) noexcept;
 	virtual void on(AdcCommand::INF, UserConnection*, const AdcCommand&) noexcept;

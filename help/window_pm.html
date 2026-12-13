@@ -54,9 +54,12 @@ Click this part to select the desired communication channel.
 Hubs can spy upon any private message they may be involved in routing from one user to another. In
 order to avoid such spying, one can initiate a peer-to-peer connection with the desired user and
 use it to send private messages.<br/>
-The hub used to establish the initial peer-to-peer connection must be an ADC hub and the connection
-between the user and the hub must be encrypted ("adcs" scheme instead of "adc"). Additionally, both
-users must support the "CCPM" ADC extension.<br/>
+On an ADC hub, the connection between the user and the hub must be encrypted ("adcs" scheme instead of
+"adc") and both users must support the "CCPM" ADC extension. On an NMDC hub, the hub must support the
+"CCPM" NMDC extension, both users' clients must support it too, and the
+<placeholder><a href="settings_certs.html">Use TLS with NMDC users who support it</a></placeholder>
+setting must be enabled. An NMDC hub can refuse a channel; messages then go through the hub as usual.
+NMDC has no keyprints, so the certificate of the other side is not checked.<br/>
 Ways to attempt a direct encrypted channel:
 <ul>
 	<li>Click the "Communication channel" part of the status bar and select the

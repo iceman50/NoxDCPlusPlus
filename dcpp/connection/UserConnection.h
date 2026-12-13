@@ -132,9 +132,21 @@ public:
 		// Up & down
 		STATE_RUNNING,		// Transmitting data
 
-		// Raw ADC commands
+		// Raw ADC commands, and NMDC chat channels
 		STATE_CMD,
 
+		// NMDC chat channel that we connected: waiting for the other end to take it
+		STATE_CHANNEL_WAIT,
+	};
+
+	/** Our part in an NMDC direct chat channel (CCPM). */
+	enum NmdcChannel {
+		/** Not one. */
+		CHANNEL_NONE,
+		/** We got the request, connected and announce the channel with "$Direction PM". */
+		CHANNEL_CONNECTOR,
+		/** We asked, or answered, and take the channel that the user announces. */
+		CHANNEL_WAITER
 	};
 
 	short getNumber() { return (short)((((size_t)this)>>2) & 0x7fff); }
@@ -147,6 +159,10 @@ public:
 	void fileLength(const string& aLength) { send("$FileLength " + aLength + '|'); }
 	void error(const string& aError) { send("$Error " + aError + '|'); }
 	void listLen(const string& aLength) { send("$ListLen " + aLength + '|'); }
+	/** A lone separator: confirms an NMDC chat channel, and keeps one alive. */
+	void nmdcEmptyCommand() { send("|"); }
+	/** Drop the connection without TCP's closing wait. */
+	void dropNow() { if(socket) socket->dropNow(); }
 	
 	void maxedOut(size_t queue_position = 0) {
 		bool sendPos = queue_position > 0;
@@ -256,6 +272,14 @@ public:
 	// The $MyNick of an incoming NMDC connection whose nick is expected from more than one hub, until its
 	// $Lock tells which hub it comes from.
 	GETSET(string, pendingNick, PendingNick);
+	// An NMDC chat channel: our part, the peer's nick as the hub knows it, and the attempt that asked for it.
+	GETSET(NmdcChannel, channelRole, ChannelRole);
+	GETSET(string, channelPeer, ChannelPeer);
+	GETSET(string, channelToken, ChannelToken);
+	// Whether NAT traversal made the connection, which then holds the ports of both hub connections.
+	GETSET(bool, natTraversal, NatTraversal);
+	// When to drop a chat channel that was asked to give up those ports; 0 when it wasn't.
+	GETSET(uint64_t, yieldTick, YieldTick);
 	GETSET(string, encoding, Encoding);
 	GETSET(string, port, Port);
 	States getState() const noexcept { return state.load(std::memory_order_relaxed); }
@@ -283,8 +307,9 @@ private:
 	};
 
 	// We only want ConnectionManager to create this...
-	UserConnection(bool secure_) noexcept : encoding(Text::systemCharset), connectTick(0), speed(0), maxRemoteConnections(0),
-		lastActivity(0), state(STATE_UNCONNECTED), chunkSize(0), socket(0), secure(secure_), download(NULL) {
+	UserConnection(bool secure_) noexcept : channelRole(CHANNEL_NONE), natTraversal(false), yieldTick(0),
+		encoding(Text::systemCharset), connectTick(0), speed(0),
+		maxRemoteConnections(0), lastActivity(0), state(STATE_UNCONNECTED), chunkSize(0), socket(0), secure(secure_), download(NULL) {
 	}
 
 	virtual ~UserConnection() {
@@ -304,6 +329,13 @@ private:
 	void send(const string& aString);
 
 	void handlePM(const AdcCommand& c, bool echo) noexcept;
+	/** A line on an NMDC chat channel. */
+	void onChannelLine(const string& aLine) noexcept;
+	/** A file of the chat, offered over an NMDC channel. */
+	void onChannelFile(const string& aLine) noexcept;
+	void handleNmdcPM(string message, bool echo) noexcept;
+	/** Hand a message of this channel to whoever shows it. */
+	void deliverPM(const string& message, bool echo, bool thirdPerson, int64_t timestamp, bool richText) noexcept;
 
 	virtual void on(Connected) noexcept;
 	virtual void on(Line, const string&) noexcept;

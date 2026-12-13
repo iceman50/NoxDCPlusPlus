@@ -358,7 +358,7 @@ TEST(testnmdcextensions, ConnectPortForms) {
 	NmdcHub::ConnectPort port;
 	ASSERT_TRUE(NmdcHub::parseConnectPort("412", port));
 	EXPECT_EQ("412", port.port);
-	EXPECT_FALSE(port.secure || port.nat);
+	EXPECT_FALSE(port.secure || port.channel || port.nat);
 
 	ASSERT_TRUE(NmdcHub::parseConnectPort("412S", port));
 	EXPECT_TRUE(port.secure);
@@ -367,9 +367,14 @@ TEST(testnmdcextensions, ConnectPortForms) {
 	EXPECT_EQ("Bob", port.sender);
 	ASSERT_TRUE(NmdcHub::parseConnectPort("412R", port));
 	EXPECT_EQ('R', port.nat);
+	ASSERT_TRUE(NmdcHub::parseConnectPort("412PS Bob", port));
+	EXPECT_TRUE(port.channel);
+	ASSERT_TRUE(NmdcHub::parseConnectPort("412RPS Bob", port));
+	EXPECT_TRUE(port.channel);
+	EXPECT_EQ('R', port.nat);
 
-	// A name only comes with "N".
-	for(const auto field: { "412N", "412 Bob", "412S Bob", "412R Bob", "412NS Bob Carl",
+	// A channel needs TLS and a sender; a name only comes with "N" and "P".
+	for(const auto field: { "412P Bob", "412PS", "412N", "412 Bob", "412S Bob", "412R Bob", "412NS Bob Carl",
 		"", "S", "4123456", "412x", "-1" })
 	{
 		EXPECT_FALSE(NmdcHub::parseConnectPort(field, port)) << field;
@@ -393,6 +398,12 @@ TEST(testnmdcextensions, UnansweredTlsRequestsAreMadeAgainWithout) {
 	expected.remove("Bob");
 	EXPECT_TRUE(expected.add("Bob", "Me", hubUrl, answered + ExpectedMap::PLAIN_PEER_EXPIRY, true));
 	expected.remove("Bob");
+
+	// A chat channel is expected beside a file connection, and never without TLS.
+	EXPECT_FALSE(expected.add("Carl", "Me", hubUrl, 0, false));
+	EXPECT_TRUE(expected.add("Carl", "Me", hubUrl, 0, true, true));
+	EXPECT_EQ(2u, expected.count("Carl"));
+	EXPECT_TRUE(expected.add("Carl", "Me", hubUrl, 10 * retry, true, true));
 }
 
 TEST(testnmdcextensions, ConnectionsToOneAddressAreLimited) {
@@ -434,11 +445,16 @@ TEST_F(NmdcExtensionTest, SupportsAndMyInfoStateWhatIsEnabled) {
 	};
 
 	lock();
-	EXPECT_TRUE(sentLike(hubOut, "$Supports ", "ZPipe0 FailOver TLS |")) << print(hubOut);
+	EXPECT_TRUE(sentLike(hubOut, "$Supports ", "ZPipe0 FailOver TLS CCPM |")) << print(hubOut);
 	EXPECT_EQ(0x11, info());
 	setPassive(true);
 	EXPECT_EQ(0x31, info());
 
+	SettingsManager::getInstance()->set(SettingsManager::ENABLE_CCPM, false);
+	lock();
+	EXPECT_TRUE(sentLike(hubOut, "$Supports ", "FailOver TLS |")) << print(hubOut);
+
+	SettingsManager::getInstance()->set(SettingsManager::ENABLE_CCPM, true);
 	SettingsManager::getInstance()->set(SettingsManager::NMDC_TLS, false);
 	lock();
 	EXPECT_TRUE(sentLike(hubOut, "$Supports ", "ZPipe0 FailOver |")) << print(hubOut);
@@ -538,6 +554,203 @@ TEST_F(NmdcExtensionTest, AnNatOfferIsAnsweredAndAReplyIsOnlyTakenWhenAskedFor) 
 	EXPECT_EQ(2u, connectionCount());
 	h.emulateCommand("$ConnectToMe Me 127.0.0.1:3RS");
 	EXPECT_EQ(2u, connectionCount());
+}
+
+TEST_F(NmdcExtensionTest, ChatChannelsNeedTheHub) {
+	manager->listen();
+	auto& h = openHub();
+	auto& bob = addUser("Bob", withTlsAndNat);
+
+	h.connect(bob, "attempt", CONNECTION_TYPE_PM);
+	h.emulateCommand("$RevConnectToMe Bob Me P");
+	h.emulateCommand("$ConnectToMe Me 127.0.0.1:1PS Bob");
+	EXPECT_TRUE(hubOut.empty()) << print(hubOut);
+	EXPECT_EQ(0u, connectionCount());
+
+	h.emulateCommand("$Supports NoGetINFO CCPM");
+	EXPECT_TRUE(h.supportsDirectChat());
+
+	// Active: we give our address.
+	h.connect(bob, "attempt", CONNECTION_TYPE_PM);
+	EXPECT_TRUE(sent(hubOut, "$ConnectToMe Bob " + myAddress + ":" + manager->getSecurePort() + "PS|")) << print(hubOut);
+	hubOut.clear();
+	h.emulateCommand("$RevConnectToMe Bob Me P");
+	EXPECT_TRUE(sent(hubOut, "$ConnectToMe Bob " + myAddress + ":" + manager->getSecurePort() + "PS|")) << print(hubOut);
+
+	// Passive: we ask to be connected to, or use NAT traversal when both are passive.
+	setPassive(true);
+	hubOut.clear();
+	h.connect(bob, "attempt", CONNECTION_TYPE_PM);
+	EXPECT_TRUE(sent(hubOut, "$RevConnectToMe Me Bob P|")) << print(hubOut);
+	hubOut.clear();
+	h.emulateCommand("$RevConnectToMe Bob Me P");
+	EXPECT_TRUE(sentLike(hubOut, "$ConnectToMe Bob " + myAddress + ":", "NPS Me|")) << print(hubOut);
+
+	// Ignored users get no channel.
+	bob.getIdentity().setNoChat(true);
+	hubOut.clear();
+	h.emulateCommand("$RevConnectToMe Bob Me P");
+	EXPECT_TRUE(hubOut.empty()) << print(hubOut);
+}
+
+TEST_F(NmdcExtensionTest, ARefusedChannelFailsTheAttempt) {
+	setPassive(true);
+	auto& h = openHub();
+	auto& bob = addUser("Bob", withTls);
+	h.emulateCommand("$Supports CCPM");
+	h.connect(bob, "attempt", CONNECTION_TYPE_PM);
+	h.emulateCommand("$CCPM Bob denied");
+	ASSERT_EQ(1u, failures.size());
+	EXPECT_EQ("attempt", failures.front().first);
+	h.emulateCommand("$CCPM Bob denied");
+	EXPECT_EQ(1u, failures.size());
+}
+
+TEST_F(NmdcExtensionTest, TheSideThatConnectsAnnouncesTheChannel) {
+	openHub();
+	auto& bob = addUser("Bob", withTls);
+	auto uc = connection(true, false);
+	uc->setFlag(UserConnection::FLAG_PM);
+	uc->setChannelRole(UserConnection::CHANNEL_CONNECTOR);
+	uc->setChannelPeer("Bob");
+
+	manager->on(UserConnectionListener::MyNick(), uc, string("Bob"));
+	ASSERT_EQ(bob.getUser(), uc->getUser());
+	manager->on(UserConnectionListener::CLock(), uc, string("EXTENDEDPROTOCOLABCABCABCABCABCABC"), string("peer"));
+	EXPECT_TRUE(sentLike(peerOut, "$Supports ", "CCPM |")) << print(peerOut);
+	EXPECT_TRUE(sentLike(peerOut, "$Direction PM ", "|")) << print(peerOut);
+	// The waiting side's own direction and key.
+	manager->on(UserConnectionListener::Direction(), uc, string("Upload"), string("1"));
+	manager->on(UserConnectionListener::Key(), uc, string("key"));
+	EXPECT_EQ(UserConnection::STATE_CHANNEL_WAIT, uc->getState());
+	EXPECT_TRUE(connectedTypes.empty());
+
+	// The lone "|" opens it.
+	uc->on(BufferedSocketListener::Line(), Util::emptyString);
+	ASSERT_EQ(vector<ConnectionType> { CONNECTION_TYPE_PM }, connectedTypes);
+	EXPECT_EQ(UserConnection::STATE_CMD, uc->getState());
+
+	uc->on(BufferedSocketListener::Line(), string("$MSG Hi &#36;5 &#124; more"));
+	ASSERT_EQ(1u, messages.size());
+	EXPECT_NE(string::npos, messages.back().message.find("Hi $5 | more")) << messages.back().message;
+	EXPECT_EQ(bob.getUser(), messages.back().from);
+
+	peerOut.clear();
+	EXPECT_TRUE(uc->pm("a|b$c"));
+	EXPECT_TRUE(sent(peerOut, "$MSG a&#124;b&#36;c|")) << print(peerOut);
+	ASSERT_EQ(2u, messages.size());
+
+	// A file offered in the chat is shown as a magnet link to get it by.
+	uc->on(BufferedSocketListener::Line(), "$FILE " + string(39, 'A') + " 34567 my picture&#124;1.jpg");
+	ASSERT_EQ(3u, messages.size());
+	EXPECT_NE(string::npos, messages.back().message.find("magnet:?xt=urn:tree:tiger:" + string(39, 'A') + "&xl=34567&dn="))
+		<< messages.back().message;
+	for(const auto offer: { "$FILE short 1 a.txt", "$FILE", "$FILE  1 a.txt" }) {
+		uc->on(BufferedSocketListener::Line(), string(offer));
+	}
+	EXPECT_EQ(3u, messages.size());
+
+	// Files don't go over a channel.
+	peerOut.clear();
+	uc->on(BufferedSocketListener::Line(), string("$ADCGET file TTH/x 0 -1"));
+	EXPECT_TRUE(sentLike(peerOut, "$Error ", "|")) << print(peerOut);
+}
+
+TEST_F(NmdcExtensionTest, TheSideThatAskedTakesTheChannel) {
+	openHub();
+	auto& bob = addUser("Bob", withTls);
+	manager->nmdcExpectChannel("Bob", "Me", hubUrl, "attempt");
+
+	auto uc = connection(true, true);
+	manager->on(UserConnectionListener::MyNick(), uc, string("Bob"));
+	ASSERT_EQ(bob.getUser(), uc->getUser());
+	manager->on(UserConnectionListener::CLock(), uc, string("EXTENDEDPROTOCOLABCABCABCABCABCABC"), string("peer"));
+	peerOut.clear();
+	manager->on(UserConnectionListener::Direction(), uc, string("PM"), string("2"));
+	manager->on(UserConnectionListener::Key(), uc, string("key"));
+	ASSERT_EQ(vector<ConnectionType> { CONNECTION_TYPE_PM }, connectedTypes);
+	EXPECT_EQ(StringList { "|" }, peerOut);
+	EXPECT_TRUE(uc->isSet(UserConnection::FLAG_PM));
+	EXPECT_FALSE(uc->isSet(UserConnection::FLAG_UPLOAD) || uc->isSet(UserConnection::FLAG_DOWNLOAD));
+}
+
+TEST_F(NmdcExtensionTest, AChannelNobodyAskedForOrWithoutTlsIsNotTaken) {
+	openHub();
+	addUser("Bob", withTls);
+	for(const bool secure: { false, true }) {
+		// Expected for a file; only the second time also asked for a channel, but without TLS.
+		manager->nmdcExpect("Bob", "Me", hubUrl);
+		if(!secure) {
+			manager->nmdcRequestChannel("Bob", hubUrl, "attempt");
+		}
+		auto uc = connection(secure, true);
+		manager->on(UserConnectionListener::MyNick(), uc, string("Bob"));
+		manager->on(UserConnectionListener::CLock(), uc, string("EXTENDEDPROTOCOLABCABCABCABCABCABC"), string("peer"));
+		peerOut.clear();
+		manager->on(UserConnectionListener::Direction(), uc, string("PM"), string("2"));
+		manager->on(UserConnectionListener::Key(), uc, string("key"));
+		EXPECT_TRUE(connectedTypes.empty());
+		EXPECT_EQ(!secure, sent(peerOut, "$Error CCPM needs TLS|")) << print(peerOut);
+		NmdcChannelRequests& requests = manager->channelRequests;
+		string token;
+		requests.take("Bob", hubUrl, GET_TICK(), token);
+	}
+}
+
+// In the two tests below this process is both "Bob" and "Carl", who have a direct chat.
+
+TEST_F(NmdcExtensionTest, TheTwoEndsOfADirectChatChannelUnderstandEachOther) {
+	useRealSockets();
+	openHub();
+	addUser("Bob", withTls);
+	addUser("Carl", withTls);
+	// Bob sent Carl the address that Bob listens on, and waits.
+	manager->nmdcExpectChannel("Carl", "Bob", hubUrl, "attempt");
+	NmdcConnectOptions carl;
+	carl.secure = true;
+	carl.channelPeer = "Bob";
+	ASSERT_TRUE(manager->nmdcConnect("127.0.0.1", manager->getSecurePort(), "Carl", hubUrl, Text::utf8, carl));
+	expectWorkingChannel();
+}
+
+TEST_F(NmdcExtensionTest, ADirectChatChannelByNatTraversal) {
+	useRealSockets();
+	openHub();
+	addUser("Bob", withTlsAndNat);
+	addUser("Carl", withTlsAndNat);
+	const auto bobPort = freePort(), carlPort = freePort();
+
+	// Bob, who got "R" from Carl, connects to Carl from Bob's own port and waits for the channel.
+	manager->nmdcRequestChannel("Carl", hubUrl, "attempt");
+	NmdcConnectOptions bob;
+	bob.secure = true;
+	bob.natRole = BufferedSocket::NAT_SERVER;
+	bob.localPort = bobPort;
+	ASSERT_TRUE(manager->nmdcConnect("127.0.0.1", carlPort, "Bob", hubUrl, Text::utf8, bob));
+	// Carl, who got "N", does the same towards Bob and announces the channel.
+	NmdcConnectOptions carl;
+	carl.secure = true;
+	carl.natRole = BufferedSocket::NAT_CLIENT;
+	carl.localPort = carlPort;
+	carl.channelPeer = "Bob";
+	ASSERT_TRUE(manager->nmdcConnect("127.0.0.1", bobPort, "Carl", hubUrl, Text::utf8, carl));
+	expectWorkingChannel();
+	ASSERT_FALSE(HasFatalFailure());
+
+	// A file transfer between the two needs the same ports: one end asks the other to give them up,
+	// after which both are free at once for the next connection.
+	manager->nmdcYieldChannel(connections.front()->getUser());
+	ASSERT_TRUE(waitForNoConnections());
+	{
+		std::lock_guard<std::mutex> l(eventMutex);
+		connections.clear();
+		connectedTypes.clear();
+		messages.clear();
+	}
+	manager->nmdcRequestChannel("Carl", hubUrl, "attempt");
+	ASSERT_TRUE(manager->nmdcConnect("127.0.0.1", carlPort, "Bob", hubUrl, Text::utf8, bob));
+	ASSERT_TRUE(manager->nmdcConnect("127.0.0.1", bobPort, "Carl", hubUrl, Text::utf8, carl));
+	expectWorkingChannel();
 }
 
 TEST_F(NmdcExtensionTest, HubFailoverAddressesDoNotReplaceTheUsersOrGiveUpEncryption) {

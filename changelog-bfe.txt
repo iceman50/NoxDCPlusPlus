@@ -3,6 +3,7 @@ NoxDC++ is based on DC++ 0.884 by Jacek Sieka and the DC++ Project, and continue
 * Fix the share filter for file extensions, which could lose entries of a long list and share files that should be skipped (iceman50)
 * NMDC: encrypt file transfers with users who support TLS, asking again without it if their encrypted port can't be reached (iceman50)
 * NMDC: NAT traversal, so that two passive users can connect to each other (iceman50)
+* NMDC: direct encrypted private message channels (CCPM) on hubs that support them; files offered over one show as magnet links (iceman50)
 * NMDC: use the failover addresses that a hub names ($FailOver) (iceman50)
 * Don't automatically follow redirects, or save failover addresses, from an encrypted hub to an unencrypted one (iceman50)
 * NMDC: limit the connections that hubs and their users can make us open, and accept only numeric addresses in them (iceman50)

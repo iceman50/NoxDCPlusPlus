@@ -266,7 +266,7 @@ void BufferedSocket::threadRead() {
 				}
 				l = line + string ((char*)&inbuf[bufpos], left);
 				while ((pos = l.find(separator)) != string::npos) {
-	                if(pos > 0) // check empty (only pipe) command and don't waste cpu with it ;o)
+	                if(pos > 0 || reportEmptyLines.load()) // skip empty (only pipe) commands, which connections send to stay alive
 						fire(BufferedSocketListener::Line(), l.substr(0, pos));
 					l.erase (0, pos + 1 /* separator char */);
 					if (l.length() < (size_t)left) left = l.length();
@@ -536,6 +536,9 @@ int BufferedSocket::run() {
 
 void BufferedSocket::fail(const string& aError) {
 	if(sock.get()) {
+		if(abortive) {
+			sock->setAbortive();
+		}
 		sock->disconnect();
 	}
 

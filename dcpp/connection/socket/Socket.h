@@ -148,6 +148,9 @@ public:
 	virtual void close() noexcept;
 	void disconnect() noexcept;
 
+	/** Make the close that follows reset the connection, which leaves neither end in TCP's closing wait. */
+	void setAbortive() noexcept;
+
 	virtual bool waitConnected(uint32_t millis);
 	virtual bool waitAccepted(uint32_t millis);
 
