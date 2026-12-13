@@ -377,7 +377,8 @@ void QueueFrame::QueueItemInfo::update() {
 				if(j.getUser().user->isOnline())
 					online++;
 
-				tmp += UserPresentation::getNicks(j.getUser());
+				const auto nicks = UserPresentation::getNicks(j.getUser());
+				tmp += j.getQueuePosition() ? str(TF_("%1% (queued: %2%)") % nicks % j.getQueuePosition()) : nicks;
 			}
 			display->columns[COLUMN_USERS] = tmp.empty() ? T_("No users") : tmp;
 		}

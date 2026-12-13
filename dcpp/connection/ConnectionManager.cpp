@@ -1884,7 +1884,9 @@ void ConnectionManager::failed(UserConnection* aSource, const string& aError, bo
 		}
 	}
 	if(failedEvent) {
-		fire(ConnectionManagerListener::Failed(), failedEvent.get(), aError);
+		// A download that we closed ourselves, such as for want of a slot, keeps its reason on view.
+		fire(ConnectionManagerListener::Failed(), failedEvent.get(),
+			aSource->getCloseReason().empty() ? aError : aSource->getCloseReason());
 	}
 	if(removedEvent) {
 		fire(ConnectionManagerListener::Removed(), removedEvent.get());

@@ -1658,6 +1658,31 @@ pair<size_t, int64_t> QueueManager::getQueued(const UserPtr& aUser) const {
 	return userQueue.getQueued(aUser);
 }
 
+void QueueManager::setQueuePosition(const UserPtr& aUser, uint32_t aPosition) noexcept {
+	Lock l(cs);
+	// This runs for every file that starts: don't walk the queue of a user with nothing to clear.
+	if(aPosition) {
+		queuedAt.insert(aUser);
+	} else if(!queuedAt.erase(aUser)) {
+		return;
+	}
+
+	for(int i = 0; i < QueueItem::LAST; ++i) {
+		auto j = userQueue.getList(i).find(aUser);
+		if(j == userQueue.getList(i).end()) {
+			continue;
+		}
+		for(auto qi: j->second) {
+			for(auto& source: qi->getSources()) {
+				if(source == aUser && source.getQueuePosition() != aPosition) {
+					source.setQueuePosition(aPosition);
+					fire(QueueManagerListener::SourcesUpdated(), qi);
+				}
+			}
+		}
+	}
+}
+
 void QueueManager::removeSource(const UserPtr& aUser, int reason) noexcept {
 	// @todo remove from finished items
 	bool isRunning = false;
@@ -2077,6 +2102,11 @@ void QueueManager::on(ClientManagerListener::UserConnected, const UserPtr& aUser
 }
 
 void QueueManager::on(ClientManagerListener::UserDisconnected, const UserPtr& aUser) noexcept {
+	if(!aUser->isOnline()) {
+		// Our place in the user's queue is gone with the user.
+		setQueuePosition(aUser, 0);
+	}
+
 	Lock l(cs);
 	for(int i = 0; i < QueueItem::LAST; ++i) {
 		auto j = userQueue.getList(i).find(aUser);

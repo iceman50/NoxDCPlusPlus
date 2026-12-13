@@ -1,5 +1,7 @@
 == 12-12-2026 - 0.1 ==
 NoxDC++ is based on DC++ 0.884 by Jacek Sieka and the DC++ Project, and continues DC++ Experimental (0.8842). Its web server's API is modeled on the AirDC++ Web API, with credit to the AirDC++ Project (https://airdcpp.net).
+* Upload queue position: tell it to NMDC users too, and count it correctly for someone newly queued (iceman50)
+* Keep "No slots available" and your queue position in the transfer list, and show the position in the Download Queue and Users windows (iceman50)
 * Fix the share filter for file extensions, which could lose entries of a long list and share files that should be skipped (iceman50)
 * NMDC: encrypt file transfers with users who support TLS, asking again without it if their encrypted port can't be reached (iceman50)
 * NMDC: NAT traversal, so that two passive users can connect to each other (iceman50)

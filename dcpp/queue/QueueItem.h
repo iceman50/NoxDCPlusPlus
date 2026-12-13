@@ -117,12 +117,14 @@ public:
 				| FLAG_UNENCRYPTED
 		};
 
-		Source(const HintedUser& aUser) : user(aUser) { }
-		Source(const Source& aSource) : Flags(aSource), user(aSource.user) { }
+		Source(const HintedUser& aUser) : user(aUser), queuePosition(0) { }
+		Source(const Source& aSource) : Flags(aSource), user(aSource.user), queuePosition(aSource.queuePosition) { }
 
 		bool operator==(const UserPtr& aUser) const { return user == aUser; }
 
 		GETSET(HintedUser, user, User);
+		/** Our place in this user's queue for an upload slot, as last told; 0 when not known. Not saved. */
+		GETSET(uint32_t, queuePosition, QueuePosition);
 	};
 
 	typedef std::vector<Source> SourceList;

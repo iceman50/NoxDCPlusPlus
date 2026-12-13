@@ -451,6 +451,9 @@ void UsersFrame::updateUserInfo() {
 	auto files = UploadManager::getInstance()->getWaitingUserFiles(user);
 	if(!files.empty()) {
 		infoText += Text::toT("--- ") + T_("Pending uploads") + Text::toT(" ---\r\n");
+		if(const auto position = UploadManager::getInstance()->getQueuePosition(user)) {
+			infoText += str(TF_("Queue position: %1%") % Text::toT(std::to_string(position))) + Text::toT("\r\n");
+		}
 		for(auto& i : files) {
 			infoText += T_("Filename:") + Text::toT(" ") + Text::toT(i) + Text::toT("\r\n");
 		}

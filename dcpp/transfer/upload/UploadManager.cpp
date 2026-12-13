@@ -780,15 +780,28 @@ size_t UploadManager::addFailedUpload(const UserConnection& source, string filen
 	size_t queue_position = 0;
 	{
 		Lock l(cs);
-		auto it = find_if(waitingUsers.begin(), waitingUsers.end(), [&](const UserPtr& u) -> bool { ++queue_position; return u == source.getUser(); });
-		if (it==waitingUsers.end()) {
+		queue_position = getQueuePosition(source.getUser());
+		if(!queue_position) {
 			// The downloader recognizes its handshake token, not our local transfer ID.
 			waitingUsers.emplace_back(source.getHintedUser(), source.getProtocolToken());
+			queue_position = waitingUsers.size();
 		}
 		waitingFiles[source.getUser()].insert(filename);		//files for which user's asked
 	}
 	fire(UploadManagerListener::WaitingAddFile(), source.getHintedUser(), filename);
 	return queue_position;
+}
+
+size_t UploadManager::getQueuePosition(const UserPtr& aUser) const {
+	Lock l(cs);
+	size_t position = 0;
+	for(const auto& waiting: waitingUsers) {
+		++position;
+		if(waiting.user.user == aUser) {
+			return position;
+		}
+	}
+	return 0;
 }
 
 void UploadManager::clearUserFiles(const UserPtr& source) {

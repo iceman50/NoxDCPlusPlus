@@ -697,6 +697,13 @@ TEST_F(NmdcExtensionTest, AChannelNobodyAskedForOrWithoutTlsIsNotTaken) {
 	}
 }
 
+TEST_F(NmdcExtensionTest, TheUploadQueuePositionGoesWithTheNoSlotsReply) {
+	auto uc = connection(false, false);
+	uc->maxedOut(3);
+	uc->maxedOut();
+	EXPECT_EQ((StringList { "$MaxedOut 3|", "$MaxedOut|" }), peerOut);
+}
+
 // In the two tests below this process is both "Bob" and "Carl", who have a direct chat.
 
 TEST_F(NmdcExtensionTest, TheTwoEndsOfADirectChatChannelUnderstandEachOther) {

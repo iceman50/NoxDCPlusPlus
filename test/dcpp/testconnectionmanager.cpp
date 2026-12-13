@@ -33,6 +33,7 @@
 #include <dcpp/connectivity/ConnectivityManager.h>
 #include <dcpp/core/crypto/CryptoManager.h>
 #include <dcpp/favorites/FavoriteManager.h>
+#include <dcpp/hash/HashManager.h>
 #include <dcpp/connection/http/HttpManager.h>
 #include <dcpp/events/LogManager.h>
 #include <dcpp/search/SearchManager.h>
@@ -722,6 +723,71 @@ TEST_F(ConnectionManagerTest, upload_slot_notifications_keep_the_downloaders_pro
 	uploads->notifyQueuedUsers();
 	ASSERT_EQ(1U, hubs.front()->attempts.size());
 	EXPECT_EQ("downloaders-token", hubs.front()->attempts.front());
+}
+
+TEST_F(ConnectionManagerTest, upload_queue_positions_are_counted_from_one) {
+	auto uploads = UploadManager::getInstance();
+	auto a = user(1), b = user(2), c = user(3);
+	auto pa = peer(a, "a", true, true), pb = peer(b, "b", true, true), pc = peer(c, "c", true, true);
+	EXPECT_EQ(1U, uploads->addFailedUpload(*pa, "file.bin"));
+	EXPECT_EQ(2U, uploads->addFailedUpload(*pb, "file.bin"));
+	EXPECT_EQ(3U, uploads->addFailedUpload(*pc, "file.bin"));
+	// Asking again keeps one's place.
+	EXPECT_EQ(2U, uploads->addFailedUpload(*pb, "other.bin"));
+
+	uploads->clearUserFiles(a);
+	EXPECT_EQ(0U, uploads->getQueuePosition(a));
+	EXPECT_EQ(1U, uploads->getQueuePosition(b));
+	EXPECT_EQ(2U, uploads->addFailedUpload(*pc, "file.bin"));
+}
+
+TEST_F(ConnectionManagerTest, a_place_in_an_upload_queue_stays_on_view_and_is_noted_in_the_queue) {
+	const string hub = "dchub://one.example";
+	// What the peer sends and is sent runs the network data hooks; a download looks for its hash tree.
+	HashManager::newInstance();
+	PluginManager::newInstance();
+	PluginManager::getInstance()->shutdown = true;
+	auto u = user(5);
+	online(u, hub);
+	queueFile(u, hub);
+	auto qm = QueueManager::getInstance();
+	const auto target = configPath + "file-" + u->getCID().toBase32();
+	auto position = [&] { return qm->fileQueue.find(target)->getSources().front().getQueuePosition(); };
+
+	// A download connection asks for the file; the answer is returned, and then the connection closes.
+	auto ask = [&](const string& answer) {
+		auto& cqi = manager->getCQI(HintedUser(u, hub), CONNECTION_TYPE_DOWNLOAD);
+		auto uc = peer(u, cqi.getToken(), true, false);
+		uc->socket = BufferedSocket::getSocket(0);
+		uc->socket->setSocket(unique_ptr<Socket>(new Socket(Socket::TYPE_TCP)));
+		manager->addDownloadConnection(uc);
+		EXPECT_EQ(UserConnection::STATE_SND, uc->getState());
+		failures.clear();
+		uc->on(BufferedSocketListener::Line(), answer);
+		uc->fire(UserConnectionListener::Failed(), uc, string("Disconnected"));
+		auto error = failures.empty() ? string() : failures.back();
+		manager->putCQI(manager->getCQI(HintedUser(u, hub), CONNECTION_TYPE_DOWNLOAD));
+		return error;
+	};
+
+	EXPECT_EQ("No slots available - Queued: 2", ask("$MaxedOut 2"));
+	EXPECT_EQ(2U, position());
+	EXPECT_EQ("No slots available - Queued: 1", ask("$MaxedOut 1"));
+	EXPECT_EQ(1U, position());
+	// Without a number, or with something else in its place, the position is not known.
+	EXPECT_EQ("No slots available", ask("$MaxedOut"));
+	EXPECT_EQ(0U, position());
+	EXPECT_EQ("No slots available", ask("$MaxedOut soon"));
+	EXPECT_EQ(0U, position());
+
+	// It goes with the user.
+	ask("$MaxedOut 4");
+	u->unsetFlag(User::ONLINE);
+	qm->on(ClientManagerListener::UserDisconnected(), u);
+	EXPECT_EQ(0U, position());
+	PluginManager::deleteInstance();
+	HashManager::getInstance()->shutdown();
+	HashManager::deleteInstance();
 }
 
 TEST_F(ConnectionManagerTest, removing_a_download_preserves_another_peers_identical_token) {

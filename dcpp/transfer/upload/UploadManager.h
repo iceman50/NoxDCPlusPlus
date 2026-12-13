@@ -83,6 +83,8 @@ public:
 	HintedUserList getWaitingUsers() const;
 	bool isWaiting(const UserPtr &) const;
 	FileSet getWaitingUserFiles(const UserPtr&) const;
+	/** The user's place in the queue for a slot, counted from 1; 0 when not waiting. */
+	size_t getQueuePosition(const UserPtr& aUser) const;
 
 	/** @internal */
 	void addConnection(UserConnectionPtr conn);

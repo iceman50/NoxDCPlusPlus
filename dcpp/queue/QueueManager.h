@@ -26,6 +26,7 @@
 #include <mutex>
 #include <queue>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <dcpp/hub/ClientManagerListener.h>
 #include <dcpp/core/thread/CriticalSection.h>
@@ -141,6 +142,8 @@ public:
 	void putDownload(Download* aDownload, bool finished) noexcept;
 
 	pair<size_t, int64_t> getQueued(const UserPtr& aUser) const;
+	/** Note where a user says we are in its queue for an upload slot; 0 when not waiting or not known. */
+	void setQueuePosition(const UserPtr& aUser, uint32_t aPosition) noexcept;
 
 	/** @return The highest priority download the user has, PAUSED may also mean no downloads */
 	QueueItem::Priority hasDownload(const UserPtr& aUser, MCNDownloadType type = MCNDownloadType::ANY,
@@ -301,6 +304,8 @@ private:
 	FileQueue fileQueue;
 	/** QueueItems by user */
 	UserQueue userQueue;
+	/** Users whose queue position is noted in the sources. */
+	std::unordered_set<UserPtr, User::Hash> queuedAt;
 	/** Directories queued for downloading */
 	DirectoryItem::DirectoryMap directories;
 	/** Recent searches list, to avoid searching for the same thing too often */

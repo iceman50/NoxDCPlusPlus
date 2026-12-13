@@ -417,6 +417,10 @@ void DownloadManager::startData(UserConnection* aSource, int64_t start, int64_t 
 	d->tick();
 	aSource->setState(UserConnection::STATE_RUNNING);
 	ConnectionManager::getInstance()->onDownloadStarted(*aSource);
+	if(d->getType() == Transfer::TYPE_FILE) {
+		// A file is coming: we no longer wait in the peer's queue.
+		QueueManager::getInstance()->setQueuePosition(d->getUser(), 0);
+	}
 
 	fire(DownloadManagerListener::Starting(), d);
 
@@ -551,8 +555,18 @@ void DownloadManager::noSlots(UserConnection* aSource, string param) {
 		return;
 	}
 
-	string extra = param.empty() ? Util::emptyString : str(F_(" - Queued: %1%") % param);
-	failDownload(aSource, _("No slots available") + extra);
+	// Our place in the peer's queue for a slot, when it names one ($MaxedOut of NMDC, QP of ADC).
+	uint32_t position = 0;
+	if(!param.empty() && param.size() <= 9 && param.find_first_not_of("0123456789") == string::npos) {
+		position = static_cast<uint32_t>(Util::toInt(param));
+	}
+	QueueManager::getInstance()->setQueuePosition(aSource->getUser(), position);
+
+	string extra = position ? str(F_(" - Queued: %1%") % position) : Util::emptyString;
+	const auto reason = _("No slots available") + extra;
+	// The close that follows is reported with the same words, so that they stay in view.
+	aSource->setCloseReason(reason);
+	failDownload(aSource, reason);
 }
 
 void DownloadManager::onFailed(UserConnection* aSource, const string& aError) {

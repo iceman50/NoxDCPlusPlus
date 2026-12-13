@@ -168,7 +168,7 @@ public:
 		bool sendPos = queue_position > 0;
 
 		if(isSet(FLAG_NMDC)) {
-			send("$MaxedOut|");
+			send(sendPos ? "$MaxedOut " + std::to_string(queue_position) + "|" : string("$MaxedOut|"));
 		} else {
 			AdcCommand cmd(AdcCommand::SEV_RECOVERABLE, AdcCommand::ERROR_SLOTS_FULL, "Slots full");
 			if(sendPos) {
@@ -280,6 +280,8 @@ public:
 	GETSET(bool, natTraversal, NatTraversal);
 	// When to drop a chat channel that was asked to give up those ports; 0 when it wasn't.
 	GETSET(uint64_t, yieldTick, YieldTick);
+	// Why we closed it, when that says more than what the socket reports.
+	GETSET(string, closeReason, CloseReason);
 	GETSET(string, encoding, Encoding);
 	GETSET(string, port, Port);
 	States getState() const noexcept { return state.load(std::memory_order_relaxed); }
