@@ -120,6 +120,11 @@ public:
 	bool isUsingFailover() const { return usingFailover; }
 	/** Validate a failover URL without changing client state. */
 	static bool isValidFailoverUrl(const string& url, bool adcClient, bool requirePublicNumeric = false);
+	/** Whether a hub address asks for an encrypted connection (adcs:// or nmdcs://). */
+	static bool isEncryptedUrl(const string& url) noexcept;
+	/** Whether going to target, at this hub's request, would give up the encryption of its address or of
+	the connection to it. */
+	bool isDowngrade(const string& target) const noexcept;
 
 	GETSET(Identity, hubIdentity, HubIdentity);
 	Identity& getHubIdentity() { return hubIdentity; }

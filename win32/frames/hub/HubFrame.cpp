@@ -1567,17 +1567,23 @@ void HubFrame::on(ClientListener::UserRemoved, Client*, const OnlineUser& user) 
 	});
 }
 
-void HubFrame::on(Redirect, Client*, const string& line) noexcept {
+void HubFrame::on(Redirect, Client* c, const string& line) noexcept {
 	if(ClientManager::getInstance()->isConnected(line)) {
 		callAsync([this] { addStatus(T_("Redirect request received to a hub that's already connected"), true); });
 		return;
 	}
-	callAsync([this, line] {
-		if(SETTING(AUTO_FOLLOW)) {
+	// A hub on an encrypted address is not followed to an unencrypted one without asking.
+	auto target = line;
+	Util::sanitizeUrl(target);
+	const bool downgrade = c->isDowngrade(target);
+	callAsync([this, line, downgrade] {
+		if(SETTING(AUTO_FOLLOW) && !downgrade) {
 			auto copy = line; /// @todo shouldn't the lambda have already created a copy?
 			redirect(std::move(copy));
 		} else {
-			string msg = str(F_("Received a redirect request to %1%, click here to follow it") % Util::addBrackets(line));
+			string msg = downgrade ?
+				str(F_("Received a redirect request to %1%, which is not encrypted, click here to follow it") % Util::addBrackets(line)) :
+				str(F_("Received a redirect request to %1%, click here to follow it") % Util::addBrackets(line));
 			tstring msgT = Text::toT(msg);
 			string tmp;
 			addStatus(msgT, false);

@@ -258,9 +258,10 @@ void AdcHub::handle(AdcCommand::INF, AdcCommand& c) noexcept {
 				for(auto& url: st.getTokens()) {
 					Util::trim(url);
 					// Hub-provided failovers must remain ADC and may not directly
-					// point at a private/local numeric endpoint. User-configured
-					// failovers are validated separately without that restriction.
-					if(Client::isValidFailoverUrl(url, true, true))
+					// point at a private/local numeric endpoint, nor give up the
+					// encryption that this hub has. User-configured failovers are
+					// validated separately without these restrictions.
+					if(Client::isValidFailoverUrl(url, true, true) && !isDowngrade(url))
 						urls.push_back(url);
 				}
 				if(!urls.empty()) {

@@ -239,6 +239,14 @@ bool Client::isValidFailoverUrl(const string& url, bool adcClient, bool requireP
 	return true;
 }
 
+bool Client::isEncryptedUrl(const string& url) noexcept {
+	return Util::strnicmp(url.c_str(), "adcs://", 7) == 0 || Util::strnicmp(url.c_str(), "nmdcs://", 8) == 0;
+}
+
+bool Client::isDowngrade(const string& target) const noexcept {
+	return (isEncryptedUrl(hubUrl) || isEncryptedUrl(connectionUrl)) && !isEncryptedUrl(target);
+}
+
 bool Client::setConnectionUrl(const string& hubURL, bool validateProtocol) {
 	const bool adcClient = dynamic_cast<AdcHub*>(this) != nullptr;
 	if(validateProtocol && !isValidFailoverUrl(hubURL, adcClient)) {
