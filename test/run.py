@@ -10,13 +10,13 @@ import sys
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("components", nargs="*", choices=["all", "dcpp", "dwt", "win32", "dwarf", "zlib"],
-                        help="Components to run (default: all automated tests)")
+                        help="Components to run (default: the critical core tests; all: every component)")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--build-only", action="store_true", help="Build without running tests")
     action.add_argument("--manual", action="store_true", help="Build interactive DWT demos without launching them")
     action.add_argument("--benchmarks", action="store_true", help="Build opt-in core benchmarks without running them")
     parser.add_argument("--extended", action="store_true",
-                        help="Include the opt-in tests: the slow window tests in test/win32/opt-in.txt")
+                        help="Include the opt-in tests listed in test/dcpp/opt-in.txt and test/win32/opt-in.txt")
     parser.add_argument("--mode", choices=["debug", "release"], default="release")
     parser.add_argument("--arch", choices=["x86", "x64"], default="x64")
     parser.add_argument("--tools", choices=["mingw", "default"], default="mingw" if sys.platform == "win32" else "default")
@@ -28,7 +28,7 @@ def main():
     options = parser.parse_args()
     if options.jobs < 1 or options.timeout < 1:
         parser.error("jobs and timeout must be positive")
-    components = options.components or ["all"]
+    components = options.components
     if options.manual and any(c not in ("all", "dwt") for c in components):
         parser.error("interactive demos are only available for dwt")
     if options.benchmarks and any(c not in ("all", "dcpp") for c in components):
@@ -39,7 +39,14 @@ def main():
               else "test-build" if options.build_only else "test")
     if options.extended:
         prefix += "-extended"
-    targets = [prefix] if "all" in components else [prefix + "/" + c for c in components]
+    # The bare target keeps to the core; "test-extended" already holds every component.
+    if not components:
+        targets = [prefix]
+    elif "all" in components:
+        whole = options.extended or options.manual or options.benchmarks
+        targets = [prefix if whole else prefix + "-all"]
+    else:
+        targets = [prefix + "/" + c for c in components]
     command = [sys.executable, "-m", "SCons", "-C", str(Path(__file__).resolve().parents[1]),
                "tools=" + options.tools, "mode=" + options.mode, "arch=" + options.arch,
                "-j" + str(options.jobs), "test_filter=" + options.filter,

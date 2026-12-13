@@ -13,7 +13,7 @@ def main():
     parser.add_argument("-j", "--jobs", type=int, default=4)
     parser.add_argument("--build-only", action="store_true")
     parser.add_argument("--extended", action="store_true",
-                        help="Include the opt-in tests: the slow window tests in test/win32/opt-in.txt")
+                        help="Include the opt-in tests listed in test/dcpp/opt-in.txt and test/win32/opt-in.txt")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("jobs must be positive")

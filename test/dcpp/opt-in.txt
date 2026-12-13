@@ -1,0 +1,17 @@
+# Core tests that build and run only on request: python test/run.py dcpp --extended
+# (or test/cmake/run.py dcpp --extended). The default run keeps what a failure would
+# break: protocols, connections, transfers, the queue, the share, hashing, settings,
+# keys and everything that reads data from the network. Text presentation, optional
+# packages and plugins, statistics, country lookups and web API features wait here.
+# One test per line, named as its source file.
+testbbs
+testchatformat
+testdisplaytext
+testfavoritetabtext
+testgeoip
+testlogmessage
+testpackagecache
+testpluginrepair
+teststatstemplate
+testwebapi
+testwebview

@@ -85,12 +85,12 @@ See [Compile.txt](Compile.txt) for the required tools. With them on your `PATH`:
 
 ```
 scons tools=mingw mode=release arch=x64
-python test/run.py dcpp
+python test/run.py
 ```
 
-The first command builds `build/release-mingw-x64/bin/NoxDCPlusPlus.exe`. The second runs the core tests; you can also
-pass `dwt`, `win32` or `all`. The slow window tests of appearance, painting and performance listed in
-`test/win32/opt-in.txt` build and run only with `--extended`.
+The first command builds `build/release-mingw-x64/bin/NoxDCPlusPlus.exe`. The second runs the tests that are critical
+to the core. You can also name `dwt`, `win32`, `zlib` or `dwarf`, or `all` for every component. The tests listed in
+`test/dcpp/opt-in.txt` and `test/win32/opt-in.txt` build and run only with `--extended`.
 
 ## Changelogs
 

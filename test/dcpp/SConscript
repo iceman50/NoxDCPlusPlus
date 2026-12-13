@@ -1,18 +1,29 @@
 # Copyright (C) 2026 iceman50
 Import("dev source_path tests")
+import os
 
 env = tests.core_env()
 env.VariantDir(dev.get_build_path(source_path), ".", duplicate=0)
 sources = dev.get_sources(source_path, "test*.cpp")
+names = {str(source): os.path.splitext(os.path.basename(str(source)))[0] for source in sources}
+# The default run covers what a failure would break: protocols, connections, transfers,
+# the queue, the share, settings and keys. The tests in opt-in.txt form a second program.
+opt_in = tests.opt_in("dcpp", names.values())
 program = env.Program(dev.get_target(source_path, "dcpp_tests", False),
-                      [sources, tests.google(), tests.core_libraries()])
+                      [[s for s in sources if names[str(s)] not in opt_in],
+                       tests.google(), tests.core_libraries()])
+extended = env.Program(dev.get_target(source_path, "dcpp_extended_tests", False),
+                       [[s for s in sources if names[str(s)] in opt_in],
+                        tests.google(), tests.core_libraries()])
 fixture_env = env.Clone()
 fixture_env.Replace(LIBS=[], SHLIBPREFIX="")
 fixture_object = fixture_env.SharedObject(dev.get_target(source_path, "plugin-repair-fixture", False),
                                           "#/test/dcpp/plugin-repair-fixture.cpp")
 fixture = fixture_env.SharedLibrary(dev.get_target(source_path, "plugin-repair-fixture", False), fixture_object)
 env.Depends(program, fixture)
+env.Depends(extended, fixture)
 tests.register(env, "dcpp", program, tests.google_args(), dependencies=fixture)
+tests.register(env, "dcpp", extended, tests.google_args(), dependencies=fixture, opt_in=True)
 
 # Benchmark translation units are absent from the normal unit-test executable.
 bench_sources = dev.get_sources(source_path, "bench*.cpp", recursive=True)

@@ -17,7 +17,9 @@ class TestBuild:
             raise ValueError("test_timeout must be positive")
 
     def selected(self, component):
-        if any(t in ("test", "test-build", "test-extended", "test-build-extended") for t in self.targets):
+        if any(t in ("test-all", "test-build-all", "test-extended", "test-build-extended") for t in self.targets):
+            return True
+        if component == "dcpp" and any(t in ("test", "test-build") for t in self.targets):
             return True
         if component == "win32" and any(t in ("theme-test", "geoip-test", "attachment-drop-test") for t in self.targets):
             return True
@@ -54,6 +56,16 @@ class TestBuild:
                 getattr(dev, "maxminddb", getattr(dev, "geoip", [])),
                 dev.miniupnpc, dev.natpmp, dev.md4c, dev.intl]
 
+    def opt_in(self, component, names):
+        """The tests named in test/<component>/opt-in.txt, which run only with test-extended."""
+        path = "#/test/" + component + "/opt-in.txt"
+        with open(File(path).abspath, encoding="utf-8") as listing:
+            listed = {line.strip() for line in listing if line.strip() and not line.lstrip().startswith("#")}
+        missing = listed - set(names)
+        if missing:
+            raise ValueError("test/" + component + "/opt-in.txt names missing tests: " + ", ".join(sorted(missing)))
+        return listed
+
     def register(self, env, component, program, args=(), dependencies=(), manual=False, runner=None, opt_in=False):
         name = Path(str(program[0])).stem
         if manual:
@@ -62,9 +74,14 @@ class TestBuild:
             return
         # test-extended holds every automated test; an opt-in test belongs to it alone.
         suffixes = ("-extended",) if opt_in else ("", "-extended")
+        # A bare "test" keeps to the core; "test-all" adds the other components' tests.
+        groups = list(suffixes)
+        if not opt_in:
+            groups = ["-all", "-extended"] + ([""] if component == "dcpp" else [])
         for suffix in suffixes:
             env.Alias("test-build" + suffix + "/" + component, [program, dependencies])
-            env.Alias("test-build" + suffix, [program, dependencies])
+        for group in groups:
+            env.Alias("test-build" + group, [program, dependencies])
 
         def run(target, source, env):
             stamp = Path(target[0].abspath)
@@ -103,7 +120,8 @@ class TestBuild:
         env.SideEffect(dev.get_build_root() + "test/run.lock", result)
         for suffix in suffixes:
             env.Alias("test" + suffix + "/" + component, result)
-            env.Alias("test" + suffix, result)
+        for group in groups:
+            env.Alias("test" + group, result)
         return result
 
     def google_args(self):
@@ -120,7 +138,7 @@ for component in components:
         dev.env.SConscript("#/test/" + component + "/SConscript",
             exports={"dev": dev, "source_path": "test/" + component + "/", "tests": tests})
 
-Help("\nTests: scons test/<component>; build only: scons test-build/<component>.\n"
-     "With the opt-in tests (test/win32/opt-in.txt): test-extended/<component>, test-build-extended/<component>.\n"
+Help("\nTests: scons test (the critical core tests), test/<component> or test-all; build only: test-build...\n"
+     "With the opt-in tests (test/<component>/opt-in.txt): test-extended, test-extended/<component>.\n"
      "Components: " + ", ".join(components) + ". Interactive demos: test-manual/dwt.\n"
      "Benchmarks (build only): test-bench/dcpp. Runner: python test/run.py --help\n")
