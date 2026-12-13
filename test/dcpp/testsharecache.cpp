@@ -444,6 +444,22 @@ TEST_F(ShareCacheTest, extension_filter_leaves_matching_files_out_of_the_share) 
 	}
 }
 
+TEST_F(ShareCacheTest, every_entry_of_a_long_extension_filter_is_kept) {
+	// Entries too long to be held inside the string object: a list that is read after it has been
+	// freed comes out wrong.
+	string filter;
+	StringList expected;
+	for(int i = 0; i < 40; ++i) {
+		const auto extension = "a-rather-long-extension-" + std::to_string(i);
+		filter += extension + ";";
+		expected.push_back("." + extension);
+	}
+	SettingsManager::getInstance()->set(SettingsManager::SHARING_SKIPLIST_EXTENSIONS, filter);
+	auto sm = ShareManager::getInstance();
+	sm->updateFilterCache();
+	EXPECT_EQ(expected, StringList(sm->cachedFilterSkiplistFileExtensions.begin(), sm->cachedFilterSkiplistFileExtensions.end()));
+}
+
 TEST_F(ShareCacheTest, a_refresh_asked_for_during_another_runs_after_it) {
 	auto sm = ShareManager::getInstance();
 	auto hm = HashManager::getInstance();

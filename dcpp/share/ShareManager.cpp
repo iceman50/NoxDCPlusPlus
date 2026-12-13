@@ -1975,7 +1975,9 @@ void ShareManager::updateFilterCache()
 	// are ignored. (DC++ 0.884 turned each entry into a regular expression, so "*.nfo" matched
 	// nothing and "nfo" also matched "readme.info".)
 	cachedFilterSkiplistFileExtensions.clear();
-	for(auto extension: StringTokenizer<string>(SETTING(SHARING_SKIPLIST_EXTENSIONS), ';').getTokens())
+	// The tokenizer has to outlive the loop: getTokens refers into it.
+	StringTokenizer<string> extensions(SETTING(SHARING_SKIPLIST_EXTENSIONS), ';');
+	for(auto extension: extensions.getTokens())
 	{
 		Util::trim(extension);
 		const auto start = extension.find_first_not_of("*.");
