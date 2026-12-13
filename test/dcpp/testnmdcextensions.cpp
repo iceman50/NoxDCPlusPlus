@@ -380,4 +380,29 @@ TEST_F(NmdcExtensionTest, OnlyNumericAddressesAreConnectedTo) {
 	EXPECT_EQ(1u, connectionCount());
 }
 
+TEST_F(NmdcExtensionTest, HubFailoverAddressesDoNotReplaceTheUsersOrGiveUpEncryption) {
+	const string secureUrl = "nmdcs://ext.example.invalid:411";
+	FavoriteHubEntry entry;
+	entry.setServer(secureUrl);
+	FavoriteManager::getInstance()->addFavorite(entry);
+	auto& h = openHub(secureUrl);
+	auto favorite = FavoriteManager::getInstance()->getFavoriteHubEntry(secureUrl);
+	ASSERT_TRUE(favorite);
+
+	h.emulateCommand("$FailOver dchub://plain.example.com:411,backup.example.com:412,nmdcs://10.0.0.1:411,http://web.example.com:80,zero.example.com:0");
+	EXPECT_EQ(StringList { "nmdcs://backup.example.com:412" }, h.hubFailoverUrls);
+	EXPECT_EQ(StringList { "nmdcs://backup.example.com:412" }, favorite->getFailoverServers());
+
+	// The hub's list replaces its own earlier one, not the saved addresses.
+	h.emulateCommand("$FailOver nmdcs://other.example.com:413");
+	EXPECT_EQ(StringList { "nmdcs://other.example.com:413" }, h.hubFailoverUrls);
+	EXPECT_EQ(StringList { "nmdcs://backup.example.com:412" }, favorite->getFailoverServers());
+	h.emulateCommand("$FailOver ");
+	EXPECT_TRUE(h.hubFailoverUrls.empty());
+
+	EXPECT_TRUE(h.isDowngrade("dchub://elsewhere.example.com:411"));
+	EXPECT_TRUE(h.isDowngrade("elsewhere.example.com"));
+	EXPECT_FALSE(h.isDowngrade("NMDCS://elsewhere.example.com:411"));
+}
+
 } // namespace

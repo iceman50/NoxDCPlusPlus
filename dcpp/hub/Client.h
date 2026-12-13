@@ -125,6 +125,9 @@ public:
 	/** Whether going to target, at this hub's request, would give up the encryption of its address or of
 	the connection to it. */
 	bool isDowngrade(const string& target) const noexcept;
+	/** The addresses that the hub itself names for when it can't be reached (NMDC $FailOver); they are tried
+	after the user's own, and saved in the favorite hub when the user gave none. An empty list removes them. */
+	void setHubFailovers(const StringList& urls);
 
 	GETSET(Identity, hubIdentity, HubIdentity);
 	Identity& getHubIdentity() { return hubIdentity; }
@@ -222,6 +225,8 @@ private:
 	char separator;
 	bool secure;
 	StringList failoverUrls;
+	/** See setHubFailovers; kept while the client lives, across reconnects. */
+	StringList hubFailoverUrls;
 	StringSet attemptedHubUrls;
 	size_t failoverIndex;
 	bool usingFailover;

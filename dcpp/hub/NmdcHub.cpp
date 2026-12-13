@@ -62,7 +62,7 @@ bool hasEmbeddedNmdcCommand(const string& line, size_t start) noexcept {
 		"$HubName", "$Supports", "$UserCommand", "$Lock", "$Hello", "$ForceMove",
 		"$HubIsFull", "$ValidateDenide", "$UserIP", "$NickList", "$OpList", "$To:",
 		"$GetPass", "$BadPass", "$ZOn", "$ValidateNick", "$MyPass", "$Version", "$Key",
-		"$GetNickList"
+		"$GetNickList", "$FailOver"
 	};
 
 	for(const auto command: commands) {
@@ -666,6 +666,8 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 				return;
 			}
 		}
+	} else if(cmd == "$FailOver") {
+		onFailOver(param);
 	} else if(cmd == "$SR") {
 		SearchManager::getInstance()->onData(aLine);
 	} else if(cmd == "$HubName") {
@@ -758,7 +760,8 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 					"NoHello",
 					"UserIP2",
 					"TTHSearch",
-					"ZPipe0"
+					"ZPipe0",
+					"FailOver"
 				});
 			}
 
@@ -789,6 +792,8 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 			updated(u);
 		}
 	} else if(cmd == "$ForceMove") {
+		// Sent elsewhere: don't come back through the other addresses that this hub named.
+		setHubFailovers(StringList());
 		disconnect(false);
 		fire(ClientListener::Redirect(), this, param);
 	} else if(cmd == "$HubIsFull") {
@@ -970,6 +975,23 @@ void NmdcHub::connectToMe(const OnlineUser& aUser) {
 	string nick = fromUtf8(aUser.getIdentity().getNick());
 	ConnectionManager::getInstance()->nmdcExpect(nick, getMyNick(), getHubUrl());
 	send("$ConnectToMe " + nick + " " + localIp + ":" + ConnectionManager::getInstance()->getPort() + "|");
+}
+
+void NmdcHub::onFailOver(const string& param) {
+	StringList urls;
+	// The tokenizer has to outlive the loop: getTokens refers into it.
+	StringTokenizer<string> addresses(param, ',');
+	for(auto address: addresses.getTokens()) {
+		if(address.empty()) {
+			continue;
+		}
+		// An address without a protocol is one of the kind we use now.
+		if(address.find("://") == string::npos) {
+			address = (Client::isEncryptedUrl(getHubUrl()) ? "nmdcs://" : "dchub://") + address;
+		}
+		urls.push_back(address);
+	}
+	setHubFailovers(urls);
 }
 
 void NmdcHub::revConnectToMe(const OnlineUser& aUser) {

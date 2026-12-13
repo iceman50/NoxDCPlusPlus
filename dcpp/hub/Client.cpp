@@ -247,6 +247,30 @@ bool Client::isDowngrade(const string& target) const noexcept {
 	return (isEncryptedUrl(hubUrl) || isEncryptedUrl(connectionUrl)) && !isEncryptedUrl(target);
 }
 
+void Client::setHubFailovers(const StringList& urls) {
+	// A hub that lists more than this is not to be followed through all of them.
+	constexpr size_t maxHubFailovers = 10;
+
+	const bool adcClient = dynamic_cast<AdcHub*>(this) != nullptr;
+	StringList accepted;
+	for(const auto& url: urls) {
+		if(accepted.size() < maxHubFailovers && isValidFailoverUrl(url, adcClient, true) && !isDowngrade(url) &&
+			Util::stricmp(url, hubUrl) != 0 &&
+			std::none_of(accepted.begin(), accepted.end(), [&](const string& other) { return Util::stricmp(other, url) == 0; }))
+		{
+			accepted.push_back(url);
+		}
+	}
+	hubFailoverUrls = accepted;
+
+	if(!accepted.empty()) {
+		auto fav = FavoriteManager::getInstance()->getFavoriteHubEntry(getHubUrl());
+		if(fav && fav->getFailoverServers().empty()) {
+			FavoriteManager::getInstance()->setFailoverServers(getHubUrl(), accepted);
+		}
+	}
+}
+
 bool Client::setConnectionUrl(const string& hubURL, bool validateProtocol) {
 	const bool adcClient = dynamic_cast<AdcHub*>(this) != nullptr;
 	if(validateProtocol && !isValidFailoverUrl(hubURL, adcClient)) {
@@ -275,8 +299,10 @@ bool Client::setConnectionUrl(const string& hubURL, bool validateProtocol) {
 }
 
 bool Client::advanceFailoverUrl() {
-	while(failoverIndex < failoverUrls.size()) {
-		const string url = failoverUrls[failoverIndex++];
+	// The user's addresses first, then those the hub named.
+	while(failoverIndex < failoverUrls.size() + hubFailoverUrls.size()) {
+		const auto i = failoverIndex++;
+		const string url = i < failoverUrls.size() ? failoverUrls[i] : hubFailoverUrls[i - failoverUrls.size()];
 		if(hasAttemptedHubUrl(url)) {
 			continue;
 		}
