@@ -44,6 +44,78 @@ using std::vector;
 
 class SocketException;
 
+/** Limits how many connections hubs and their users can make us open to one address, so that a hub
+can't use its users to flood somebody else. */
+class NmdcConnectLimiter {
+public:
+	/** Connections to one address and port, and to one address, that may be opened in a WINDOW. */
+	static constexpr size_t PER_ENDPOINT = 10;
+	static constexpr size_t PER_ADDRESS = 40;
+	/** NAT traversal attempts, which each try to connect many times, per address. */
+	static constexpr size_t NAT_PER_ADDRESS = 10;
+	static constexpr uint64_t WINDOW = 60 * 1000;
+
+	enum Result {
+		ALLOWED,
+		/** Refused, and the first refusal for this address in the window: worth logging. */
+		REFUSED_FIRST,
+		REFUSED
+	};
+
+	Result add(const string& ip, const string& port, bool nat, uint64_t now) {
+		Lock l(cs);
+		auto& address = entry(ip, now);
+		auto& endpoint = entry(ip + ':' + port, now);
+		const bool refused = address.count >= PER_ADDRESS || endpoint.count >= PER_ENDPOINT ||
+			(nat && address.nat >= NAT_PER_ADDRESS);
+		if(refused) {
+			if(address.logged) {
+				return REFUSED;
+			}
+			address.logged = true;
+			return REFUSED_FIRST;
+		}
+		++address.count;
+		++endpoint.count;
+		if(nat) {
+			++address.nat;
+		}
+		return ALLOWED;
+	}
+
+	void expire(uint64_t now) {
+		Lock l(cs);
+		for(auto i = entries.begin(); i != entries.end();) {
+			if(now >= i->second.start + WINDOW) {
+				i = entries.erase(i);
+			} else {
+				++i;
+			}
+		}
+	}
+
+private:
+	struct Entry {
+		uint64_t start = 0;
+		size_t count = 0;
+		size_t nat = 0;
+		bool logged = false;
+	};
+
+	Entry& entry(const string& key, uint64_t now) {
+		auto& ret = entries[key];
+		if(ret.count == 0 || now >= ret.start + WINDOW) {
+			ret = Entry();
+			ret.start = now;
+		}
+		return ret;
+	}
+
+	// A reference to one entry stays valid while another is added.
+	unordered_map<string, Entry> entries;
+	CriticalSection cs;
+};
+
 class ConnectionQueueItem {
 public:
 	enum State {
@@ -244,6 +316,9 @@ public:
 	}
 
 	void nmdcConnect(const string& aServer, const string& aPort, const string& aMyNick, const string& hubUrl, const string& encoding);
+
+	/** Outgoing NMDC connections that have not finished their handshake, above which no more are started. */
+	static constexpr size_t MAX_PENDING_NMDC = 200;
 	void adcConnect(const OnlineUser& aUser, const string& aPort, const string& aToken, bool secure);
 	void adcConnect(const OnlineUser& aUser, const string& aPort, const string& localPort, BufferedSocket::NatRoles natRole, const string& aToken, bool secure);
 
@@ -331,6 +406,8 @@ private:
 
 	ExpectedMap expectedConnections;
 	RefusedConnections refusedConnections;
+	NmdcConnectLimiter connectLimiter;
+	std::atomic_bool pendingLimitLogged { false };
 
 	struct IncomingFloodState {
 		uint64_t windowStart = 0;

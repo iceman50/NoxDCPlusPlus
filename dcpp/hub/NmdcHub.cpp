@@ -628,9 +628,12 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 		if(j == string::npos) {
 			return;
 		}
-		string server = Socket::resolve(param.substr(i, j-i), AF_INET);
-		if(isProtectedIP(server))
+		// Only numeric addresses: a name that another user chose is not looked up.
+		const auto server = param.substr(i, j-i);
+		in_addr address = {};
+		if(::inet_pton(AF_INET, server.c_str(), &address) != 1 || isProtectedIP(server)) {
 			return;
+		}
 		if(j+1 >= param.size()) {
 			return;
 		}

@@ -726,6 +726,8 @@ void ConnectionManager::on(TimerManagerListener::Second, uint64_t aTick) noexcep
 
 void ConnectionManager::on(TimerManagerListener::Minute, uint64_t aTick) noexcept {
 	expectedConnections.expire(aTick);
+	connectLimiter.expire(aTick);
+	pendingLimitLogged = false;
 	logRefusedCounts(aTick);
 
 	vector<pair<string, CID>> tokenSnapshot;
@@ -918,6 +920,31 @@ void ConnectionManager::nmdcConnect(const string& aServer, const string& aPort, 
 	if(!Util::isSafePeerEndpoint(aServer, aPort, hubIp, allowPrivatePeers)) {
 		logUnsafeEndpoint(aServer, aPort, hubUrl);
 		return;
+	}
+
+	switch(connectLimiter.add(aServer, aPort, false, GET_TICK())) {
+		case NmdcConnectLimiter::ALLOWED:
+			break;
+		case NmdcConnectLimiter::REFUSED_FIRST:
+			LogManager::getInstance()->message(str(F_("Not connecting to %1%:%2% as the hub %3% asks: too many connections to that address in a minute") %
+				aServer % aPort % hubUrl), LogMessage::SEV_WARNING, _("Security"));
+			return;
+		case NmdcConnectLimiter::REFUSED:
+			return;
+	}
+
+	{
+		Lock l(cs);
+		const auto pending = std::count_if(userConnections.begin(), userConnections.end(), [](const UserConnection* c) {
+			return c->isSet(UserConnection::FLAG_NMDC) && !c->isSet(UserConnection::FLAG_INCOMING) && !c->isSet(UserConnection::FLAG_ASSOCIATED);
+		});
+		if(static_cast<size_t>(pending) >= MAX_PENDING_NMDC) {
+			if(!pendingLimitLogged.exchange(true)) {
+				LogManager::getInstance()->message(str(F_("Not connecting to %1%:%2% as the hub %3% asks: too many connections are still being set up") %
+					aServer % aPort % hubUrl), LogMessage::SEV_WARNING, _("Security"));
+			}
+			return;
+		}
 	}
 
 	UserConnection* uc = getConnection(true, false);
