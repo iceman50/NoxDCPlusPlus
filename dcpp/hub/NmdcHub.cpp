@@ -26,6 +26,7 @@
 #include <dcpp/connection/ConnectionManager.h>
 #include <dcpp/connectivity/ConnectivityManager.h>
 #include <dcpp/core/crypto/CryptoManager.h>
+#include <dcpp/protocol/ProtocolFeatures.h>
 #include <dcpp/core/header/format.h>
 #include <dcpp/search/SearchManager.h>
 #include <dcpp/share/ShareManager.h>
@@ -752,22 +753,7 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 			}
 
 			if(CryptoManager::getInstance()->isExtended(lock)) {
-				StringList features {
-					"UserCommand",
-					"NoGetINFO",
-					"NoHello",
-					"UserIP2",
-					"TTHSearch",
-					"ZPipe0",
-					"FailOver"
-				};
-				if(useTls()) {
-					features.push_back("TLS");
-				}
-				if(useChannels()) {
-					features.push_back("CCPM");
-				}
-				supports(features);
+				supports(ProtocolFeatures::nmdcHub());
 			}
 
 			key(CryptoManager::getInstance()->makeKey(lock));

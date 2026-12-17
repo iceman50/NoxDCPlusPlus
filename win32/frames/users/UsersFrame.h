@@ -21,13 +21,16 @@
 
 #include <dcpp/hub/ClientManagerListener.h>
 #include <dcpp/user/HintedUser.h>
+#include <set>
 #include <unordered_map>
+#include <vector>
 #include <dcpp/favorites/FavoriteManagerListener.h>
 #include <dcpp/queue/QueueManagerListener.h>
 #include <dcpp/transfer/upload/UploadManagerListener.h>
 
 #include <win32/components/ListFilter.h>
 #include <win32/frames/StaticFrame.h>
+#include <win32/frames/users/UserDetails.h>
 #include <win32/UserInfoBase.h>
 
 class UsersFrame :
@@ -145,11 +148,24 @@ private:
 	WidgetUsersPtr users;
 
 	GridPtr userInfo;
-	TextBoxPtr infoBox;
+	TablePtr infoTable;
 
-	/** The user and text that the details pane shows. */
+	/** One row of the details list: a line of the details, or the part of a value that didn't fit on the row before. */
+	struct InfoRow {
+		size_t line;
+		tstring label;
+		tstring value;
+	};
+
+	/** The user that the details pane shows, what is known about them, and the rows that makes. */
 	UserPtr infoUser;
-	tstring infoText;
+	UserDetails::Lines infoLines;
+	std::vector<InfoRow> infoRows;
+	/** The width that the values were wrapped to. */
+	int infoWrapWidth = 0;
+	dwt::FontPtr infoHeadingFont, infoHeadingBase;
+	/** What the list says when it has no rows. */
+	tstring infoEmpty;
 
 	ListFilter filter;
 
@@ -160,6 +176,15 @@ private:
 	void addUser(const UserPtr& aUser);
 	void updateUser(const UserPtr& aUser);
 	void updateUserInfo();
+	void fillInfo(bool sameUser, bool keepSelection);
+	void layoutInfo();
+	int infoLabelWidth(int width) const;
+	std::vector<tstring> wrapInfoValue(const tstring& value, int width) const;
+	LRESULT handleInfoDraw(NMLVCUSTOMDRAW& data);
+	void drawInfoHeading(const NMLVCUSTOMDRAW& data, const tstring& text, bool section, bool selected);
+	bool handleInfoKeyDown(int c);
+	bool handleInfoContextMenu(dwt::ScreenCoordinate pt);
+	void copyInfo(bool all);
 
 	void handleDescription();
 	void handleRemove();

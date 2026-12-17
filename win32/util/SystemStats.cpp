@@ -8,6 +8,7 @@
 #include <dcpp/core/io/File.h>
 #include <dcpp/core/io/db/SQLiteDB.h>
 #include <dcpp/core/version.h>
+#include <dcpp/protocol/ProtocolFeatures.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/transfer/download/DownloadManager.h>
 #include <dcpp/transfer/upload/UploadManager.h>
@@ -348,6 +349,17 @@ void addLibraries(Values& v) {
 	v.set("lib.zstd", ZSTD_versionString());
 }
 
+// What the program says it supports, as the code that sends it builds it.
+void addProtocol(Values& v) {
+	v.set("adc.supports.hub", ProtocolFeatures::join(ProtocolFeatures::adcHub()));
+	v.set("adc.supports.info", ProtocolFeatures::join(ProtocolFeatures::adcInfoTypical()));
+	v.set("adc.supports.client", ProtocolFeatures::join(ProtocolFeatures::adcClient(true)));
+	v.set("nmdc.supports.hub", ProtocolFeatures::join(ProtocolFeatures::nmdcHub()));
+	v.set("nmdc.supports.client", ProtocolFeatures::join(ProtocolFeatures::nmdcClient(false)));
+	v.set("nmdc.lock", tidy(ProtocolFeatures::nmdcLock()));
+	v.set("nmdc.pk", tidy(ProtocolFeatures::nmdcPk()));
+}
+
 void addNetwork(Values& v) {
 	const auto up = SETTING(TOTAL_UPLOAD), down = SETTING(TOTAL_DOWNLOAD);
 	v.set("net.session_up", bytes(Socket::getTotalUp()));
@@ -442,6 +454,7 @@ dcpp::StatsTemplate::Values collect() {
 	addSystem(v);
 	addStorage(v);
 	addLibraries(v);
+	addProtocol(v);
 	addNetwork(v);
 	return v;
 }

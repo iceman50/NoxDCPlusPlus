@@ -31,6 +31,7 @@
 #include <dcpp/queue/QueueManager.h>
 #include <dcpp/transfer/upload/UploadManager.h>
 #include <dcpp/connection/UserConnection.h>
+#include <dcpp/protocol/ProtocolFeatures.h>
 
 namespace dcpp {
 
@@ -196,22 +197,23 @@ ConnectionManager::ConnectionManager() :
 {
 	TimerManager::getInstance()->addListener(this);
 
-	features = {
-		UserConnection::FEATURE_MINISLOTS,
-		UserConnection::FEATURE_XML_BZLIST,
-		UserConnection::FEATURE_ADCGET,
-		UserConnection::FEATURE_TTHL,
-		UserConnection::FEATURE_TTHF
-	};
+}
 
-	adcFeatures = {
-		"AD" + UserConnection::FEATURE_ADC_BAS0,
-		"AD" + UserConnection::FEATURE_ADC_BASE,
-		"AD" + UserConnection::FEATURE_ADC_TIGR,
-		"AD" + UserConnection::FEATURE_ADC_BZIP,
-		"AD" + UserConnection::FEATURE_ADC_MCN1,
-		"AD" + UserConnection::FEATURE_ADC_CPMI
-	};
+bool ConnectionManager::getPeerProtocol(const UserPtr& user, PeerProtocol& peer) const {
+	return user && peerProtocols.get(user->getCID(), peer);
+}
+
+namespace {
+
+/** What an ADC connection says in its SUP: the features of ProtocolFeatures::adcClient, each with the "AD". */
+StringList adcClientSup(const UserConnection& connection) {
+	StringList ret;
+	for(const auto& feature: ProtocolFeatures::adcClient(connection.isPrivateTransferSecure())) {
+		ret.push_back("AD" + feature);
+	}
+	return ret;
+}
+
 }
 
 string ConnectionManager::makeToken() const {
@@ -1083,10 +1085,12 @@ void ConnectionManager::on(AdcCommand::SUP, UserConnection* aSource, const AdcCo
 	}
 
 	bool baseOk = false;
+	StringList announced;
 
 	for(auto& i: cmd.getParameters()) {
 		if(i.compare(0, 2, "AD") == 0) {
 			string feat = i.substr(2);
+			announced.push_back(feat);
 			if(feat == UserConnection::FEATURE_ADC_BASE || feat == UserConnection::FEATURE_ADC_BAS0) {
 				baseOk = true;
 				// ADC clients must support all these...
@@ -1120,18 +1124,11 @@ void ConnectionManager::on(AdcCommand::SUP, UserConnection* aSource, const AdcCo
 		return;
 	}
 
+	// The user is not known until the INF, which says whose it is.
+	aSource->setPeerFeatures(std::move(announced));
+
 	if(aSource->isSet(UserConnection::FLAG_INCOMING)) {
-		StringList defFeatures = adcFeatures;
-		if(SETTING(ENABLE_PRIVATE_SEND) && aSource->isPrivateTransferSecure())
-			defFeatures.push_back("AD" + UserConnection::FEATURE_ADC_PFT1);
-		if(SETTING(COMPRESS_TRANSFERS)) {
-			defFeatures.push_back("AD" + UserConnection::FEATURE_ZLIB_GET);
-			defFeatures.push_back("AD" + UserConnection::FEATURE_ZSTD_GET);
-		}
-		if(SETTING(ENABLE_RICH_TEXT)) {
-			defFeatures.push_back("AD" + UserConnection::FEATURE_ADC_RTF0);
-		}
-		aSource->sup(defFeatures);
+		aSource->sup(adcClientSup(*aSource));
 		aSource->setState(UserConnection::STATE_INF);
 	} else {
 		aSource->setState(UserConnection::STATE_INF);
@@ -1150,17 +1147,7 @@ void ConnectionManager::on(UserConnectionListener::Connected, UserConnection* aS
 		// Ref= tells the user which hub sent us, so that one flooded with connections can find the hub.
 		aSource->lock(CryptoManager::getInstance()->getLock(), CryptoManager::getInstance()->getPk() + "Ref=" + aSource->getHubUrl());
 	} else {
-		StringList defFeatures = adcFeatures;
-		if(SETTING(ENABLE_PRIVATE_SEND) && aSource->isPrivateTransferSecure())
-			defFeatures.push_back("AD" + UserConnection::FEATURE_ADC_PFT1);
-		if(SETTING(COMPRESS_TRANSFERS)) {
-			defFeatures.push_back("AD" + UserConnection::FEATURE_ZLIB_GET);
-			defFeatures.push_back("AD" + UserConnection::FEATURE_ZSTD_GET);
-		}
-		if(SETTING(ENABLE_RICH_TEXT)) {
-			defFeatures.push_back("AD" + UserConnection::FEATURE_ADC_RTF0);
-		}
-		aSource->sup(defFeatures);
+		aSource->sup(adcClientSup(*aSource));
 		aSource->send(AdcCommand(AdcCommand::SEV_SUCCESS, AdcCommand::SUCCESS, "Referrer").addParam("RF", aSource->getHubUrl()));
 	}
 	aSource->setState(UserConnection::STATE_SUPNICK);
@@ -1319,6 +1306,10 @@ void ConnectionManager::on(UserConnectionListener::CLock, UserConnection* aSourc
 		return;
 	}
 
+	if(const auto user = aSource->getUser()) {
+		peerProtocols.setLock(user->getCID(), aLock, aPk);
+	}
+
 	const bool channel = aSource->getChannelRole() == UserConnection::CHANNEL_CONNECTOR;
 	if(channel) {
 		if(!aSource->isSecure() || !SETTING(ENABLE_CCPM) || (SETTING(REQUIRE_PQ_PRIVATE) && !aSource->isPostQuantum())) {
@@ -1330,16 +1321,7 @@ void ConnectionManager::on(UserConnectionListener::CLock, UserConnection* aSourc
 	}
 
 	if( CryptoManager::getInstance()->isExtended(aLock) ) {
-		StringList defFeatures = features;
-		if(SETTING(COMPRESS_TRANSFERS)) {
-			defFeatures.push_back(UserConnection::FEATURE_ZLIB_GET);
-			defFeatures.push_back(UserConnection::FEATURE_ZSTD_GET);
-		}
-		if(channel) {
-			defFeatures.push_back("CCPM");
-		}
-
-		aSource->supports(defFeatures);
+		aSource->supports(ProtocolFeatures::nmdcClient(channel));
 	}
 
 	aSource->setState(UserConnection::STATE_DIRECTION);
@@ -1637,6 +1619,7 @@ void ConnectionManager::on(AdcCommand::INF, UserConnection* aSource, const AdcCo
 		putConnection(aSource);
 		return;
 	}
+	peerProtocols.setSupports(aSource->getUser()->getCID(), true, aSource->getPeerFeatures());
 
 	if(aSource->isMCN()) {
 		string connections;
@@ -2040,6 +2023,9 @@ void ConnectionManager::shutdown() {
 
 // UserConnectionListener
 void ConnectionManager::on(UserConnectionListener::Supports, UserConnection* conn, const StringList& feat) noexcept {
+	if(const auto user = conn->getUser()) {
+		peerProtocols.setSupports(user->getCID(), false, feat);
+	}
 	for(auto& i: feat) {
 		if(i == UserConnection::FEATURE_MINISLOTS) {
 			conn->setFlag(UserConnection::FLAG_SUPPORTS_MINISLOTS);

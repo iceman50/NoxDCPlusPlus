@@ -21,9 +21,12 @@
 #include <dcpp/user/HintedUser.h>
 #include <dcpp/util/Util.h>
 #include <win32/util/AppAppearance.h>
+#include <win32/util/ClipboardActions.h>
+#include <win32/util/ColorUtil.h>
 #include <win32/util/ControlSeeds.h>
 #include <win32/util/IconManager.h>
 #include <win32/util/UiFonts.h>
+#include <win32/components/KeyState.h>
 #include <win32/components/TableActions.h>
 #include <win32/components/TableLayout.h>
 #include <win32/util/UserPresentation.h>
@@ -38,11 +41,14 @@
 
 #include <dcpp/core/version.h>
 
+#include <dwt/Application.h>
+#include <dwt/Appearance.h>
 #include <dwt/widgets/Grid.h>
 #include <dwt/widgets/Label.h>
 #include <dwt/widgets/MessageBox.h>
 #include <dwt/widgets/Splitter.h>
 #include <dwt/widgets/SplitterContainer.h>
+#include <dwt/widgets/Table.h>
 #include <dwt/widgets/TextBox.h>
 
 #include <win32/dialog/ParamDlg.h>
@@ -73,154 +79,16 @@ static const TableLayout::ColumnInfo usersColumns[] = {
 	{ N_("CID"), 300, false }
 };
 
-struct FieldName {
-	string field;
-	tstring name;
-	tstring (*convert)(const string &val);
-};
-
-static tstring formatBytes(const string& val) {
-	return Text::toT(Util::formatBytes(val));
-}
-
-static tstring formatSpeed(const string& val) {
-	return Text::toT(str(F_("%1%/s") % Util::formatBytes(val)));
-}
-
-static tstring formatYes(const string&) {
-	return T_("Yes");
-}
-
-static tstring formatAway(const string& val) {
-	return val == "2" ? T_("Extended away") : T_("Yes");
-}
-
-static tstring formatClientType(const string& val) {
-	const auto type = Util::toInt(val);
-
-	tstring ret;
-	auto add = [&](Identity::ClientType flag, const tstring& name) {
-		if(type & flag) {
-			ret += (ret.empty() ? Util::emptyStringT : _T(", ")) + name;
-		}
-	};
-	add(Identity::CT_BOT, T_("Bot"));
-	add(Identity::CT_REGGED, T_("Registered"));
-	add(Identity::CT_OP, T_("Operator"));
-	add(Identity::CT_SU, T_("Super user"));
-	add(Identity::CT_OWNER, T_("Hub owner"));
-	add(Identity::CT_HUB, T_("Hub itself"));
-	add(Identity::CT_HIDDEN, T_("Hidden"));
-
-	return ret.empty() ? Text::toT(val) : ret;
-}
-
-/** The fields that one hub has about a user, a line each. */
-static tstring formatIdentity(const Identity& identity) {
-	// Built on first use rather than at startup, so that the labels are translated.
-	static const FieldName fields[] =
-	{
-		{ "NI", T_("Nick"), &Text::toT },
-		{ "AW", T_("Away"), &formatAway },
-		{ "DE", T_("Description"), &Text::toT },
-		{ "EM", T_("E-Mail"), &Text::toT },
-		{ "SS", T_("Shared bytes"), &formatBytes },
-		{ "SF", T_("Shared files"), &Text::toT },
-		{ "US", T_("Upload speed"), &formatSpeed },
-		{ "DS", T_("Download speed"), &formatSpeed },
-		{ "SL", T_("Total slots"), &Text::toT },
-		{ "FS", T_("Free slots"), &Text::toT },
-		{ "AS", T_("Speed limit for extra slots"), &formatSpeed },
-		{ "AM", T_("Minimum slots"), &Text::toT },
-		{ "HN", T_("Hubs (normal)"), &Text::toT },
-		{ "HR", T_("Hubs (registered)"), &Text::toT },
-		{ "HO", T_("Hubs (op)"), &Text::toT },
-		{ "I4", T_("IP (v4)"), &Text::toT },
-		{ "I6", T_("IP (v6)"), &Text::toT },
-		{ "U4", T_("Search port (v4)"), &Text::toT },
-		{ "U6", T_("Search port (v6)"), &Text::toT },
-		{ "SU", T_("Features"), &Text::toT },
-		{ "VE", T_("Application version"), &Text::toT },
-		{ "AP", T_("Application"), &Text::toT },
-		{ "ID", T_("CID"), &Text::toT },
-		{ "KP", T_("TLS Keyprint"), &Text::toT },
-		{ "CO", T_("Connection"), &Text::toT },
-		{ "CT", T_("Client type"), &formatClientType },
-		{ "OP", T_("Operator"), &formatYes },
-		{ "RG", T_("Registered"), &formatYes },
-		{ "BO", T_("Bot"), &formatYes },
-		{ "HU", T_("Hub itself"), &formatYes },
-		{ "HI", T_("Hidden"), &formatYes },
-		{ "TA", T_("Tag"), &Text::toT },
-		{ "LC", T_("Locale"), &Text::toT },
-		{ "RF", T_("Referrer"), &Text::toT }
-	};
-
-	auto info = identity.getInfo();
-	tstring ret;
-
-	for(auto& f: fields) {
-		auto i = info.find(f.field);
-		if(i != info.end()) {
-			ret += f.name + _T(": ") + f.convert(i->second) + _T("\r\n");
-			info.erase(i);
-		}
+/** The colors that the list shows its rows in: those of the content, as in the other lists of the program. */
+static void infoColors(HWND list, COLORREF& text, COLORREF& background) {
+	text = ListView_GetTextColor(list);
+	background = ListView_GetBkColor(list);
+	if(text == CLR_NONE) {
+		text = ::GetSysColor(COLOR_WINDOWTEXT);
 	}
-
-	// Fields of other clients that there is no name for.
-	for(auto& i: info) {
-		ret += Text::toT(i.first) + _T(": ") + Text::toT(i.second) + _T("\r\n");
+	if(background == CLR_NONE) {
+		background = ::GetSysColor(COLOR_WINDOW);
 	}
-
-	return ret;
-}
-
-/** The text of the details pane; empty when no hub has the user. */
-static tstring formatUserInfo(const UserPtr& user) {
-	// Every hub has its own nick, share, slots and address for a user, so they're kept apart.
-	vector<pair<string, Identity>> hubs;
-	{
-		auto lock = ClientManager::getInstance()->lock();
-		auto range = ClientManager::getInstance()->getOnlineUsers().equal_range(user->getCID());
-		for(auto i = range.first; i != range.second; ++i) {
-			hubs.emplace_back(i->second->getClient().getHubName(), i->second->getIdentity());
-		}
-	}
-	if(hubs.empty()) {
-		return tstring();
-	}
-
-	std::stable_sort(hubs.begin(), hubs.end(), [](const pair<string, Identity>& a, const pair<string, Identity>& b) {
-		return Util::stricmp(a.first, b.first) < 0;
-	});
-
-	tstring ret;
-	for(auto& hub: hubs) {
-		if(hubs.size() > 1) {
-			ret += _T("--- ") + Text::toT(hub.first) + _T(" ---\r\n");
-		}
-		ret += formatIdentity(hub.second);
-	}
-
-	auto queued = QueueManager::getInstance()->getQueued(user);
-	if(queued.first) {
-		ret += Text::toT("--- ") + T_("Pending downloads") + Text::toT(" ---\r\n");
-		ret += str(TF_("Queued files: %1%") % Text::toT(std::to_string(queued.first))) + Text::toT("\r\n");
-		ret += str(TF_("Queued bytes: %1%") % Text::toT(Util::formatBytes(queued.second))) + Text::toT("\r\n");
-	}
-
-	auto files = UploadManager::getInstance()->getWaitingUserFiles(user);
-	if(!files.empty()) {
-		ret += Text::toT("--- ") + T_("Pending uploads") + Text::toT(" ---\r\n");
-		if(const auto position = UploadManager::getInstance()->getQueuePosition(user)) {
-			ret += str(TF_("Queue position: %1%") % Text::toT(std::to_string(position))) + Text::toT("\r\n");
-		}
-		for(auto& i : files) {
-			ret += T_("Filename:") + Text::toT(" ") + Text::toT(i) + Text::toT("\r\n");
-		}
-	}
-
-	return ret;
 }
 
 UsersFrame::UsersFrame(TabViewPtr parent) :
@@ -229,7 +97,9 @@ grid(0),
 splitter(0),
 users(0),
 userInfo(0),
-infoBox(0),
+infoTable(0),
+infoHeadingFont(0),
+infoHeadingBase(0),
 filter(usersColumns, COLUMN_LAST, [this] { updateList(); })
 {
 	grid = addChild(Grid::Seed(2, 1));
@@ -276,10 +146,23 @@ filter(usersColumns, COLUMN_LAST, [this] { updateList(); })
 		userInfo->row(0).align = GridInfo::STRETCH;
 
 		auto group = userInfo->addChild(GroupBox::Seed(T_("User information")));
-		auto seed = ControlSeeds::textBox;
-		seed.style &= ~ES_AUTOHSCROLL;
-		seed.style |= ES_MULTILINE | WS_VSCROLL | ES_READONLY;
-		infoBox = group->addChild(seed);
+		// A list rather than a text box: the headings are drawn in a style of their own, and the rows can still be
+		// selected, copied and read by a screen reader.
+		auto seed = ControlSeeds::table;
+		seed.style &= ~WS_HSCROLL;
+		seed.style |= LVS_NOCOLUMNHEADER;
+		seed.lvStyle &= ~LVS_EX_HEADERDRAGDROP;
+		infoTable = group->addChild(seed);
+		infoTable->setHelpId(IDH_USERS_DETAILS);
+		addWidget(infoTable);
+		infoTable->addColumn(tstring(), 100);
+		infoTable->addColumn(tstring(), 100);
+		infoTable->onCustomDraw([this](NMLVCUSTOMDRAW& data) { return handleInfoDraw(data); });
+		infoTable->onKeyDown([this](int c) { return handleInfoKeyDown(c); });
+		infoTable->onContextMenu([this](dwt::ScreenCoordinate pt) { return handleInfoContextMenu(pt); });
+		infoTable->onSized([this](const dwt::SizedEvent&) { layoutInfo(); });
+		infoTable->onGetEmptyText([this] { return infoEmpty; });
+		infoEmpty = T_("Select a user to see their details");
 	}
 
 	{
@@ -513,33 +396,277 @@ void UsersFrame::updateUserInfo() {
 		return;
 	}
 
-	// Don't change the text while it is being selected with the mouse.
-	if(::GetCapture() == infoBox->handle()) {
+	// Don't change the rows while they are being selected with the mouse.
+	if(::GetCapture() == infoTable->handle()) {
 		return;
 	}
 
-	auto text = user ? formatUserInfo(user) : tstring();
-	if(text.empty()) {
-		text = T_("No information available");
-	}
-	if(user == infoUser && text == infoText) {
-		return;
-	}
-
-	// An update of the user already shown keeps the reader's place.
+	auto lines = UserDetails::collect(user);
 	const bool sameUser = user == infoUser;
-	const auto selection = infoBox->getCaretPosRange();
-	const auto firstLine = infoBox->getFirstVisibleLine();
-
-	infoUser = user;
-	infoText = std::move(text);
-
-	HoldRedraw hold { infoBox };
-	infoBox->setText(infoText);
-	if(sameUser) {
-		infoBox->setSelection(selection.first, selection.second);
-		infoBox->sendMessage(EM_LINESCROLL, 0, firstLine - infoBox->getFirstVisibleLine());
+	if(sameUser && lines == infoLines) {
+		return;
 	}
+
+	// An update of the user already shown keeps the reader's place, as long as the rows are the same ones.
+	const bool keepSelection = sameUser && lines.size() == infoLines.size();
+	infoUser = user;
+	infoLines = std::move(lines);
+	infoEmpty = user ? T_("No information available") : T_("Select a user to see their details");
+	fillInfo(sameUser, keepSelection);
+}
+
+int UsersFrame::infoLabelWidth(int width) const {
+	return std::max(80, std::min(width * 38 / 100, 220));
+}
+
+/** The text of a value in parts that each fit in a row, breaking after a space or a separator if there is one. */
+std::vector<tstring> UsersFrame::wrapInfoValue(const tstring& value, int width) const {
+	std::vector<tstring> parts;
+	if(value.empty() || width < 60) {
+		parts.push_back(value);
+		return parts;
+	}
+
+	const auto hdc = ::GetDC(infoTable->handle());
+	const auto old = ::SelectObject(hdc, reinterpret_cast<HFONT>(infoTable->sendMessage(WM_GETFONT)));
+	size_t pos = 0;
+	while(pos < value.size()) {
+		int fit = 0;
+		SIZE size { 0, 0 };
+		::GetTextExtentExPoint(hdc, value.c_str() + pos, static_cast<int>(value.size() - pos), width, &fit, nullptr, &size);
+		if(pos + static_cast<size_t>(fit) >= value.size()) {
+			parts.push_back(value.substr(pos));
+			break;
+		}
+
+		size_t cut = pos + static_cast<size_t>(std::max(fit, 1));
+		const auto separator = value.find_last_of(_T(" ,;/"), cut - 1);
+		if(separator != tstring::npos && separator >= pos && separator - pos >= static_cast<size_t>(fit) / 3) {
+			cut = separator + 1;
+		} else if(cut > pos + 1 && value[cut - 1] >= 0xD800 && value[cut - 1] < 0xDC00) {
+			// Not between the two halves of a character.
+			--cut;
+		}
+		auto part = value.substr(pos, cut - pos);
+		while(!part.empty() && part.back() == _T(' ')) {
+			part.pop_back();
+		}
+		parts.push_back(std::move(part));
+		pos = cut;
+		while(pos < value.size() && value[pos] == _T(' ')) {
+			++pos;
+		}
+	}
+	::SelectObject(hdc, old);
+	::ReleaseDC(infoTable->handle(), hdc);
+	return parts;
+}
+
+void UsersFrame::fillInfo(bool sameUser, bool keepSelection) {
+	const int width = infoTable->getClientSize().x;
+	if(width <= 0) {
+		// Not laid out yet; the layout fills it in.
+		return;
+	}
+
+	// What was selected and shown at the top, in terms of the lines, which outlast the rows.
+	std::set<size_t> selectedLines;
+	size_t topLine = 0;
+	if(sameUser) {
+		if(keepSelection) {
+			for(const auto row: infoTable->getSelection()) {
+				if(row < infoRows.size()) {
+					selectedLines.insert(infoRows[row].line);
+				}
+			}
+		}
+		const auto top = infoTable->getTopIndex();
+		if(top >= 0 && static_cast<size_t>(top) < infoRows.size()) {
+			topLine = infoRows[static_cast<size_t>(top)].line;
+		}
+	}
+
+	const int labelWidth = infoLabelWidth(width);
+	infoWrapWidth = width - labelWidth - 14;
+
+	infoRows.clear();
+	for(size_t i = 0; i < infoLines.size(); ++i) {
+		const auto& line = infoLines[i];
+		if(line.kind == UserDetails::Line::SECTION || line.kind == UserDetails::Line::SUBHEADING) {
+			infoRows.push_back({ i, line.label, tstring() });
+			continue;
+		}
+		bool first = true;
+		for(auto& part: wrapInfoValue(line.value, infoWrapWidth)) {
+			infoRows.push_back({ i, first ? line.label : tstring(), std::move(part) });
+			first = false;
+		}
+	}
+
+	HoldRedraw hold { infoTable };
+	infoTable->clear();
+	infoTable->setColumnWidth(0, labelWidth);
+	infoTable->setColumnWidth(1, std::max(20, width - labelWidth));
+
+	int topRow = -1;
+	for(size_t i = 0; i < infoRows.size(); ++i) {
+		const auto& row = infoRows[i];
+		// The kind of line is what the drawing goes by; a value's later rows have no label of their own.
+		infoTable->insert({ row.label, row.value }, static_cast<LPARAM>(infoLines[row.line].kind));
+		if(selectedLines.count(row.line)) {
+			ListView_SetItemState(infoTable->handle(), static_cast<int>(i), LVIS_SELECTED, LVIS_SELECTED);
+		}
+		if(topRow < 0 && row.line >= topLine) {
+			topRow = static_cast<int>(i);
+		}
+	}
+	if(sameUser && topRow > 0) {
+		// Scrolling down to the last row of a page and then back to the first leaves the first at the top.
+		infoTable->ensureVisible(std::min(static_cast<int>(infoRows.size()) - 1, topRow + infoTable->getCountPerPage() - 1));
+		infoTable->ensureVisible(topRow);
+	}
+}
+
+void UsersFrame::layoutInfo() {
+	const int width = infoTable->getClientSize().x;
+	if(width <= 0) {
+		return;
+	}
+	const int labelWidth = infoLabelWidth(width);
+	if(width - labelWidth - 14 == infoWrapWidth && !infoRows.empty()) {
+		infoTable->setColumnWidth(0, labelWidth);
+		infoTable->setColumnWidth(1, std::max(20, width - labelWidth));
+		return;
+	}
+	fillInfo(true, true);
+}
+
+LRESULT UsersFrame::handleInfoDraw(NMLVCUSTOMDRAW& data) {
+	const auto kind = static_cast<UserDetails::Line::Kind>(data.nmcd.lItemlParam);
+	const auto item = static_cast<int>(data.nmcd.dwItemSpec);
+	const auto selected = [&] {
+		return (ListView_GetItemState(infoTable->handle(), item, LVIS_SELECTED) & LVIS_SELECTED) != 0;
+	};
+
+	switch(data.nmcd.dwDrawStage) {
+	case CDDS_PREPAINT:
+		return CDRF_NOTIFYITEMDRAW;
+
+	case CDDS_ITEMPREPAINT:
+		if(kind == UserDetails::Line::SECTION || kind == UserDetails::Line::SUBHEADING) {
+			const auto text = infoTable->getText(static_cast<unsigned>(item), 0);
+			drawInfoHeading(data, text, kind == UserDetails::Line::SECTION, selected());
+			return CDRF_SKIPDEFAULT;
+		}
+		return CDRF_NOTIFYSUBITEMDRAW;
+
+	case CDDS_ITEMPREPAINT | CDDS_SUBITEM:
+		// Labels are quieter than what they label; of a feature it is what the code means that is.
+		if(!selected()) {
+			COLORREF text, background;
+			infoColors(infoTable->handle(), text, background);
+			const bool quiet = (data.iSubItem == 0) == (kind != UserDetails::Line::FEATURE);
+			data.clrText = quiet ? ColorUtil::blend(text, background, 62) : text;
+			data.clrTextBk = background;
+		}
+		return CDRF_NEWFONT;
+	}
+	return CDRF_DODEFAULT;
+}
+
+/** A title that spans the row, in the style of the cards of the Statistics window. */
+void UsersFrame::drawInfoHeading(const NMLVCUSTOMDRAW& data, const tstring& text, bool section, bool selected) {
+	if(!infoHeadingFont || infoHeadingBase != UiFonts::font) {
+		infoHeadingBase = UiFonts::font;
+		infoHeadingFont = UiFonts::font->makeBold();
+	}
+
+	const auto hdc = data.nmcd.hdc;
+	RECT row = data.nmcd.rc;
+	row.left = 0;
+	row.right = std::max<LONG>(row.right, infoTable->getClientSize().x);
+
+	COLORREF textColor, listBackground;
+	infoColors(infoTable->handle(), textColor, listBackground);
+	COLORREF highlight = ::GetSysColor(COLOR_HIGHLIGHT), highlightText = ::GetSysColor(COLOR_HIGHLIGHTTEXT);
+	const auto& appearance = dwt::Application::instance().getAppearance();
+	if(appearance.isManual()) {
+		const auto& palette = appearance.getPalette();
+		highlight = palette.accent;
+		highlightText = palette.highlightText;
+	}
+	const auto background = selected ? highlight : section ? ColorUtil::blend(textColor, listBackground, 9) : listBackground;
+	const auto foreground = selected ? highlightText : textColor;
+
+	const auto brush = ::CreateSolidBrush(background);
+	::FillRect(hdc, &row, brush);
+	::DeleteObject(brush);
+
+	if(section) {
+		const auto pen = ::CreatePen(PS_SOLID, 1, ColorUtil::blend(textColor, listBackground, 24));
+		const auto oldPen = ::SelectObject(hdc, pen);
+		::MoveToEx(hdc, row.left, row.bottom - 1, nullptr);
+		::LineTo(hdc, row.right, row.bottom - 1);
+		::SelectObject(hdc, oldPen);
+		::DeleteObject(pen);
+	}
+
+	const auto oldFont = ::SelectObject(hdc, infoHeadingFont->handle());
+	const auto oldMode = ::SetBkMode(hdc, TRANSPARENT);
+	const auto oldColor = ::SetTextColor(hdc, foreground);
+	RECT textRect = row;
+	textRect.left += 6;
+	textRect.right -= 6;
+	::DrawText(hdc, text.c_str(), static_cast<int>(text.size()), &textRect,
+		DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+	::SetTextColor(hdc, oldColor);
+	::SetBkMode(hdc, oldMode);
+	::SelectObject(hdc, oldFont);
+}
+
+bool UsersFrame::handleInfoKeyDown(int c) {
+	if(KeyState::isCtrl() && (c == 'C' || c == VK_INSERT)) {
+		copyInfo(!infoTable->hasSelected());
+		return true;
+	}
+	return false;
+}
+
+bool UsersFrame::handleInfoContextMenu(dwt::ScreenCoordinate pt) {
+	if(infoRows.empty()) {
+		return false;
+	}
+	if(pt.x() == -1 && pt.y() == -1) {
+		pt = infoTable->getContextMenuPos();
+	}
+
+	auto menu = addChild(ControlSeeds::menu);
+	menu->appendItem(T_("&Copy"), [this] { copyInfo(false); }, dwt::IconPtr(), infoTable->hasSelected());
+	menu->appendItem(T_("Copy &all"), [this] { copyInfo(true); });
+	menu->appendSeparator();
+	menu->appendItem(T_("Select &all"), [this] { infoTable->selectAll(); });
+	menu->open(pt);
+	return true;
+}
+
+/** The selected lines, or all of them, as text on the clipboard. A value that spans rows is one line. */
+void UsersFrame::copyInfo(bool all) {
+	std::set<size_t> wanted;
+	if(all) {
+		for(size_t i = 0; i < infoLines.size(); ++i) {
+			wanted.insert(i);
+		}
+	} else {
+		for(const auto row: infoTable->getSelection()) {
+			if(row < infoRows.size()) {
+				wanted.insert(infoRows[row].line);
+			}
+		}
+	}
+	if(wanted.empty()) {
+		return;
+	}
+	ClipboardActions::setClipboard(UserDetails::toText(infoLines, std::vector<size_t>(wanted.begin(), wanted.end())));
 }
 
 void UsersFrame::handleDescription() {

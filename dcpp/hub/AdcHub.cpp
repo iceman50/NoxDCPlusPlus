@@ -20,6 +20,7 @@
 #include <dcpp/hub/AdcHub.h>
 
 #include <dcpp/protocol/AdcCommand.h>
+#include <dcpp/protocol/ProtocolFeatures.h>
 #include <dcpp/bbs/BBSManager.h>
 #include <dcpp/message/ChatMessage.h>
 #include <dcpp/hub/ClientManager.h>
@@ -1509,24 +1510,9 @@ void AdcHub::infoImpl() {
 
 	addParam(lastInfoMap, c, "LC", Util::getIETFLang());
 
-	string su(SEGA_FEATURE);
-
 	if(CryptoManager::getInstance()->TLSOk()) {
-		su += "," + ADCS_FEATURE;
-		if(SETTING(ENABLE_CCPM)) {
-			su += "," + CCPM_FEATURE;
-			if(SETTING(ENABLE_PRIVATE_SEND) && isSecure())
-				su += string(",") + pft::FEATURE;
-		}
 		auto &kp = CryptoManager::getInstance()->getKeyprint();
 		addParam(lastInfoMap, c, "KP", CryptoManager::getInstance()->keyprintToString(kp));
-	}
-
-	if(SETTING(ENABLE_SUDP) && isSecure()) {
-		su += "," + SUDP_FEATURE;
-	}
-	if(SETTING(ENABLE_RICH_TEXT)) {
-		su += "," + RTF0_FEATURE;
 	}
 
 	const auto connectivity = getAdvertisedConnectivity(sock->isV6Valid(),
@@ -1534,24 +1520,12 @@ void AdcHub::infoImpl() {
 		get(HubSettings::Connection6) != SettingsManager::INCOMING_DISABLED);
 	const auto addV4 = connectivity.first;
 	const auto addV6 = connectivity.second;
-	
-	
-	if(addV4 && isActiveV4()) {
-		su += "," + TCP4_FEATURE;
-		su += "," + UDP4_FEATURE;
-	}
 
-	if(addV6 && isActiveV6()) {
-		su += "," + TCP6_FEATURE;
-		su += "," + UDP6_FEATURE;
-	}
+	const bool nat = (addV6 && !isActiveV6() && get(HubSettings::Connection6) != SettingsManager::INCOMING_DISABLED) ||
+		(addV4 && !isActiveV4() && get(HubSettings::Connection) != SettingsManager::INCOMING_DISABLED);
 
-	if ((addV6 && !isActiveV6() && get(HubSettings::Connection6) != SettingsManager::INCOMING_DISABLED) || 
-		(addV4 && !isActiveV4() && get(HubSettings::Connection) != SettingsManager::INCOMING_DISABLED)) {
-		su += "," + NAT0_FEATURE;
-	}
-
-	addParam(lastInfoMap, c, "SU", su);
+	addParam(lastInfoMap, c, "SU", ProtocolFeatures::join(
+		ProtocolFeatures::adcInfo(isSecure(), addV4 && isActiveV4(), addV6 && isActiveV6(), nat), ","));
 	
 	appendConnectivity(lastInfoMap, c, addV4, addV6);
 
@@ -1754,22 +1728,10 @@ void AdcHub::on(Connected c) noexcept {
 	}
 
 	AdcCommand cmd(AdcCommand::CMD_SUP, AdcCommand::TYPE_HUB);
-	cmd.addParam(BAS0_SUPPORT).addParam(BASE_SUPPORT).addParam(TIGR_SUPPORT);
+	for(const auto& feature: ProtocolFeatures::adcHub()) {
+		cmd.addParam("AD" + feature);
+	}
 
-	if(SETTING(HUB_USER_COMMANDS)) {
-		cmd.addParam(UCM0_SUPPORT);
-	}
-	if(SETTING(SEND_BLOOM)) {
-		cmd.addParam(BLO0_SUPPORT);
-	}
-	
-	cmd.addParam(ZLIF_SUPPORT);
-	cmd.addParam(HBRI_SUPPORT);
-	if(SETTING(ENABLE_RICH_TEXT)) {
-		cmd.addParam(RTF0_SUPPORT);
-	}
-	cmd.addParam(BBS0_SUPPORT);
-	
 	send(cmd);
 }
 

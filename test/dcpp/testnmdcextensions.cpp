@@ -656,6 +656,45 @@ TEST_F(NmdcExtensionTest, TheSideThatConnectsAnnouncesTheChannel) {
 	EXPECT_TRUE(sentLike(peerOut, "$Error ", "|")) << print(peerOut);
 }
 
+TEST_F(NmdcExtensionTest, WhatTheirClientSaysAboutItselfIsKept) {
+	openHub();
+	auto& bob = addUser("Bob", withTls);
+	PeerProtocol peer;
+	EXPECT_FALSE(manager->getPeerProtocol(bob.getUser(), peer));
+	EXPECT_FALSE(manager->getPeerProtocol(UserPtr(), peer));
+
+	auto uc = connection(true, false);
+	uc->setFlag(UserConnection::FLAG_PM);
+	uc->setChannelRole(UserConnection::CHANNEL_CONNECTOR);
+	uc->setChannelPeer("Bob");
+	manager->on(UserConnectionListener::MyNick(), uc, string("Bob"));
+	manager->on(UserConnectionListener::CLock(), uc, string("EXTENDEDPROTOCOLABCABCABCABCABCABC"),
+		string("DCPLUSPLUS0.883Ref=") + hubUrl);
+	ASSERT_TRUE(manager->getPeerProtocol(bob.getUser(), peer));
+	EXPECT_FALSE(peer.adc);
+	EXPECT_EQ("EXTENDEDPROTOCOLABCABCABCABCABCABC", peer.lock);
+	EXPECT_EQ("DCPLUSPLUS0.883", peer.pk);
+	EXPECT_EQ(hubUrl, peer.referrer);
+	EXPECT_TRUE(peer.supports.empty());
+
+	manager->on(UserConnectionListener::Supports(), uc, StringList { "MiniSlots", "ADCGet", "TTHF", "bad\r\nfeature" });
+	ASSERT_TRUE(manager->getPeerProtocol(bob.getUser(), peer));
+	EXPECT_EQ((vector<string> { "MiniSlots", "ADCGet", "TTHF", "bad??feature" }), peer.supports);
+	EXPECT_NE(0, peer.seen);
+
+	// Another connection starts over: a client without extensions has no features.
+	auto second = connection(true, false);
+	second->setFlag(UserConnection::FLAG_PM);
+	second->setChannelRole(UserConnection::CHANNEL_CONNECTOR);
+	second->setChannelPeer("Bob");
+	manager->on(UserConnectionListener::MyNick(), second, string("Bob"));
+	manager->on(UserConnectionListener::CLock(), second, string("NOTEXTENDED"), string("Other"));
+	ASSERT_TRUE(manager->getPeerProtocol(bob.getUser(), peer));
+	EXPECT_EQ("Other", peer.pk);
+	EXPECT_EQ("", peer.referrer);
+	EXPECT_TRUE(peer.supports.empty());
+}
+
 TEST_F(NmdcExtensionTest, TheSideThatAskedTakesTheChannel) {
 	openHub();
 	auto& bob = addUser("Bob", withTls);

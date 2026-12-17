@@ -35,6 +35,7 @@
 #include <dcpp/core/Singleton.h>
 #include <dcpp/core/timer/TimerManager.h>
 #include <dcpp/connection/UserConnectionListener.h>
+#include <dcpp/protocol/PeerProtocol.h>
 
 namespace dcpp {
 
@@ -506,6 +507,9 @@ public:
 	const string& getPort() const;
 	const string& getSecurePort() const;
 
+	/** What a user's client said about itself when it connected to us or we to it; false when it hasn't. */
+	bool getPeerProtocol(const UserPtr& user, PeerProtocol& peer) const;
+
 private:
 
 	class Server : public Thread {
@@ -537,8 +541,8 @@ private:
 	/** All active connections */
 	UserConnectionList userConnections;
 
-	StringList features;
-	StringList adcFeatures;
+	/** What the clients of the users who connected to us said about themselves. */
+	PeerProtocols peerProtocols;
 
 	struct TokenInfo {
 		CID cid;

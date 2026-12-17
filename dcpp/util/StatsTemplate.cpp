@@ -414,7 +414,14 @@ const vector<StatsTemplate::Token>& StatsTemplate::tokens() {
 		{ "drive.note", "\" (removable)\" for a removable drive, else nothing (repeats for each drive)" },
 		{ "drives.free", "free space of all listed drives" },
 		{ "drives.total", "size of all listed drives" },
-		{ "drives.count", "number of listed drives" }
+		{ "drives.count", "number of listed drives" },
+		{ "adc.supports.hub", "features this program tells ADC hubs it supports (SUP)" },
+		{ "adc.supports.info", "features in the SU field of the INF it sends to ADC hubs, as for an average connection" },
+		{ "adc.supports.client", "features it tells ADC users it supports when they connect" },
+		{ "nmdc.supports.hub", "features it tells NMDC hubs it supports ($Supports)" },
+		{ "nmdc.supports.client", "features it tells NMDC users it supports when they connect" },
+		{ "nmdc.lock", "the $Lock that NMDC users get from it" },
+		{ "nmdc.pk", "the Pk that NMDC users get from it, usually the name and version of the client" }
 	};
 	return list;
 }

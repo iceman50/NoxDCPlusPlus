@@ -41,6 +41,9 @@ COLORREF modRed(COLORREF col, int16_t mod);
 COLORREF modGreen(COLORREF col, int16_t mod);
 COLORREF modBlue(COLORREF col, int16_t mod);
 
+/** The color that is `foregroundPercent` percent of `foreground` and the rest of `background`. */
+COLORREF blend(COLORREF foreground, COLORREF background, unsigned foregroundPercent);
+
 }
 
 #endif

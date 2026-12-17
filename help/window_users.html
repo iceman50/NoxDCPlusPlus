@@ -51,10 +51,12 @@
 
 <h2>Details pane (right)</h2>
 <p cshelp="IDH_USERS_DETAILS">
-	This pane shows you all the available details sent by the DC client of the selected user. The number of records shown can heavily depend on what kind of user selected, what protocol it uses, etc... For example you can get the most information from an ADC client user while the amount of available information from a hub bot is usually very small.
-	When the user is on several hubs, the details from each hub are listed under its name, as the nick, share, slots and address can differ between hubs.
+	This pane shows what is known about the selected user, in sections: who the user is, then what each hub says about the user, what the user's client said when it connected to you or you to it, and what is waiting between you.
+	When the user is on several hubs, the details from each hub are listed under its name, as the nick, share, slots and address can differ between hubs. For each hub the pane also says in plain words whether the user can be reached (active or passive), whether connections can be encrypted, whether NAT traversal works and where the user is, and it lists the features the user's client announced to the hub, each with what it means.
+	The <em>Client connections</em> section shows what the user's client told you when it connected to you or you to it: the protocol, for an NMDC client its <untranslated>$Lock</untranslated> and <untranslated>Pk</untranslated> (which is often the name and version of the client) and the hub that sent the user to you, and the features the client supports. This is only learned from a connection, and it is kept until the program closes, so a user you have not connected with yet shows "Not yet".
+	Pending downloads and uploads from the user, with your place in the upload queue, are at the end.
 	The pane follows changes while the user stays selected.
-	The content displayed in the pane is selectable and there's a right click menu function which allows you to select all the data and / or to copy the selection to the clipboard.
+	You can select rows, and Ctrl+C or the right click menu copies them as text; <em>Copy all</em> copies everything the pane shows.
 </p>
 
 <h2>Filters (bottom)</h2>

@@ -147,4 +147,13 @@ COLORREF modBlue(COLORREF col, int16_t mod) {
 	return RGB(r, g, b);
 }
 
+COLORREF blend(COLORREF foreground, COLORREF background, unsigned foregroundPercent) {
+	auto mix = [foregroundPercent](BYTE foregroundPart, BYTE backgroundPart) {
+		return static_cast<BYTE>((foregroundPart * foregroundPercent + backgroundPart * (100 - foregroundPercent)) / 100);
+	};
+	return RGB(mix(GetRValue(foreground), GetRValue(background)),
+		mix(GetGValue(foreground), GetGValue(background)),
+		mix(GetBValue(foreground), GetBValue(background)));
+}
+
 } // namespace ColorUtil

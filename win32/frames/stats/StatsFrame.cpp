@@ -19,6 +19,7 @@
 #include "stdafx.h"
 #include <dcpp/util/Util.h>
 #include <win32/util/AppAppearance.h>
+#include <win32/util/ColorUtil.h>
 #include <win32/util/UiFonts.h>
 
 #include <win32/frames/stats/StatsFrame.h>
@@ -58,15 +59,6 @@ tstring formatLimit(int limit) {
 
 int64_t clampByteCount(uint64_t bytes) {
 	return static_cast<int64_t>(std::min<uint64_t>(bytes, INT64_MAX));
-}
-
-COLORREF blendColor(COLORREF foreground, COLORREF background, unsigned foregroundPercent) {
-	auto blend = [foregroundPercent](BYTE foregroundPart, BYTE backgroundPart) {
-		return static_cast<BYTE>((foregroundPart * foregroundPercent + backgroundPart * (100 - foregroundPercent)) / 100);
-	};
-	return RGB(blend(GetRValue(foreground), GetRValue(background)),
-		blend(GetGValue(foreground), GetGValue(background)),
-		blend(GetBValue(foreground), GetBValue(background)));
 }
 
 tstring formatField(const string& value) {
@@ -216,12 +208,12 @@ void StatsFrame::updateColors() {
 	setFont(UiFonts::font);
 	headingFont = UiFonts::font->makeBold();
 	backgroundBrush = dwt::BrushPtr(new dwt::Brush(AppAppearance::bgColor));
-	cardBrush = dwt::BrushPtr(new dwt::Brush(blendColor(AppAppearance::textColor, AppAppearance::bgColor, 4)));
-	graphBrush = dwt::BrushPtr(new dwt::Brush(blendColor(AppAppearance::textColor, AppAppearance::bgColor, 3)));
-	borderPen = dwt::PenPtr(new dwt::Pen(blendColor(AppAppearance::textColor, AppAppearance::bgColor, 24)));
+	cardBrush = dwt::BrushPtr(new dwt::Brush(ColorUtil::blend(AppAppearance::textColor, AppAppearance::bgColor, 4)));
+	graphBrush = dwt::BrushPtr(new dwt::Brush(ColorUtil::blend(AppAppearance::textColor, AppAppearance::bgColor, 3)));
+	borderPen = dwt::PenPtr(new dwt::Pen(ColorUtil::blend(AppAppearance::textColor, AppAppearance::bgColor, 24)));
 	upPen = dwt::PenPtr(new dwt::Pen(SETTING(UPLOAD_BG_COLOR), dwt::Pen::Solid, 2));
 	downPen = dwt::PenPtr(new dwt::Pen(SETTING(DOWNLOAD_BG_COLOR), dwt::Pen::Solid, 2));
-	secondaryTextColor = blendColor(AppAppearance::textColor, AppAppearance::bgColor, 62);
+	secondaryTextColor = ColorUtil::blend(AppAppearance::textColor, AppAppearance::bgColor, 62);
 }
 
 void StatsFrame::draw(dwt::Canvas& canvas, const dwt::Rectangle& rect) {
@@ -429,10 +421,10 @@ void StatsFrame::drawGraph(dwt::Canvas& canvas, const dwt::Rectangle& rect) {
 
 void StatsFrame::drawPlot(dwt::Canvas& canvas, const dwt::Rectangle& plot, int timeStep, int scale) {
 	const auto scaled = [scale](long value) { return value * scale; };
-	dwt::Pen plotBorder(blendColor(AppAppearance::textColor, AppAppearance::bgColor, 24), dwt::Pen::Solid, scale);
-	dwt::Pen plotGrid(blendColor(AppAppearance::textColor, AppAppearance::bgColor, 18), dwt::Pen::Solid, scale);
-	dwt::Pen downloadGlow(blendColor(SETTING(DOWNLOAD_BG_COLOR), AppAppearance::bgColor, 38), dwt::Pen::Solid, scaled(5));
-	dwt::Pen uploadGlow(blendColor(SETTING(UPLOAD_BG_COLOR), AppAppearance::bgColor, 38), dwt::Pen::Solid, scaled(5));
+	dwt::Pen plotBorder(ColorUtil::blend(AppAppearance::textColor, AppAppearance::bgColor, 24), dwt::Pen::Solid, scale);
+	dwt::Pen plotGrid(ColorUtil::blend(AppAppearance::textColor, AppAppearance::bgColor, 18), dwt::Pen::Solid, scale);
+	dwt::Pen downloadGlow(ColorUtil::blend(SETTING(DOWNLOAD_BG_COLOR), AppAppearance::bgColor, 38), dwt::Pen::Solid, scaled(5));
+	dwt::Pen uploadGlow(ColorUtil::blend(SETTING(UPLOAD_BG_COLOR), AppAppearance::bgColor, 38), dwt::Pen::Solid, scaled(5));
 	dwt::Pen downloadLine(SETTING(DOWNLOAD_BG_COLOR), dwt::Pen::Solid, scaled(2));
 	dwt::Pen uploadLine(SETTING(UPLOAD_BG_COLOR), dwt::Pen::Solid, scaled(2));
 

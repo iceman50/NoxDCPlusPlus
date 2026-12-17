@@ -272,6 +272,8 @@ public:
 	// The $MyNick of an incoming NMDC connection whose nick is expected from more than one hub, until its
 	// $Lock tells which hub it comes from.
 	GETSET(string, pendingNick, PendingNick);
+	// The features of the SUP of an ADC connection, until its INF tells whose they are.
+	GETSET(StringList, peerFeatures, PeerFeatures);
 	// An NMDC chat channel: our part, the peer's nick as the hub knows it, and the attempt that asked for it.
 	GETSET(NmdcChannel, channelRole, ChannelRole);
 	GETSET(string, channelPeer, ChannelPeer);

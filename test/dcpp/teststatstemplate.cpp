@@ -67,6 +67,13 @@ Values realistic() {
 	v.set("drives.free", "101 GiB");
 	v.set("drives.total", "202 GiB");
 	v.set("drives.count", "2");
+	v.set("adc.supports.hub", "BAS0 BASE TIGR ZLIF HBRI BBS0");
+	v.set("adc.supports.info", "SEGA ADC0 CCPM TCP4 UDP4");
+	v.set("adc.supports.client", "BAS0 BASE TIGR BZIP MCN1 CPMI");
+	v.set("nmdc.supports.hub", "UserCommand NoGetINFO NoHello UserIP2 TTHSearch ZPipe0 FailOver");
+	v.set("nmdc.supports.client", "MiniSlots XmlBZList ADCGet TTHL TTHF");
+	v.set("nmdc.lock", "EXTENDEDPROTOCOLABCABCABCABCABCABC");
+	v.set("nmdc.pk", "NOXDCPLUSPLUS0.1.19");
 	return v;
 }
 
@@ -270,6 +277,15 @@ TEST_F(teststatstemplate, every_built_in_template_uses_only_known_names_and_leav
 			EXPECT_TRUE(values.single.count(name)) << name;
 		}
 	}
+}
+
+TEST_F(teststatstemplate, a_report_can_tell_what_the_client_supports) {
+	const string file = "[stats]\nADC hubs: %[adc.supports.hub]\nADC users: %[adc.supports.client]\nINF: %[adc.supports.info]\n"
+		"NMDC hubs: %[nmdc.supports.hub]\nNMDC users: %[nmdc.supports.client]\nLock %[nmdc.lock] Pk %[nmdc.pk]\n";
+	EXPECT_EQ(render("stats", false, file),
+		"ADC hubs: BAS0 BASE TIGR ZLIF HBRI BBS0\nADC users: BAS0 BASE TIGR BZIP MCN1 CPMI\nINF: SEGA ADC0 CCPM TCP4 UDP4\n"
+		"NMDC hubs: UserCommand NoGetINFO NoHello UserIP2 TTHSearch ZPipe0 FailOver\nNMDC users: MiniSlots XmlBZList ADCGet TTHL TTHF\n"
+		"Lock EXTENDEDPROTOCOLABCABCABCABCABCABC Pk NOXDCPLUSPLUS0.1.19");
 }
 
 TEST_F(teststatstemplate, rich_reports_are_valid_markdown_that_can_be_sent_as_rtf0) {
