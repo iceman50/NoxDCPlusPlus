@@ -147,11 +147,11 @@ private:
 	GridPtr userInfo;
 	TextBoxPtr infoBox;
 
+	/** The user and text that the details pane shows. */
+	UserPtr infoUser;
 	tstring infoText;
 
 	ListFilter filter;
-
-	int selected;
 
 	static dwt::ImageListPtr userIcons;
 

@@ -30,6 +30,7 @@
 #include <win32/frames/users/UsersFrame.h>
 
 #include <dcpp/favorites/FavoriteManager.h>
+#include <dcpp/hub/Client.h>
 #include <dcpp/hub/ClientManager.h>
 #include <dcpp/queue/QueueManager.h>
 #include <dcpp/transfer/upload/UploadManager.h>
@@ -86,37 +87,141 @@ static tstring formatSpeed(const string& val) {
 	return Text::toT(str(F_("%1%/s") % Util::formatBytes(val)));
 }
 
-static const FieldName fields[] =
-{
-	{ "NI", T_("Nick"), &Text::toT },
-	{ "AW", T_("Away"), &Text::toT },
-	{ "DE", T_("Description"), &Text::toT },
-	{ "EM", T_("E-Mail"), &Text::toT },
-	{ "SS", T_("Shared bytes"), &formatBytes },
-	{ "SF", T_("Shared files"), &Text::toT },
-	{ "US", T_("Upload speed"), &formatSpeed },
-	{ "DS", T_("Download speed"), &formatSpeed },
-	{ "SL", T_("Total slots"), &Text::toT },
-	{ "FS", T_("Free slots"), &Text::toT },
-	{ "HN", T_("Hubs (normal)"), &Text::toT },
-	{ "HR", T_("Hubs (registered)"), &Text::toT },
-	{ "HO", T_("Hubs (op)"), &Text::toT },
-	{ "I4", T_("IP (v4)"), &Text::toT },
-	{ "I6", T_("IP (v6)"), &Text::toT },
-	{ "U4", T_("Search port (v4)"), &Text::toT },
-	{ "U6", T_("Search port (v6)"), &Text::toT },
-	{ "SU", T_("Features"), &Text::toT },
-	{ "VE", T_("Application version"), &Text::toT },
-	{ "AP", T_("Application"), &Text::toT },
-	{ "ID", T_("CID"), &Text::toT },
-	{ "KP", T_("TLS Keyprint"), &Text::toT },
-	{ "CO", T_("Connection"), &Text::toT },
-	{ "CT", T_("Client type"), &Text::toT },
-	{ "TA", T_("Tag"), &Text::toT },
-	{ "LC", T_("Locale"), &Text::toT },
+static tstring formatYes(const string&) {
+	return T_("Yes");
+}
 
-	{ "", _T(""), 0 }
-};
+static tstring formatAway(const string& val) {
+	return val == "2" ? T_("Extended away") : T_("Yes");
+}
+
+static tstring formatClientType(const string& val) {
+	const auto type = Util::toInt(val);
+
+	tstring ret;
+	auto add = [&](Identity::ClientType flag, const tstring& name) {
+		if(type & flag) {
+			ret += (ret.empty() ? Util::emptyStringT : _T(", ")) + name;
+		}
+	};
+	add(Identity::CT_BOT, T_("Bot"));
+	add(Identity::CT_REGGED, T_("Registered"));
+	add(Identity::CT_OP, T_("Operator"));
+	add(Identity::CT_SU, T_("Super user"));
+	add(Identity::CT_OWNER, T_("Hub owner"));
+	add(Identity::CT_HUB, T_("Hub itself"));
+	add(Identity::CT_HIDDEN, T_("Hidden"));
+
+	return ret.empty() ? Text::toT(val) : ret;
+}
+
+/** The fields that one hub has about a user, a line each. */
+static tstring formatIdentity(const Identity& identity) {
+	// Built on first use rather than at startup, so that the labels are translated.
+	static const FieldName fields[] =
+	{
+		{ "NI", T_("Nick"), &Text::toT },
+		{ "AW", T_("Away"), &formatAway },
+		{ "DE", T_("Description"), &Text::toT },
+		{ "EM", T_("E-Mail"), &Text::toT },
+		{ "SS", T_("Shared bytes"), &formatBytes },
+		{ "SF", T_("Shared files"), &Text::toT },
+		{ "US", T_("Upload speed"), &formatSpeed },
+		{ "DS", T_("Download speed"), &formatSpeed },
+		{ "SL", T_("Total slots"), &Text::toT },
+		{ "FS", T_("Free slots"), &Text::toT },
+		{ "AS", T_("Speed limit for extra slots"), &formatSpeed },
+		{ "AM", T_("Minimum slots"), &Text::toT },
+		{ "HN", T_("Hubs (normal)"), &Text::toT },
+		{ "HR", T_("Hubs (registered)"), &Text::toT },
+		{ "HO", T_("Hubs (op)"), &Text::toT },
+		{ "I4", T_("IP (v4)"), &Text::toT },
+		{ "I6", T_("IP (v6)"), &Text::toT },
+		{ "U4", T_("Search port (v4)"), &Text::toT },
+		{ "U6", T_("Search port (v6)"), &Text::toT },
+		{ "SU", T_("Features"), &Text::toT },
+		{ "VE", T_("Application version"), &Text::toT },
+		{ "AP", T_("Application"), &Text::toT },
+		{ "ID", T_("CID"), &Text::toT },
+		{ "KP", T_("TLS Keyprint"), &Text::toT },
+		{ "CO", T_("Connection"), &Text::toT },
+		{ "CT", T_("Client type"), &formatClientType },
+		{ "OP", T_("Operator"), &formatYes },
+		{ "RG", T_("Registered"), &formatYes },
+		{ "BO", T_("Bot"), &formatYes },
+		{ "HU", T_("Hub itself"), &formatYes },
+		{ "HI", T_("Hidden"), &formatYes },
+		{ "TA", T_("Tag"), &Text::toT },
+		{ "LC", T_("Locale"), &Text::toT },
+		{ "RF", T_("Referrer"), &Text::toT }
+	};
+
+	auto info = identity.getInfo();
+	tstring ret;
+
+	for(auto& f: fields) {
+		auto i = info.find(f.field);
+		if(i != info.end()) {
+			ret += f.name + _T(": ") + f.convert(i->second) + _T("\r\n");
+			info.erase(i);
+		}
+	}
+
+	// Fields of other clients that there is no name for.
+	for(auto& i: info) {
+		ret += Text::toT(i.first) + _T(": ") + Text::toT(i.second) + _T("\r\n");
+	}
+
+	return ret;
+}
+
+/** The text of the details pane; empty when no hub has the user. */
+static tstring formatUserInfo(const UserPtr& user) {
+	// Every hub has its own nick, share, slots and address for a user, so they're kept apart.
+	vector<pair<string, Identity>> hubs;
+	{
+		auto lock = ClientManager::getInstance()->lock();
+		auto range = ClientManager::getInstance()->getOnlineUsers().equal_range(user->getCID());
+		for(auto i = range.first; i != range.second; ++i) {
+			hubs.emplace_back(i->second->getClient().getHubName(), i->second->getIdentity());
+		}
+	}
+	if(hubs.empty()) {
+		return tstring();
+	}
+
+	std::stable_sort(hubs.begin(), hubs.end(), [](const pair<string, Identity>& a, const pair<string, Identity>& b) {
+		return Util::stricmp(a.first, b.first) < 0;
+	});
+
+	tstring ret;
+	for(auto& hub: hubs) {
+		if(hubs.size() > 1) {
+			ret += _T("--- ") + Text::toT(hub.first) + _T(" ---\r\n");
+		}
+		ret += formatIdentity(hub.second);
+	}
+
+	auto queued = QueueManager::getInstance()->getQueued(user);
+	if(queued.first) {
+		ret += Text::toT("--- ") + T_("Pending downloads") + Text::toT(" ---\r\n");
+		ret += str(TF_("Queued files: %1%") % Text::toT(std::to_string(queued.first))) + Text::toT("\r\n");
+		ret += str(TF_("Queued bytes: %1%") % Text::toT(Util::formatBytes(queued.second))) + Text::toT("\r\n");
+	}
+
+	auto files = UploadManager::getInstance()->getWaitingUserFiles(user);
+	if(!files.empty()) {
+		ret += Text::toT("--- ") + T_("Pending uploads") + Text::toT(" ---\r\n");
+		if(const auto position = UploadManager::getInstance()->getQueuePosition(user)) {
+			ret += str(TF_("Queue position: %1%") % Text::toT(std::to_string(position))) + Text::toT("\r\n");
+		}
+		for(auto& i : files) {
+			ret += T_("Filename:") + Text::toT(" ") + Text::toT(i) + Text::toT("\r\n");
+		}
+	}
+
+	return ret;
+}
 
 UsersFrame::UsersFrame(TabViewPtr parent) :
 BaseType(parent, T_("Users"), IDH_USERS, IDI_USERS, false),
@@ -125,8 +230,7 @@ splitter(0),
 users(0),
 userInfo(0),
 infoBox(0),
-filter(usersColumns, COLUMN_LAST, [this] { updateList(); }),
-selected(-1)
+filter(usersColumns, COLUMN_LAST, [this] { updateList(); })
 {
 	grid = addChild(Grid::Seed(2, 1));
 	grid->column(0).mode = GridInfo::FILL;
@@ -399,67 +503,43 @@ void UsersFrame::updateUser(const UserPtr& aUser) {
 }
 
 void UsersFrame::updateUserInfo() {
-	auto prevSelected = selected;
-	selected = users->countSelected() == 1 ? users->getSelected() : -1;
-	if(selected == prevSelected)
-		return;
-
-	infoText.clear();
-	infoBox->setText(T_("No information available"));
-
-	if(users->countSelected() != 1) {
+	UserPtr user;
+	if(users->countSelected() == 1) {
+		if(auto sel = users->getSelectedData()) {
+			user = sel->getUser();
+		}
+	}
+	if(!user && !infoUser) {
 		return;
 	}
 
-	auto sel = users->getSelectedData();
-	if(!sel) {
+	// Don't change the text while it is being selected with the mouse.
+	if(::GetCapture() == infoBox->handle()) {
 		return;
 	}
 
-	auto user = sel->getUser();
-	auto idents = ClientManager::getInstance()->getIdentities(user);
-	if(idents.empty()) {
+	auto text = user ? formatUserInfo(user) : tstring();
+	if(text.empty()) {
+		text = T_("No information available");
+	}
+	if(user == infoUser && text == infoText) {
 		return;
 	}
 
-	auto info = idents[0].getInfo();
-	for(size_t i = 1; i < idents.size(); ++i) {
-		for(auto& j: idents[i].getInfo()) {
-			info[j.first] = j.second;
-		}
-	}
+	// An update of the user already shown keeps the reader's place.
+	const bool sameUser = user == infoUser;
+	const auto selection = infoBox->getCaretPosRange();
+	const auto firstLine = infoBox->getFirstVisibleLine();
 
-	for(auto f = fields; !f->field.empty(); ++f) {
-		auto i = info.find(f->field);
-		if(i != info.end()) {
-			infoText += f->name + Text::toT(": ") + f->convert(i->second) + Text::toT(" \r\n");
-			info.erase(i);
-		}
-	}
+	infoUser = user;
+	infoText = std::move(text);
 
-	for(auto& i: info) {
-		infoText += Text::toT(i.first) + Text::toT(": ") + Text::toT(i.second) + Text::toT("\r\n");
-	}
-
-	auto queued = QueueManager::getInstance()->getQueued(user);
-	if(queued.first) {
-		infoText += Text::toT("--- ") + T_("Pending downloads") + Text::toT(" ---\r\n");
-		infoText += str(TF_("Queued files: %1%") % Text::toT(std::to_string(queued.first))) + Text::toT("\r\n");
-		infoText += str(TF_("Queued bytes: %1%") % Text::toT(Util::formatBytes(queued.second))) + Text::toT("\r\n");
-	}
-
-	auto files = UploadManager::getInstance()->getWaitingUserFiles(user);
-	if(!files.empty()) {
-		infoText += Text::toT("--- ") + T_("Pending uploads") + Text::toT(" ---\r\n");
-		if(const auto position = UploadManager::getInstance()->getQueuePosition(user)) {
-			infoText += str(TF_("Queue position: %1%") % Text::toT(std::to_string(position))) + Text::toT("\r\n");
-		}
-		for(auto& i : files) {
-			infoText += T_("Filename:") + Text::toT(" ") + Text::toT(i) + Text::toT("\r\n");
-		}
-	}
-
+	HoldRedraw hold { infoBox };
 	infoBox->setText(infoText);
+	if(sameUser) {
+		infoBox->setSelection(selection.first, selection.second);
+		infoBox->sendMessage(EM_LINESCROLL, 0, firstLine - infoBox->getFirstVisibleLine());
+	}
 }
 
 void UsersFrame::handleDescription() {
