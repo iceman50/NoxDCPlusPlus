@@ -31,11 +31,16 @@ void handleDblClicks(dwt::TextBoxBase* box);
 void addHashItems(dwt::Menu* menu, const dcpp::TTHValue& tth, const dwt::tstring& filename, int64_t size);
 void copyMagnet(const dcpp::TTHValue& hash, const dwt::tstring& file, int64_t size);
 std::string makeMagnet(const dcpp::TTHValue& hash, const std::string& file, int64_t size);
-void searchAny(const dwt::tstring& search);
-void searchHash(const dcpp::TTHValue& hash);
+/** Searches in the hub at hubUrl, or in every hub when that is empty. */
+void searchAny(const dwt::tstring& search, const std::string& hubUrl = dcpp::Util::emptyString);
+void searchHash(const dcpp::TTHValue& hash, const std::string& hubUrl = dcpp::Util::emptyString);
 void searchHub(const dwt::tstring& url);
 bool parseLink(const dwt::tstring& str, bool followExternal = true);
-void addSearchMenu(dwt::Menu* menu, dwt::tstring& searchText, const std::string& hash = dcpp::Util::emptyString);
+/** Opens a magnet link that was found in the hub at hubUrl, so that it is searched for there.
+@return whether the link was a magnet link; other links are left to the caller. */
+bool openMagnet(const dwt::tstring& str, std::string hubUrl);
+void addSearchMenu(dwt::Menu* menu, dwt::tstring& searchText, const std::string& hash = dcpp::Util::emptyString,
+	const std::string& hubUrl = dcpp::Util::emptyString);
 inline bool checkTTH(const dwt::tstring& text) { return text.size() == 39 && dcpp::Encoder::isBase32(dcpp::Text::fromT(text)); }
 }
 

@@ -94,8 +94,9 @@ public:
 	/** Add a file to the queue. */
 	void add(const string& aTarget, int64_t aSize, const TTHValue& root, const HintedUser& aUser,
 		int aFlags = 0, bool addBad = true);
-	/** Queue known magnet metadata without inventing a source user. */
-	void addMagnet(const string& target, int64_t size, const TTHValue& root);
+	/** Queue known magnet metadata without inventing a source user. The search for its first
+	sources goes to the hub at hubUrl, or to every hub when that is empty. */
+	void addMagnet(const string& target, int64_t size, const TTHValue& root, const string& hubUrl = Util::emptyString);
 
 	/** Add a user's filelist to the queue. */
 	void addList(const HintedUser& HintedUser, int aFlags, const string& aInitialDir = Util::emptyString);

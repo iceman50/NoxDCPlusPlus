@@ -645,7 +645,7 @@ void HubFrame::enterImpl(const tstring& s) {
 		if(PluginManager::getInstance()->onChatCommand(client, Text::fromT(s))) {
 			// Plugins, chat commands
 
-		} else if(ChatCommands::checkCommand(cmd, param, msg, status, thirdPerson, richText)) {
+		} else if(ChatCommands::checkCommand(cmd, param, msg, status, thirdPerson, richText, url)) {
 			if(!msg.empty()) {
 				if(richText) {
 					// A report written in Markdown (/stats rtf): same checks as /rtf.
@@ -1869,7 +1869,7 @@ bool HubFrame::handleChatLink(const tstring& link) {
 		return true;
 	}
 
-	return false;
+	return LinkActions::openMagnet(link, url);
 }
 
 bool HubFrame::handleChatContextMenu(dwt::ScreenCoordinate pt) {
@@ -1888,7 +1888,7 @@ bool HubFrame::handleChatContextMenu(dwt::ScreenCoordinate pt) {
 
 	auto menu = chat->getMenu(searchText);
 	
-	LinkActions::addSearchMenu(menu.get(), searchText);
+	LinkActions::addSearchMenu(menu.get(), searchText, Util::emptyString, url);
 	
 	menu->setTitle(escapeMenu(getText()), getParent()->getIcon(this));
 

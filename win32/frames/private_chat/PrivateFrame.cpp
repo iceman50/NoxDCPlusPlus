@@ -452,6 +452,7 @@ lastMessageTime(time(NULL))
 	createChat(this);
 	chat->setHelpId(IDH_PM_CHAT);
 	addWidget(chat);
+	chat->onLink([this](const tstring& link) { return LinkActions::openMagnet(link, replyTo.getUser().hint); });
 	chat->onContextMenu([this](const dwt::ScreenCoordinate &sc) { return handleChatContextMenu(sc); });
 	chat->onFocus([this] { sendSeenIfActive(); });
 
@@ -1164,7 +1165,7 @@ void PrivateFrame::enterImpl(const tstring& s) {
 		if(PluginManager::getInstance()->onChatCommandPM(replyTo.getUser(), Text::fromT(s))) {
 			// Plugins, chat commands
 
-		} else if(ChatCommands::checkCommand(cmd, param, message, status, thirdPerson, richText)) {
+		} else if(ChatCommands::checkCommand(cmd, param, message, status, thirdPerson, richText, replyTo.getUser().hint)) {
 			if(!message.empty()) {
 				if(richText) {
 					// A report written in Markdown (/stats rtf): same route checks as /rtf, and never queued.
@@ -1380,7 +1381,7 @@ bool PrivateFrame::handleChatContextMenu(dwt::ScreenCoordinate pt) {
 		menu->appendSeparator();
 	}
 
-	LinkActions::addSearchMenu(menu.get(), searchText);
+	LinkActions::addSearchMenu(menu.get(), searchText, Util::emptyString, replyTo.getUser().hint);
 
 	menu->setTitle(escapeMenu(getText()), getParent()->getIcon(this));
 

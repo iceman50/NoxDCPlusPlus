@@ -596,7 +596,7 @@ void QueueManager::add(const string& aTarget, int64_t aSize, const TTHValue& roo
 	addFile(aTarget, aSize, root, aUser, aFlags, addBad);
 }
 
-void QueueManager::addMagnet(const string& target, int64_t size, const TTHValue& root) {
+void QueueManager::addMagnet(const string& target, int64_t size, const TTHValue& root, const string& hubUrl) {
 	if(size < 0 || !root) throw QueueException(_("The magnet link needs a valid file hash and size"));
 	if(size == 0) {
 		TigerTree empty;
@@ -605,8 +605,15 @@ void QueueManager::addMagnet(const string& target, int64_t size, const TTHValue&
 		if(SETTING(SKIP_ZERO_BYTE)) throw QueueException(_("Empty file downloads are disabled in settings"));
 	}
 	addFile(target, size, root, HintedUser(), 0, false);
-	if(size > 0) SearchManager::getInstance()->search(root.toBase32(), 0,
-		SearchManager::TYPE_TTH, SearchManager::SIZE_DONTCARE, "magnet");
+	if(size == 0) return;
+	if(hubUrl.empty()) {
+		SearchManager::getInstance()->search(root.toBase32(), 0,
+			SearchManager::TYPE_TTH, SearchManager::SIZE_DONTCARE, "magnet");
+	} else {
+		StringList hubs { hubUrl };
+		SearchManager::getInstance()->search(hubs, root.toBase32(), 0,
+			SearchManager::TYPE_TTH, SearchManager::SIZE_DONTCARE, "magnet", StringList());
+	}
 }
 
 /**

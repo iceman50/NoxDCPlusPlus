@@ -18,6 +18,7 @@
 #include <win32/components/KeyState.h>
 #include <win32/components/TableLayout.h>
 #include <win32/util/ClipboardActions.h>
+#include <win32/util/LinkActions.h>
 
 #include <win32/frames/bbs/BBSFrame.h>
 
@@ -237,6 +238,7 @@ BBSFrame::BBSFrame(TabViewPtr parent, string&& aUrl, HubFrame* aHubFrame) :
 		documentView = dwt::WidgetCreator<RichTextBox>::create(documentGrid, seed);
 		AppAppearance::setColor(documentView);
 		documentView->setTextLimit(static_cast<int>(BBSManager::MAX_DOCUMENT_SIZE * 2));
+		documentView->onLink([this](const tstring& link) { return LinkActions::openMagnet(link, url); });
 		documentGrid->setWidget(documentView, 2, 0);
 		addWidget(documentView);
 	}

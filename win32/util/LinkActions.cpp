@@ -63,16 +63,81 @@ string makeMagnet(const TTHValue& aHash, const string& aFile, int64_t size) {
 	return ret + "&dn=" + Util::encodeURI(aFile);
 }
 
-void searchAny(const tstring& aSearch) {
-	SearchFrame::openWindow(UiServices::mainWindow->getTabView(), aSearch, SearchManager::TYPE_ANY);
+void searchAny(const tstring& aSearch, const string& hubUrl) {
+	SearchFrame::openWindow(UiServices::mainWindow->getTabView(), aSearch, SearchManager::TYPE_ANY, Text::toT(hubUrl));
 }
 
-void searchHash(const TTHValue& aHash) {
-	SearchFrame::openWindow(UiServices::mainWindow->getTabView(), Text::toT(aHash.toBase32()), SearchManager::TYPE_TTH);
+void searchHash(const TTHValue& aHash, const string& hubUrl) {
+	SearchFrame::openWindow(UiServices::mainWindow->getTabView(), Text::toT(aHash.toBase32()), SearchManager::TYPE_TTH, Text::toT(hubUrl));
 }
 
 void searchHub(const tstring& aUrl) {
 	SearchFrame::openWindow(UiServices::mainWindow->getTabView(), Util::emptyStringT, SearchManager::TYPE_ANY, aUrl);
+}
+
+namespace {
+
+bool isMagnet(const string& url) {
+	return Util::strnicmp(url.c_str(), "magnet:", 7) == 0;
+}
+
+/** Asks what to do with a magnet link, unless the choice was remembered, and does it. Searches go
+to the hub at hubUrl, or to every hub when that is empty. */
+void handleMagnet(const string& url, const string& hubUrl) {
+	Magnet::Metadata metadata;
+	if(!Magnet::parseUri(url, metadata)) {
+		dwt::MessageBox(UiServices::mainWindow).show(
+			T_("This magnet link has invalid file information or contains neither a supported file hash nor search keywords."),
+			T_("MAGNET Link detected"), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
+		return;
+	}
+	auto directory = SETTING(DOWNLOAD_DIRECTORY);
+	if(directory.empty()) directory = Util::getPath(Util::PATH_DOWNLOADS);
+	if(!directory.empty() && directory.back() != PATH_SEPARATOR) directory += PATH_SEPARATOR;
+	auto target = directory + metadata.suggestedName();
+	const auto stored = SETTING(MAGNET_ACTION);
+	bool ask = SETTING(MAGNET_ASK) ||
+		(stored != SettingsManager::MAGNET_AUTO_SEARCH && stored != SettingsManager::MAGNET_AUTO_DOWNLOAD) ||
+		(stored == SettingsManager::MAGNET_AUTO_DOWNLOAD && !metadata.canDownload());
+	auto action = stored == SettingsManager::MAGNET_AUTO_DOWNLOAD ? MagnetDlg::Action::Download : MagnetDlg::Action::Search;
+	bool remember = false;
+	for(;;) {
+		if(ask) {
+			MagnetDlg dialog(UiServices::mainWindow, metadata, target, !hubUrl.empty());
+			if(dialog.run() != IDOK) return;
+			action = dialog.getAction();
+			target = dialog.getTarget();
+			remember = dialog.rememberChoice();
+		}
+		try {
+			if(action == MagnetDlg::Action::Download) {
+				QueueManager::getInstance()->addMagnet(target, metadata.size, TTHValue(metadata.hash), hubUrl);
+			} else if(action == MagnetDlg::Action::Search) {
+				if(!metadata.hash.empty()) searchHash(TTHValue(metadata.hash), hubUrl);
+				else searchAny(Text::toT(metadata.key), hubUrl);
+			} else return;
+			if(remember) {
+				SettingsManager::getInstance()->set(SettingsManager::MAGNET_ASK, false);
+				SettingsManager::getInstance()->set(SettingsManager::MAGNET_ACTION,
+					action == MagnetDlg::Action::Download ? SettingsManager::MAGNET_AUTO_DOWNLOAD : SettingsManager::MAGNET_AUTO_SEARCH);
+			}
+			return;
+		} catch(const Exception& e) {
+			dwt::MessageBox(UiServices::mainWindow).show(Text::toT(e.getError()), T_("Unable to open magnet link"),
+				dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
+			ask = true;
+		}
+	}
+}
+
+} // unnamed namespace
+
+bool openMagnet(const tstring& str, string hubUrl) {
+	auto url = Text::fromT(str);
+	Util::sanitizeUrl(url);
+	if(!isMagnet(url)) return false;
+	handleMagnet(url, hubUrl);
+	return true;
 }
 
 bool parseLink(const tstring& str, bool followExternal) {
@@ -94,51 +159,9 @@ bool parseLink(const tstring& str, bool followExternal) {
 		return true;
 	}
 
-	if(Util::strnicmp(url.c_str(), "magnet:", 7) == 0) {
-		Magnet::Metadata metadata;
-		if(!Magnet::parseUri(url, metadata)) {
-			dwt::MessageBox(UiServices::mainWindow).show(
-				T_("This magnet link has invalid file information or contains neither a supported file hash nor search keywords."),
-				T_("MAGNET Link detected"), dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
-			return true;
-		}
-		auto directory = SETTING(DOWNLOAD_DIRECTORY);
-		if(directory.empty()) directory = Util::getPath(Util::PATH_DOWNLOADS);
-		if(!directory.empty() && directory.back() != PATH_SEPARATOR) directory += PATH_SEPARATOR;
-		auto target = directory + metadata.suggestedName();
-		const auto stored = SETTING(MAGNET_ACTION);
-		bool ask = SETTING(MAGNET_ASK) ||
-			(stored != SettingsManager::MAGNET_AUTO_SEARCH && stored != SettingsManager::MAGNET_AUTO_DOWNLOAD) ||
-			(stored == SettingsManager::MAGNET_AUTO_DOWNLOAD && !metadata.canDownload());
-		auto action = stored == SettingsManager::MAGNET_AUTO_DOWNLOAD ? MagnetDlg::Action::Download : MagnetDlg::Action::Search;
-		bool remember = false;
-		for(;;) {
-			if(ask) {
-				MagnetDlg dialog(UiServices::mainWindow, metadata, target);
-				if(dialog.run() != IDOK) return true;
-				action = dialog.getAction();
-				target = dialog.getTarget();
-				remember = dialog.rememberChoice();
-			}
-			try {
-				if(action == MagnetDlg::Action::Download) {
-					QueueManager::getInstance()->addMagnet(target, metadata.size, TTHValue(metadata.hash));
-				} else if(action == MagnetDlg::Action::Search) {
-					if(!metadata.hash.empty()) searchHash(TTHValue(metadata.hash));
-					else searchAny(Text::toT(metadata.key));
-				} else return true;
-				if(remember) {
-					SettingsManager::getInstance()->set(SettingsManager::MAGNET_ASK, false);
-					SettingsManager::getInstance()->set(SettingsManager::MAGNET_ACTION,
-						action == MagnetDlg::Action::Download ? SettingsManager::MAGNET_AUTO_DOWNLOAD : SettingsManager::MAGNET_AUTO_SEARCH);
-				}
-				return true;
-			} catch(const Exception& e) {
-				dwt::MessageBox(UiServices::mainWindow).show(Text::toT(e.getError()), T_("Unable to open magnet link"),
-					dwt::MessageBox::BOX_OK, dwt::MessageBox::BOX_ICONEXCLAMATION);
-				ask = true;
-			}
-		}
+	if(isMagnet(url)) {
+		handleMagnet(url, Util::emptyString);
+		return true;
 	}
 
 	if(followExternal)
@@ -174,7 +197,7 @@ bool parseLink(const tstring& str, bool followExternal) {
 	return false;
 }
 
-void addSearchMenu(Menu* menu, tstring& searchText, const string& hash) {
+void addSearchMenu(Menu* menu, tstring& searchText, const string& hash, const string& hubUrl) {
 	Util::trim(searchText);
 	if (searchText.empty() && hash.empty()) { return; }
 
@@ -183,13 +206,14 @@ void addSearchMenu(Menu* menu, tstring& searchText, const string& hash) {
 	if (!searchText.empty()) {
 		auto disp = dwt::util::escapeMenu(searchText);
 		dwt::util::cutStr(disp, 50);
-		menu->appendItem(str(TF_("Search Hubs for \"%1%\"") % disp), [=] { searchAny(searchText.substr(0, MAX_PATH)); });
+		auto label = hubUrl.empty() ? str(TF_("Search Hubs for \"%1%\"") % disp) : str(TF_("Search this hub for \"%1%\"") % disp);
+		menu->appendItem(label, [=] { searchAny(searchText.substr(0, MAX_PATH), hubUrl); });
 	}
 
 	string searchTTH = hash.empty() && checkTTH(searchText) ? Text::fromT(searchText) : hash;
 
 	if (!searchTTH.empty()) {
-		menu->appendItem(T_("Search by TTH"), [=] { searchHash(TTHValue(searchTTH)); });
+		menu->appendItem(T_("Search by TTH"), [=] { searchHash(TTHValue(searchTTH), hubUrl); });
 	}
 }
 

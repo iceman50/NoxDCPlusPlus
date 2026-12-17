@@ -79,7 +79,7 @@ static const map<tstring, tstring> cmdMap = {
 	{_T("/me"),										  T_("Speak as a third person.")},
 	{_T("/slots #"),								  T_("Sets the current number of upload slots to the number you specify. If this is less than the current number of slots, no uploads are cancelled.")},
 	{_T("/dslots #"),								  T_("Sets the current number of download slots to the number you specify. If this is less than the current number of slots, no downloads are cancelled.")},
-	{_T("/search <string>"),						  T_("Opens a new search window with the specified search string. It does not automatically send the search.")},
+	{_T("/search <string>"),						  T_("Opens a new search window and searches for the specified string in this hub. In a private message, it searches the hub that the messages go through. You can select more hubs in the search window.")},
 	{_T("/clear [lines to keep]"),					  T_("Clears the current window of all text. Optionally, you can specify how many of the latest (most recent) lines should be kept.")},
 	{_T("/dc++"),									  T_("Sends a random NoxDC++ advertising message to the chat, including a link to the NoxDC++ homepage and the version number.")},
 	{_T("/away [message]"),							  T_("Sets Away status. New private message windows will be responded to, once, with the message you specified, or the default away message configured in the Personal information settings page.")},
@@ -211,7 +211,7 @@ bool checkCommand(tstring& cmd, tstring& param, tstring& message, tstring& statu
 	return handled;
 }
 
-bool checkCommand(tstring& cmd, tstring& param, tstring& message, tstring& status, bool& thirdPerson, bool& richText) {
+bool checkCommand(tstring& cmd, tstring& param, tstring& message, tstring& status, bool& thirdPerson, bool& richText, const string& hubUrl) {
 	string::size_type i = cmd.find(' ');
 	if(i != string::npos) {
 		param = cmd.substr(i + 1);
@@ -261,7 +261,7 @@ bool checkCommand(tstring& cmd, tstring& param, tstring& message, tstring& statu
 		}
 	} else if(Util::stricmp(cmd.c_str(), _T("search")) == 0) {
 		if(!param.empty()) {
-			SearchFrame::openWindow(UiServices::mainWindow->getTabView(), param, SearchManager::TYPE_ANY);
+			SearchFrame::openWindow(UiServices::mainWindow->getTabView(), param, SearchManager::TYPE_ANY, Text::toT(hubUrl));
 		} else {
 			status = T_("Specify a search string");
 		}

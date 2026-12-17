@@ -203,6 +203,11 @@ private:
 
 	SearchManager::TypeModes initialType;
 
+	/** The hub this window was opened to search in; empty for a search in all hubs. */
+	const string hubScope;
+	/** The hubs that the current search was sent to. */
+	StringList searchedHubs;
+
 	static TStringList lastSearches;
 
 	size_t droppedResults;
@@ -271,7 +276,7 @@ private:
 	virtual void on(ClientUpdated, Client* c) noexcept;
 	virtual void on(ClientDisconnected, Client* c) noexcept;
 
-	void onHubAdded(HubInfo* info, bool defaultHubState = true);
+	void onHubAdded(HubInfo* info);
 	void onHubChanged(HubInfo* info);
 	void onHubRemoved(HubInfo* info);
 };

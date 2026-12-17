@@ -32,8 +32,8 @@ using dwt::Grid;
 using dwt::GridInfo;
 using dwt::Label;
 
-MagnetDlg::MagnetDlg(dwt::Widget* parent, const Magnet::Metadata& metadata_, const string& target_) :
-	GridDialog(parent, 560), metadata(metadata_), target(target_) {
+MagnetDlg::MagnetDlg(dwt::Widget* parent, const Magnet::Metadata& metadata_, const string& target_, bool hubOnly_) :
+	GridDialog(parent, 560), metadata(metadata_), target(target_), hubOnly(hubOnly_) {
 	onInitDialog([this] { return handleInitDialog(); });
 }
 
@@ -53,9 +53,10 @@ bool MagnetDlg::handleInitDialog() {
 		grid->row(row).align = GridInfo::STRETCH;
 		grid->row(row).size = bounds.bottom - bounds.top;
 	};
-	wrappedLabel(0, metadata.hash.empty() ?
-		T_("This magnet link contains search keywords. Search connected hubs for matching files.") :
-		T_("Search for this file or add it to the download queue. Downloads start when a matching source is found."));
+	wrappedLabel(0, !metadata.hash.empty() ?
+		T_("Search for this file or add it to the download queue. Downloads start when a matching source is found.") :
+		hubOnly ? T_("This magnet link contains search keywords. Search this hub for matching files.") :
+		T_("This magnet link contains search keywords. Search connected hubs for matching files."));
 
 	auto details = grid->addChild(Grid::Seed(3, 2));
 	details->column(1).mode = GridInfo::FILL;

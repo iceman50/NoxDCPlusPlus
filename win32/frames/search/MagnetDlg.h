@@ -25,7 +25,8 @@
 class MagnetDlg : public GridDialog {
 public:
 	enum class Action { Cancel, Search, Download };
-	MagnetDlg(dwt::Widget* parent, const dcpp::Magnet::Metadata& metadata, const string& target);
+	/** @param hubOnly whether the search will be sent only to the hub the link was found in */
+	MagnetDlg(dwt::Widget* parent, const dcpp::Magnet::Metadata& metadata, const string& target, bool hubOnly = false);
 	Action getAction() const { return action; }
 	const string& getTarget() const { return target; }
 	bool rememberChoice() const { return remembered; }
@@ -33,6 +34,7 @@ public:
 private:
 	dcpp::Magnet::Metadata metadata;
 	string target;
+	bool hubOnly;
 	Action action = Action::Cancel;
 	bool remembered = false;
 	TextBoxPtr destination = nullptr;

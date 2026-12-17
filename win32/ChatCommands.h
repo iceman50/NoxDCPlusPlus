@@ -24,8 +24,9 @@ namespace ChatCommands {
 extern dwt::tstring commands;
 dwt::tstring getDescriptiveCommands();
 /** Handles a command that is the same in every chat. `richText` is set when `message` is Markdown that must be
- * sent as RTF0 (/stats rtf); the caller has to check that its route supports it before sending. */
-bool checkCommand(dwt::tstring& cmd, dwt::tstring& param, dwt::tstring& message, dwt::tstring& status, bool& thirdPerson, bool& richText);
+ * sent as RTF0 (/stats rtf); the caller has to check that its route supports it before sending. `hubUrl` is the
+ * hub of the chat, which is where /search searches; all hubs are searched when it is empty. */
+bool checkCommand(dwt::tstring& cmd, dwt::tstring& param, dwt::tstring& message, dwt::tstring& status, bool& thirdPerson, bool& richText, const std::string& hubUrl = std::string());
 /** For callers that can only send plain text: a command that asks for RTF0 reports that it is not available. */
 bool checkCommand(dwt::tstring& cmd, dwt::tstring& param, dwt::tstring& message, dwt::tstring& status, bool& thirdPerson);
 }

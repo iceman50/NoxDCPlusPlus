@@ -138,6 +138,7 @@ hubs(0),
 results(0),
 filter(resultsColumns, COLUMN_LAST, [this] { updateList(); }),
 initialType(initialType_),
+hubScope(Text::fromT(hubUrl)),
 droppedResults(0)
 {
 	paned = addChild(SplitterContainer::Seed(SETTING(SEARCH_PANED_POS)));
@@ -319,15 +320,7 @@ droppedResults(0)
 			if(!client->isConnected())
 				continue;
 
-			auto hubInfo = new HubInfo(client);
-
-			bool checkedHub = true;
-			if(!hubUrl.empty())
-			{
-				checkedHub = hubInfo->url == hubUrl;
-			}
-
-			onHubAdded(hubInfo, checkedHub);
+			onHubAdded(new HubInfo(client));
 		}
 	}
 
@@ -563,6 +556,13 @@ void SearchFrame::addResult(SearchResultPtr psr) {
 		return;
 	}
 	if(!sr.getToken().empty() /* NMDC searches have no token */ && sr.getToken() != token) {
+		addDropped();
+		return;
+	}
+	// Without a token, the answer to another search for the same thing looks like one to ours.
+	if(!hubScope.empty() && sr.getToken().empty() &&
+		std::none_of(searchedHubs.begin(), searchedHubs.end(), [&sr](const string& hub) { return hubHintsEqual(hub, sr.getUser().hint); }))
+	{
 		addDropped();
 		return;
 	}
@@ -994,7 +994,10 @@ void SearchFrame::on(SearchManagerListener::SR, const SearchResultPtr& sr) noexc
 	callAsync([this, sr] { addResult(sr); });
 }
 
-void SearchFrame::onHubAdded(HubInfo* info, bool defaultHubState) {
+void SearchFrame::onHubAdded(HubInfo* info) {
+	// A search for one hub stays in that hub, also when other hubs connect or reconnect.
+	const bool defaultHubState = hubScope.empty() || hubHintsEqual(Text::fromT(info->url), hubScope);
+
 	int nItem = hubs->insert(info);
 
 	if (hubs->isChecked(OPTION_ONLY_AS_OP) && hubs->isChecked(OPTION_ONLY_SECURE))
@@ -1079,8 +1082,18 @@ void SearchFrame::runSearch() {
 			clients.push_back(Text::fromT(hubs->getData(i)->url));
 		}
 	}
-	if(clients.empty())
+	if(clients.empty()) {
+		bool connected = hubScope.empty();
+		for(unsigned i = 0, n = static_cast<unsigned>(hubs->size()); !connected && i < n; ++i) {
+			connected = hubHintsEqual(Text::fromT(hubs->getData(i)->url), hubScope);
+		}
+		if(!connected) {
+			auto text = T_("Not connected to the hub this search is for");
+			status->setText(STATUS_STATUS, text);
+			setText(str(TF_("Search - %1%") % text));
+		}
 		return;
+	}
 
 	auto lsize = Util::toDouble(Text::fromT(size->getText()));
 	switch(sizeMode->getSelected()) {
@@ -1150,9 +1163,11 @@ void SearchFrame::runSearch() {
 
 	setText(str(TF_("Search - %1%") % s));
 
+	searchedHubs.clear();
 	if(SearchManager::getInstance()->okToSearch()) {
 		SearchManager::getInstance()->search(clients, Text::fromT(s), llsize,
 			(SearchManager::TypeModes)ftype, searchMode, token, extList);
+		searchedHubs = clients;
 		if(SETTING(CLEAR_SEARCH)) // Only clear if the search was sent
 			searchBox->setText(Util::emptyStringT);
 
