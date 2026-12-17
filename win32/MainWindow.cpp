@@ -231,7 +231,7 @@ lockedStatus(false)
 	onRaw([this](WPARAM w, LPARAM) { return handleActivateApp(w); }, dwt::Message(WM_ACTIVATEAPP));
 	onRaw([this](WPARAM, LPARAM) { return handleEndSession(); }, dwt::Message(WM_ENDSESSION));
 	onRaw([this](WPARAM, LPARAM l) { return handleCopyData(l); }, dwt::Message(WM_COPYDATA));
-	onRaw([this](WPARAM, LPARAM) { return handleWhereAreYou(); }, dwt::Message(SingleInstance::WMU_WHERE_ARE_YOU));
+	onRaw([this](WPARAM w, LPARAM) { return handleWhereAreYou(w); }, dwt::Message(SingleInstance::WMU_WHERE_ARE_YOU));
 
 	if(SETTING(ENABLE_TASKBAR_PREVIEW)) {
 		// Register startup tabs once the shell is ready, and restore them (along
@@ -1417,8 +1417,8 @@ void MainWindow::layout() {
 	paned->resize(r);
 }
 
-LRESULT MainWindow::handleWhereAreYou() {
-	return SingleInstance::WMU_WHERE_ARE_YOU;
+LRESULT MainWindow::handleWhereAreYou(WPARAM profile) {
+	return profile == SingleInstance::profile ? SingleInstance::sameProfile() : 0;
 }
 
 void MainWindow::updatePrivateSend() {

@@ -256,7 +256,7 @@ private:
 	void handleMinimized();
 	LRESULT handleActivateApp(WPARAM wParam);
 	LRESULT handleCopyData(LPARAM lParam);
-	LRESULT handleWhereAreYou();
+	LRESULT handleWhereAreYou(WPARAM profile);
 
 	void handleTabsTitleChanged(const tstring& title);
 	void updateTitle();

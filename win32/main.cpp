@@ -54,14 +54,24 @@ static void sendCmdLine(HWND hOther, const tstring& cmdLine) {
 	::SendMessage(hOther, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cpd));
 }
 
+struct OtherInstances {
+	// The copy that uses our settings folder.
+	HWND same = nullptr;
+	// A copy too old to tell which settings folder it uses; ours, if this program was updated while it was running.
+	HWND older = nullptr;
+};
+
 BOOL CALLBACK searchOtherInstance(HWND hWnd, LPARAM lParam) {
+	auto& found = *reinterpret_cast<OtherInstances*>(lParam);
 	ULONG_PTR result;
-	if(::SendMessageTimeout(hWnd, SingleInstance::WMU_WHERE_ARE_YOU, 0, 0, SMTO_BLOCK | SMTO_ABORTIFHUNG, 5000, &result) &&
-		result == SingleInstance::WMU_WHERE_ARE_YOU) {
-		// found it
-		HWND *target = (HWND *)lParam;
-		*target = hWnd;
-		return FALSE;
+	if(::SendMessageTimeout(hWnd, SingleInstance::WMU_WHERE_ARE_YOU, SingleInstance::profile, 0, SMTO_BLOCK | SMTO_ABORTIFHUNG, 5000, &result)) {
+		if(static_cast<LRESULT>(result) == SingleInstance::sameProfile()) {
+			found.same = hWnd;
+			return FALSE;
+		}
+		if(result == SingleInstance::WMU_WHERE_ARE_YOU && !found.older) {
+			found.older = hWnd;
+		}
 	}
 	return TRUE;
 }
@@ -278,6 +288,7 @@ int dwtMain(dwt::Application& app) {
 		tth.update(configPath.data(), configPath.size());
 		tth.finalize();
 		configPathHash = tth.getRoot().toBase32();
+		memcpy(&SingleInstance::profile, tth.getRoot().data, sizeof(SingleInstance::profile));
 	}
 #ifndef _DEBUG
 	SingleInstance dcapp(Text::toT(string("{NOXDCPLUSPLUS-F818801A-178D-46EC-9BFD-4078CFF4AA41}") + configPathHash).c_str());
@@ -293,8 +304,9 @@ int dwtMain(dwt::Application& app) {
 			return 1;
 		}
 
-		HWND hOther = NULL;
-		::EnumWindows(&searchOtherInstance, (LPARAM)&hOther);
+		OtherInstances found;
+		::EnumWindows(&searchOtherInstance, (LPARAM)&found);
+		HWND hOther = found.same ? found.same : found.older;
 
 		if(hOther) {
 			// pop up

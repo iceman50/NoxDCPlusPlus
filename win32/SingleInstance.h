@@ -27,6 +27,14 @@ class SingleInstance
 public:
 	static const UINT WMU_WHERE_ARE_YOU;
 
+	/** Identifies the settings folder of this program. It is sent with WMU_WHERE_ARE_YOU, because copies with
+	other settings folders may be running and a link is only for the copy that uses this one. */
+	inline static DWORD profile = 0;
+
+	/** The answer of the copy that uses the settings folder that was asked for. Versions that don't know about
+	settings folders answer WMU_WHERE_ARE_YOU. */
+	static LRESULT sameProfile() { return WMU_WHERE_ARE_YOU + 0x10000; }
+
 	SingleInstance(const TCHAR* strMutexName)
 	{
 		// strMutexName must be unique
