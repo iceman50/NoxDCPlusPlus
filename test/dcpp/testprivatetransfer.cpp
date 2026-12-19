@@ -138,6 +138,7 @@ protected:
 	std::vector<std::unique_ptr<Endpoint>> endpoints;
 	std::string peerPin, source;
 	bool peerSupportsPrivateSend = true;
+	bool peerSupportsCpmi = false;
 
 	void SetUp() override {
 #ifdef _WIN32
@@ -274,7 +275,8 @@ protected:
 		barrier(*e->local);
 		endpoints.push_back(std::move(e));
 		auto& connected = *endpoints.back();
-		write(connected, peerSupportsPrivateSend ? "CSUP ADBASE ADTIGR ADPFT1\n" : "CSUP ADBASE ADTIGR\n");
+		write(connected, std::string(peerSupportsPrivateSend ? "CSUP ADBASE ADTIGR ADPFT1" : "CSUP ADBASE ADTIGR") +
+			(peerSupportsCpmi ? " ADCPMI" : "") + "\n");
 		const auto support = read(connected);
 		if(support.compare(0, 5, "CSUP ") != 0)
 			throw std::runtime_error("missing SUP");
@@ -543,6 +545,29 @@ TEST_P(PrivateTransferTest, ccpm_returning_a_superseded_owned_channel_does_not_c
 	waitDisconnected(old);
 	EXPECT_EQ(current.local, chat->getPMConn(peer.user));
 	EXPECT_FALSE(current.failed.load());
+}
+
+TEST_P(PrivateTransferTest, ccpm_message_info_goes_over_the_channel_of_a_peer_that_supports_it) {
+	peerSupportsCpmi = true;
+	auto& control = connect();
+	auto chat = PrivateChatManager::getInstance();
+	EXPECT_TRUE(chat->directPMI(peer, "TP", "1", true));
+	EXPECT_TRUE(chat->directPMI(peer, "TP", "1"));
+	EXPECT_EQ("CPMI TP1", read(control));
+	EXPECT_TRUE(chat->directPMI(peer, "SN", "1"));
+	EXPECT_EQ("CPMI SN1", read(control));
+	// Another hub is another channel.
+	EXPECT_FALSE(chat->directPMI(HintedUser(peer.user, "adcs://elsewhere.example:411"), "TP", "0"));
+	EXPECT_FALSE(control.failed.load());
+}
+
+TEST_P(PrivateTransferTest, ccpm_message_info_is_not_sent_to_a_peer_that_does_not_support_it) {
+	auto& control = connect();
+	auto chat = PrivateChatManager::getInstance();
+	EXPECT_FALSE(chat->directPMI(peer, "TP", "1", true));
+	EXPECT_FALSE(chat->directPMI(peer, "TP", "1"));
+	EXPECT_TRUE(chat->outboxDirectMessage(peer, "", false, true));
+	EXPECT_FALSE(control.failed.load());
 }
 
 TEST_P(PrivateTransferTest, ccpm_messages_and_local_echo_survive_missing_hub_identities) {

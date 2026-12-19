@@ -74,6 +74,22 @@ bool PrivateChatManager::outboxDirectMessage(const HintedUser& user, const strin
 	return false;
 }
 
+bool PrivateChatManager::directPMI(const HintedUser& user, const char* name, const string& value, bool probeOnly) {
+	Lock l(cs);
+	if(shuttingDown || user.hint.empty()) return false;
+	for(const auto& known: knownCCPMs) {
+		auto uc = known.first;
+		if(known.second.user == user.user && hubHintsEqual(user.hint, uc->getHubUrl()) &&
+			uc->getState() == UserConnection::STATE_CMD && uc->isSecure() && uc->supportsCPMI() &&
+			ConnectionManager::getInstance()->isPMConnectionActive(user.user, known.second.token))
+		{
+			if(!probeOnly) uc->pmi(name, value);
+			return true;
+		}
+	}
+	return false;
+}
+
 UserConnection* PrivateChatManager::getPMConn(const UserPtr& user, const string& expectedToken)
 {
 	Lock l(cs);

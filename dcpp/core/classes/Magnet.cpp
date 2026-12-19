@@ -101,7 +101,7 @@ bool Magnet::parseUri(const string& uri, Metadata& result) {
 			int64_t size = 0;
 			for(const auto c : value) {
 				if(c < '0' || c > '9' || size > (std::numeric_limits<int64_t>::max() - (c - '0')) / 10) return false;
-				size = size * 10 + c - '0';
+				size = size * 10 + (c - '0');
 			}
 			if(hasSize && parsed.size != size) return false;
 			parsed.size = size;
