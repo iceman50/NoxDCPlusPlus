@@ -33,7 +33,6 @@
 // normally done by hub rendezvous is injected; no external hub is contacted.
 
 using namespace dcpp;
-#ifdef _WIN32
 namespace {
 
 std::atomic<unsigned> privateHookLeaks { 0 };
@@ -141,8 +140,10 @@ protected:
 	bool peerSupportsPrivateSend = true;
 
 	void SetUp() override {
+#ifdef _WIN32
 		WSADATA data {};
 		ASSERT_EQ(0, WSAStartup(MAKEWORD(2, 2), &data));
+#endif
 		base = std::filesystem::current_path() / "build" / ("dcpp-pft-network-" + pft::randomHex(16));
 		std::filesystem::create_directory(base);
 		Util::PathsMap paths;
@@ -236,7 +237,9 @@ protected:
 		TimerManager::deleteInstance();
 		LogManager::deleteInstance();
 		SettingsManager::deleteInstance();
+#ifdef _WIN32
 		WSACleanup();
+#endif
 		ASSERT_EQ(std::filesystem::current_path() / "build", base.parent_path());
 		ASSERT_EQ(0u, base.filename().string().find("dcpp-pft-network-"));
 		std::error_code ec;
@@ -1037,9 +1040,7 @@ TEST_P(PrivateTransferTest, local_certificate_rotation_revokes_existing_offers) 
 	ASSERT_NE(original, manager->ownFingerprint());
 	waitState(id, DirectTransferManager::State::Cancelled);
 }
-#endif
 
-#ifdef _WIN32
 TEST_P(PrivateTransferTest, early_receipt_waits_for_local_transmit_completion) {
 	auto& control = connect();
 	trust(control);
@@ -1222,4 +1223,3 @@ INSTANTIATE_TEST_SUITE_P(PrivateSendTLS, PrivateTransferTest,
 	[](const ::testing::TestParamInfo<std::pair<int, bool>>& info) {
 		return std::string(info.param.first == TLS1_2_VERSION ? "TLS12" : "TLS13") + (info.param.second ? "Verified" : "Testing");
 	});
-#endif

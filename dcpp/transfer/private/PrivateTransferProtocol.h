@@ -76,7 +76,7 @@ uint64_t number(const std::string& value, uint64_t maximum);
 bool equalSecret(const std::string& a, const std::string& b) noexcept;
 void wipe(std::string& value) noexcept;
 
-/** Includes Windows suspend time. Never use wall time for access decisions. */
+/** Includes suspend time (GetTickCount64, CLOCK_BOOTTIME). Never use wall time for access decisions. */
 uint64_t now() noexcept;
 
 /** Thread-safe, one-use capability and revocable read lease.

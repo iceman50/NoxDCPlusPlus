@@ -18,6 +18,16 @@
 #ifdef _WIN32
 #include <sddl.h>
 #include <shobjidl.h>
+#elif defined(__linux__)
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/statfs.h>
+#include <sys/statvfs.h>
+#include <sys/xattr.h>
+#include <unistd.h>
+#include <cerrno>
+#include <ctime>
 #endif
 
 namespace dcpp {
@@ -271,8 +281,56 @@ bool isRemote(const std::string&) {
 	return false;
 }
 
+#ifdef __linux__
+/** The device and inode number name a file or folder whatever the path to it is, so a bind mount or a
+ * link of the storage root is recognized as the root. */
+struct Identity {
+	dev_t device = 0;
+	ino_t inode = 0;
+	bool known = false;
+	bool valid() const { return known; }
+	bool operator==(const Identity& rhs) const { return known && rhs.known && device == rhs.device && inode == rhs.inode; }
+};
+
+Identity identityOf(const std::string& path) {
+	struct stat s {};
+	// Follows links, so a link and its target have one identity.
+	if(::stat(Text::fromUtf8(path).c_str(), &s) != 0)
+		return {};
+	return { s.st_dev, s.st_ino, true };
+}
+
+std::string resolvedPath(const std::string& lexical, Identity* id = nullptr, bool* = nullptr) {
+	std::error_code ec;
+	const auto canonical = std::filesystem::weakly_canonical(std::filesystem::u8path(lexical), ec);
+	if(ec)
+		return {};
+	if(id)
+		*id = identityOf(lexical);
+	return canonical.u8string();
+}
+
+/** Whether the path, or one of its existing ancestors, is the directory with the given identity. */
+bool isWithinIdentity(const std::string& lexical, const Identity& target) {
+	if(!target.valid() || lexical.empty() || lexical[0] != '/')
+		return false;
+	auto current = lexical;
+	for(;;) {
+		while(current.size() > 1 && current.back() == '/')
+			current.pop_back();
+		if(identityOf(current) == target)
+			return true;
+		if(current.size() <= 1)
+			return false;
+		const auto separator = current.find_last_of('/');
+		current.erase(separator == 0 ? 1 : separator);
+	}
+}
+#else
 struct Identity {
 	bool valid() const { return false; }
+	// Never valid, so never equal to anything.
+	bool operator==(const Identity&) const { return false; }
 };
 
 std::string resolvedPath(const std::string& lexical, Identity* = nullptr, bool* = nullptr) {
@@ -286,6 +344,7 @@ std::string resolvedPath(const std::string& lexical, Identity* = nullptr, bool* 
 bool isWithinIdentity(const std::string&, const Identity&) {
 	return false;
 }
+#endif
 #endif
 
 /** The storage root as written, as resolved, and its identity (when it exists). */
@@ -355,6 +414,13 @@ bool hasPrivateMarker(const std::string& path) {
 		CloseHandle(h);
 		return true;
 	}
+#elif defined(__linux__)
+	// The mark is an extended attribute, which, like the NTFS stream, stays with the file through hard
+	// links, renames and copies that keep attributes. A link is followed, so one to a marked file is
+	// refused too. A file system without extended attributes cannot carry the mark.
+	if(getxattr(Text::fromUtf8(path).c_str(), "user.DCPlusPlus.PrivateSend", nullptr, 0) >= 0) {
+		return true;
+	}
 #else
 	(void)path;
 #endif
@@ -414,13 +480,18 @@ bool PrivatePathScanner::isPrivateFile(const std::string& path, const std::strin
 	return false;
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
 namespace {
 
-void check(bool ok) {
+void check(bool ok, const char* message = "Private Send could not safely access the file") {
 	if(!ok)
-		throw FileException("Private Send could not safely access the file");
+		throw FileException(message);
 }
+}
+#endif
+
+#ifdef _WIN32
+namespace {
 
 struct Handle {
 	HANDLE value = INVALID_HANDLE_VALUE;
@@ -778,32 +849,6 @@ void PrivateFile::write(uint64_t offset, const void* buffer, size_t bytes) {
 	check(WriteFile(impl->handle.value, buffer, static_cast<DWORD>(bytes), &written, nullptr) && written == bytes);
 }
 
-PrivateFile::Hashes PrivateFile::hashes(uint64_t bytes, const Cancelled& cancelled) {
-	check(bytes <= impl->expected);
-	std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> hash(EVP_MD_CTX_new(), EVP_MD_CTX_free);
-	check(hash && EVP_DigestInit_ex(hash.get(), EVP_sha256(), nullptr) == 1);
-
-	TigerTree tree(TigerTree::calcBlockSize(static_cast<int64_t>(bytes), 1));
-	std::vector<unsigned char> buffer(256 * 1024);
-
-	for(uint64_t pos = 0; pos < bytes;) {
-		check(!cancelled());
-		const auto n = static_cast<size_t>(std::min<uint64_t>(buffer.size(), bytes - pos));
-		read(pos, buffer.data(), n);
-		check(EVP_DigestUpdate(hash.get(), buffer.data(), n) == 1);
-		tree.update(buffer.data(), n);
-		pos += n;
-	}
-
-	check(!cancelled());
-	unsigned char result[EVP_MAX_MD_SIZE];
-	unsigned length = 0;
-	check(EVP_DigestFinal_ex(hash.get(), result, &length) == 1 && length == 32);
-	tree.finalize();
-
-	return { hex(result, length), tree.getRoot().toBase32() };
-}
-
 void PrivateFile::verifyAndScan(const Metadata& m, const Cancelled& cancelled) {
 	check(impl->destination && !impl->verified && !impl->published && m.size == impl->expected && m.name == impl->offeredName &&
 		fileSize(impl->handle.value) == m.size && FlushFileBuffers(impl->handle.value));
@@ -930,6 +975,520 @@ std::string PrivateFile::publish() {
 
 	return Text::fromT(impl->target);
 }
+#elif defined(__linux__)
+namespace {
+
+// The mark that keeps a received file out of shares wherever it is moved, as the NTFS stream does.
+const char* const markerAttribute = "user.DCPlusPlus.PrivateSend";
+// freedesktop.org's attribute for where a file came from: the nearest thing to the Internet zone mark.
+const char* const originAttribute = "user.xdg.origin.url";
+const char originUrl[] = "https://private-send.invalid/";
+const char* const noAttributes =
+	"Private Send marks received files with extended attributes, which the file system does not support";
+const char* const fileExists = "A file or folder already exists at the selected destination. Choose another filename.";
+
+/** An open file or directory, closed with its owner. */
+struct Fd {
+	int value = -1;
+	Fd() = default;
+
+	explicit Fd(int fd) :
+		value(fd)
+	{ }
+
+	Fd(Fd&& o) noexcept :
+		value(o.value)
+	{
+		o.value = -1;
+	}
+
+	Fd& operator=(Fd&& o) noexcept {
+		if(this != &o) {
+			close();
+			value = o.value;
+			o.value = -1;
+		}
+
+		return *this;
+	}
+
+	Fd(const Fd&) = delete;
+	Fd& operator=(const Fd&) = delete;
+	~Fd() { close(); }
+
+	bool valid() const { return value >= 0; }
+
+	void close() {
+		if(value >= 0)
+			::close(value);
+		value = -1;
+	}
+};
+
+/** Handles, locks and renames over a network file system don't give what Private Send relies on, so,
+ * as on Windows, only local storage is used. */
+bool isRemoteFileSystem(int fd) {
+	struct statfs s {};
+	if(::fstatfs(fd, &s) != 0)
+		return true;
+	switch(static_cast<unsigned long>(s.f_type)) {
+	case 0x6969: // NFS
+	case 0x517B: // SMB
+	case 0xFF534D42: // CIFS
+	case 0xFE534D42: // SMB 2 and 3
+	case 0x5346414F: // AFS
+	case 0x73757245: // Coda
+	case 0x00C36400: // Ceph
+	case 0x564C: // NCP
+		return true;
+	default:
+		return false;
+	}
+}
+
+/** A directory the user chose (a peer never supplies one), with every link in it resolved. */
+std::string resolvedDirectory(const std::string& native) {
+	check(!native.empty() && native[0] == '/' && native.find('\0') == std::string::npos);
+	std::error_code ec;
+	const auto canonical = std::filesystem::canonical(std::filesystem::path(native), ec);
+	check(!ec);
+	return canonical.string();
+}
+
+/** Every directory from the root down to the one given, each opened relative to the one before it and
+ * without following a link. A directory renamed or replaced afterward doesn't change where these
+ * descriptors lead, and the last one is the base for everything done in the directory. The path must be
+ * resolved already: a link that turns up here is a race and fails. */
+std::vector<Fd> pinDirectories(const std::string& resolved) {
+	check(!resolved.empty() && resolved[0] == '/' && resolved.find('\0') == std::string::npos);
+	std::vector<Fd> chain;
+	chain.emplace_back(::open("/", O_PATH | O_DIRECTORY | O_CLOEXEC));
+	check(chain.back().valid());
+	for(size_t start = 1; start < resolved.size();) {
+		auto end = resolved.find('/', start);
+		if(end == std::string::npos)
+			end = resolved.size();
+		const auto part = resolved.substr(start, end - start);
+		start = end + 1;
+		if(part.empty() || part == ".")
+			continue;
+		check(part != "..");
+		Fd next(::openat(chain.back().value, part.c_str(), O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+		check(next.valid());
+		chain.push_back(std::move(next));
+	}
+
+	return chain;
+}
+
+std::vector<std::string> entries(int directory) {
+	const int copy = ::fcntl(directory, F_DUPFD_CLOEXEC, 0); // fdopendir keeps its descriptor
+	check(copy >= 0);
+	DIR* dir = ::fdopendir(copy);
+	if(!dir) {
+		::close(copy);
+		check(false);
+	}
+
+	std::vector<std::string> names;
+	while(const auto* entry = ::readdir(dir)) {
+		const std::string name = entry->d_name;
+		if(name != "." && name != "..")
+			names.push_back(name);
+	}
+	::closedir(dir);
+
+	return names;
+}
+
+/** Makes or checks a directory only this account can enter, owned by it and no link.
+ * @param strict Require what the profile's own folders must be: owned by us, and reset to owner-only. A
+ * hidden folder beside a destination may be on a file system that can't do that. */
+Fd privateDirectory(int parent, const std::string& name, bool createOnly = false, bool strict = true) {
+	const bool made = ::mkdirat(parent, name.c_str(), 0700) == 0;
+	check(made || (!createOnly && errno == EEXIST));
+	Fd directory(::openat(parent, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+	check(directory.valid());
+	struct stat s {};
+	check(::fstat(directory.value, &s) == 0 && S_ISDIR(s.st_mode));
+	if(strict)
+		check(s.st_uid == ::geteuid() && ::fchmod(directory.value, 0700) == 0);
+	else
+		::fchmod(directory.value, 0700);
+
+	return directory;
+}
+
+void readAll(int fd, void* buffer, size_t bytes, uint64_t offset) {
+	auto* out = static_cast<char*>(buffer);
+	while(bytes) {
+		const auto n = ::pread(fd, out, bytes, static_cast<off_t>(offset));
+		if(n < 0 && errno == EINTR)
+			continue;
+		check(n > 0);
+		out += n;
+		bytes -= static_cast<size_t>(n);
+		offset += static_cast<uint64_t>(n);
+	}
+}
+
+void writeAll(int fd, const void* buffer, size_t bytes, uint64_t offset) {
+	auto* in = static_cast<const char*>(buffer);
+	while(bytes) {
+		const auto n = ::pwrite(fd, in, bytes, static_cast<off_t>(offset));
+		if(n < 0 && errno == EINTR)
+			continue;
+		check(n > 0);
+		in += n;
+		bytes -= static_cast<size_t>(n);
+		offset += static_cast<uint64_t>(n);
+	}
+}
+
+uint64_t fileSize(int fd) {
+	struct stat s {};
+	check(::fstat(fd, &s) == 0 && s.st_size >= 0);
+
+	return static_cast<uint64_t>(s.st_size);
+}
+
+uint64_t mountOf(int fd) {
+#ifdef STATX_MNT_ID
+	struct statx s {};
+	if(::statx(fd, "", AT_EMPTY_PATH, STATX_MNT_ID, &s) == 0 && (s.stx_mask & STATX_MNT_ID))
+		return s.stx_mnt_id;
+#else
+	(void)fd;
+#endif
+	return 0;
+}
+
+/** Whether a rename from one to the other would have to cross file systems (or mounts of one), which
+ * takes a copy first. */
+bool crossesVolumes(int from, int to) {
+	struct stat a {}, b {};
+	check(::fstat(from, &a) == 0 && ::fstat(to, &b) == 0);
+	if(a.st_dev != b.st_dev)
+		return true;
+	const auto x = mountOf(from), y = mountOf(to);
+	return x && y && x != y;
+}
+
+bool hasRoom(const struct statvfs& s, uint64_t size) {
+	return static_cast<uint64_t>(s.f_bavail) * s.f_frsize >= size + 16 * 1024 * 1024;
+}
+
+void markReceived(int fd) {
+	check(::fsetxattr(fd, markerAttribute, "PFT1", 4, 0) == 0, noAttributes);
+	check(::fsetxattr(fd, originAttribute, originUrl, sizeof(originUrl) - 1, 0) == 0, noAttributes);
+}
+
+/** Finds out before a transfer starts whether a destination folder on another file system can carry
+ * the mark, instead of after the whole file is received. */
+void probeExtendedAttributes(int folder) {
+	const auto name = publicationPrefix + randomHex(16);
+	Fd probe(::openat(folder, name.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
+	check(probe.valid());
+	const bool ok = ::fsetxattr(probe.value, markerAttribute, "PFT1", 4, 0) == 0;
+	probe.close();
+	::unlinkat(folder, name.c_str(), 0);
+	check(ok, noAttributes);
+}
+
+void copyContent(int from, int to, uint64_t size, const PrivateFile::Cancelled& cancelled) {
+	std::vector<char> buffer(256 * 1024);
+	for(uint64_t position = 0; position < size;) {
+		check(!cancelled());
+		const auto chunk = static_cast<size_t>(std::min<uint64_t>(buffer.size(), size - position));
+		readAll(from, buffer.data(), chunk, position);
+		writeAll(to, buffer.data(), chunk, position);
+		position += chunk;
+	}
+}
+}
+
+struct PrivateFile::Impl {
+	Fd file;
+	/** The source's folders, or the destination folder and its ancestors (the last is the folder). */
+	std::vector<Fd> pins;
+	/** Pending, the staging folder in it, and the hidden folder beside the destination that a copy to
+	 * another file system goes through. */
+	Fd pending, staging, publication;
+	std::string leaf, stagingName, publicationName, targetLeaf, target, offeredName;
+	uint64_t expected = 0;
+	timespec modified {};
+	std::mutex mutex;
+	bool destination = false, published = false, verified = false;
+
+	/** The folder the file is in now. */
+	int directory() const { return publication.valid() ? publication.value : staging.value; }
+};
+
+bool purgeUnfinished() noexcept {
+	try {
+		auto root = Text::fromUtf8(storageRoot());
+		while(root.size() > 1 && root.back() == '/')
+			root.pop_back();
+		const auto slash = root.find_last_of('/');
+		check(slash != std::string::npos);
+
+		std::error_code ec;
+		const auto parent = std::filesystem::canonical(std::filesystem::path(root.substr(0, slash + 1)), ec);
+		if(ec == std::errc::no_such_file_or_directory)
+			return true;
+		check(!ec);
+
+		const auto pins = pinDirectories(parent.string());
+		const Fd storage(::openat(pins.back().value, root.substr(slash + 1).c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+		if(!storage.valid())
+			return errno == ENOENT;
+		const Fd pending(::openat(storage.value, "Pending", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+		if(!pending.valid())
+			return errno == ENOENT;
+
+		bool clean = true;
+		for(const auto& name : entries(pending.value)) {
+			struct stat s {};
+			if(!isHex(name, 16) || ::fstatat(pending.value, name.c_str(), &s, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISDIR(s.st_mode)) {
+				clean = false;
+				continue;
+			}
+
+			Fd directory(::openat(pending.value, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+			if(!directory.valid()) {
+				clean = false;
+				continue;
+			}
+
+			// Regular files only, by name relative to the pinned directory; anything else stays.
+			for(const auto& file : entries(directory.value)) {
+				if(::fstatat(directory.value, file.c_str(), &s, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISREG(s.st_mode) ||
+					::unlinkat(directory.value, file.c_str(), 0) != 0)
+					clean = false;
+			}
+
+			directory.close();
+			if(::unlinkat(pending.value, name.c_str(), AT_REMOVEDIR) != 0)
+				clean = false;
+		}
+
+		return clean;
+	} catch(...) {
+		return false;
+	}
+}
+
+PrivateFile::PrivateFile() :
+	impl(new Impl)
+{
+}
+
+PrivateFile::~PrivateFile() {
+	if(impl->destination && !impl->published) {
+		// Both folders are ours, owner-only and held open, so a name in them is ours as well.
+		if(impl->publication.valid())
+			::unlinkat(impl->publication.value, impl->leaf.c_str(), 0);
+		if(impl->staging.valid())
+			::unlinkat(impl->staging.value, impl->leaf.c_str(), 0);
+		impl->file.close();
+		if(impl->publication.valid() && !impl->pins.empty())
+			::unlinkat(impl->pins.back().value, impl->publicationName.c_str(), AT_REMOVEDIR);
+		if(impl->pending.valid() && !impl->stagingName.empty())
+			::unlinkat(impl->pending.value, impl->stagingName.c_str(), AT_REMOVEDIR);
+	}
+}
+
+std::shared_ptr<PrivateFile> PrivateFile::openSource(const std::string& path) {
+	auto f = std::shared_ptr<PrivateFile>(new PrivateFile);
+	auto& i = *f->impl;
+	const auto native = Text::fromUtf8(path);
+	check(!native.empty() && native[0] == '/' && native.find('\0') == std::string::npos);
+	const auto separator = native.find_last_of('/');
+	i.leaf = native.substr(separator + 1);
+	check(!i.leaf.empty() && i.leaf != "." && i.leaf != "..");
+
+	// The folder is the user's choice, links included; the file itself must not be one.
+	i.pins = pinDirectories(resolvedDirectory(native.substr(0, separator + 1)));
+	check(!isRemoteFileSystem(i.pins.back().value));
+	i.file = Fd(::openat(i.pins.back().value, i.leaf.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC));
+	check(i.file.valid());
+	struct stat s {};
+	check(::fstat(i.file.value, &s) == 0 && S_ISREG(s.st_mode) && s.st_size >= 0);
+	i.expected = static_cast<uint64_t>(s.st_size);
+	i.modified = s.st_mtim;
+	check(i.expected <= MAX_FILE_SIZE && safeName(f->name()));
+
+	return f;
+}
+
+std::shared_ptr<PrivateFile> PrivateFile::createDestination(const Metadata& m, const std::string& target) {
+	check(safeName(m.name) && isHex(m.id, 16) && m.size <= MAX_FILE_SIZE);
+	auto f = std::shared_ptr<PrivateFile>(new PrivateFile);
+	auto& i = *f->impl;
+	const auto selected = target.empty() ? defaultDownloadPath(m.name) : target;
+	check(selected.find('\0') == std::string::npos);
+	const auto lexical = lexicalPath(selected);
+	const auto separator = lexical.find_last_of('/');
+	check(!lexical.empty() && lexical[0] == '/' && separator != std::string::npos && separator + 1 < lexical.size());
+	check(safeName(lexical.substr(separator + 1)));
+
+	const auto native = Text::fromUtf8(lexical);
+	const auto nativeSeparator = native.find_last_of('/');
+	struct stat existing {};
+	if(::lstat(native.c_str(), &existing) == 0)
+		throw FileException(fileExists);
+	check(errno == ENOENT);
+	check(!isPrivatePath(lexical));
+
+	const auto folder = resolvedDirectory(native.substr(0, nativeSeparator + 1));
+	i.pins = pinDirectories(folder);
+	const int targetFolder = i.pins.back().value;
+	struct stat targetInfo {};
+	check(::fstat(targetFolder, &targetInfo) == 0 && S_ISDIR(targetInfo.st_mode) && !isRemoteFileSystem(targetFolder));
+	check(::faccessat(targetFolder, ".", W_OK | X_OK, 0) == 0, "Private Send cannot write to the selected folder");
+	i.targetLeaf = native.substr(nativeSeparator + 1);
+	i.leaf = i.targetLeaf;
+	i.target = lexical;
+	i.offeredName = m.name;
+
+	// Pin the parent before creating or changing permissions on our receive tree.
+	auto root = Text::fromUtf8(storageRoot());
+	while(root.size() > 1 && root.back() == '/')
+		root.pop_back();
+	const auto rootSeparator = root.find_last_of('/');
+	check(rootSeparator != std::string::npos);
+	const auto rootPins = pinDirectories(resolvedDirectory(root.substr(0, rootSeparator + 1)));
+	const auto rootDirectory = privateDirectory(rootPins.back().value, root.substr(rootSeparator + 1));
+	i.pending = privateDirectory(rootDirectory.value, "Pending");
+	i.stagingName = randomHex(16);
+	i.staging = privateDirectory(i.pending.value, i.stagingName, true);
+	i.destination = true;
+
+	struct statvfs room {};
+	check(::fstatvfs(rootDirectory.value, &room) == 0 && hasRoom(room, m.size));
+	check(::statvfs(folder.c_str(), &room) == 0 && hasRoom(room, m.size));
+
+	// The recipient's chosen filename, so any scanner sees the name and extension it will keep.
+	i.file = Fd(::openat(i.staging.value, i.leaf.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666));
+	check(i.file.valid());
+	struct stat staged {};
+	check(::fstat(i.file.value, &staged) == 0 && S_ISREG(staged.st_mode));
+	// Marked from the start: a storage that can't carry the mark is found out now, not after the transfer.
+	check(::fsetxattr(i.file.value, markerAttribute, "PFT1", 4, 0) == 0, noAttributes);
+	i.expected = m.size;
+	if(crossesVolumes(i.file.value, targetFolder))
+		probeExtendedAttributes(targetFolder);
+
+	return f;
+}
+
+uint64_t PrivateFile::size() const {
+	return impl->expected;
+}
+
+std::string PrivateFile::name() const {
+	return Text::toUtf8(impl->leaf);
+}
+
+std::string PrivateFile::targetPath() const {
+	return impl->target;
+}
+
+size_t PrivateFile::read(uint64_t offset, void* buffer, size_t bytes) {
+	std::lock_guard<std::mutex> lock(impl->mutex);
+
+	check(offset <= impl->expected && bytes <= impl->expected - offset && bytes <= 1024 * 1024);
+	if(!impl->destination) {
+		// Linux can't deny others a write to an open file the way Windows share modes do. The receiver
+		// checks every byte against the offer anyway, so a changed source only fails sooner here.
+		struct stat s {};
+		check(::fstat(impl->file.value, &s) == 0 && static_cast<uint64_t>(s.st_size) == impl->expected &&
+			s.st_mtim.tv_sec == impl->modified.tv_sec && s.st_mtim.tv_nsec == impl->modified.tv_nsec);
+	}
+	readAll(impl->file.value, buffer, bytes, offset);
+
+	return bytes;
+}
+
+void PrivateFile::write(uint64_t offset, const void* buffer, size_t bytes) {
+	std::lock_guard<std::mutex> lock(impl->mutex);
+
+	check(impl->destination && !impl->published && !impl->verified && offset <= impl->expected && bytes <= impl->expected - offset &&
+		bytes <= 1024 * 1024 && offset == fileSize(impl->file.value));
+	writeAll(impl->file.value, buffer, bytes, offset);
+}
+
+void PrivateFile::verifyAndScan(const Metadata& m, const Cancelled& cancelled) {
+	auto& i = *impl;
+	check(i.destination && !i.verified && !i.published && m.size == i.expected && m.name == i.offeredName &&
+		fileSize(i.file.value) == m.size && ::fsync(i.file.value) == 0);
+	auto h = hashes(m.size, cancelled);
+	check(h.sha256 == m.sha256 && h.tth == m.tth);
+
+	// There is no attachment policy to consult here, and nothing else touches the file, so what the
+	// Windows version needs a second look for is left out. The file is never opened or run, and is
+	// created without execute permission.
+	const int targetFolder = i.pins.back().value;
+	if(crossesVolumes(i.file.value, targetFolder)) {
+		// Prepare on the destination's file system in this worker, before the manager takes its
+		// publication lock, so the final rename stays atomic and cheap.
+		i.publicationName = publicationPrefix + randomHex(16);
+		i.publication = privateDirectory(targetFolder, i.publicationName, true, false);
+		Fd copy(::openat(i.publication.value, i.leaf.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666));
+		check(copy.valid());
+		copyContent(i.file.value, copy.value, m.size, cancelled);
+		check(::fsync(copy.value) == 0 && fileSize(copy.value) == m.size);
+		::unlinkat(i.staging.value, i.leaf.c_str(), 0);
+		i.file = std::move(copy);
+	}
+
+	markReceived(i.file.value);
+	h = hashes(m.size, cancelled);
+	check(h.sha256 == m.sha256 && h.tth == m.tth && !cancelled());
+	check(fileSize(i.file.value) == m.size);
+	i.verified = true;
+}
+
+std::string PrivateFile::publish() {
+	std::lock_guard<std::mutex> lock(impl->mutex);
+	auto& i = *impl;
+
+	check(i.destination && i.verified && !i.published);
+
+	// The name in our folder must still be the file that was verified.
+	struct stat held {}, named {};
+	check(::fstat(i.file.value, &held) == 0 && ::fstatat(i.directory(), i.leaf.c_str(), &named, AT_SYMLINK_NOFOLLOW) == 0 &&
+		S_ISREG(named.st_mode) && held.st_dev == named.st_dev && held.st_ino == named.st_ino);
+
+	// Never replaces: the rename fails when the name was taken after the transfer was accepted.
+	const int targetFolder = i.pins.back().value;
+	int error = 0;
+	if(::renameat2(i.directory(), i.leaf.c_str(), targetFolder, i.targetLeaf.c_str(), RENAME_NOREPLACE) != 0) {
+		error = errno;
+		if(error == EINVAL || error == ENOSYS || error == EOPNOTSUPP) {
+			// This file system can't rename without replacing. A hard link fails if the name is taken.
+			if(::linkat(i.directory(), i.leaf.c_str(), targetFolder, i.targetLeaf.c_str(), 0) == 0) {
+				::unlinkat(i.directory(), i.leaf.c_str(), 0);
+				error = 0;
+			} else {
+				error = errno;
+			}
+		}
+	}
+
+	if(error != 0) {
+		check(error != EEXIST, fileExists);
+		check(false, "Private Send could not save the file to the selected folder");
+	}
+
+	i.published = true;
+	i.file.close();
+	if(i.publication.valid())
+		::unlinkat(targetFolder, i.publicationName.c_str(), AT_REMOVEDIR);
+	::unlinkat(i.pending.value, i.stagingName.c_str(), AT_REMOVEDIR);
+
+	return i.target;
+}
 #else
 bool purgeUnfinished() noexcept {
 	return true;
@@ -945,11 +1504,11 @@ PrivateFile::PrivateFile() :
 PrivateFile::~PrivateFile() = default;
 
 std::shared_ptr<PrivateFile> PrivateFile::openSource(const std::string&) {
-	throw FileException("Private Send requires Windows");
+	throw FileException("Private Send requires Windows or Linux");
 }
 
 std::shared_ptr<PrivateFile> PrivateFile::createDestination(const Metadata&, const std::string&) {
-	throw FileException("Private Send requires Windows");
+	throw FileException("Private Send requires Windows or Linux");
 }
 
 uint64_t PrivateFile::size() const {
@@ -965,23 +1524,51 @@ std::string PrivateFile::targetPath() const {
 }
 
 size_t PrivateFile::read(uint64_t, void*, size_t) {
-	throw FileException("Private Send requires Windows");
+	throw FileException("Private Send requires Windows or Linux");
 }
 
 void PrivateFile::write(uint64_t, const void*, size_t) {
-	throw FileException("Private Send requires Windows");
-}
-
-PrivateFile::Hashes PrivateFile::hashes(uint64_t, const Cancelled&) {
-	throw FileException("Private Send requires Windows");
+	throw FileException("Private Send requires Windows or Linux");
 }
 
 void PrivateFile::verifyAndScan(const Metadata&, const Cancelled&) {
-	throw FileException("Private Send requires Windows");
+	throw FileException("Private Send requires Windows or Linux");
 }
 
 std::string PrivateFile::publish() {
-	throw FileException("Private Send requires Windows");
+	throw FileException("Private Send requires Windows or Linux");
+}
+#endif
+
+#if defined(_WIN32) || defined(__linux__)
+PrivateFile::Hashes PrivateFile::hashes(uint64_t bytes, const Cancelled& cancelled) {
+	check(bytes <= impl->expected);
+	std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> hash(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+	check(hash && EVP_DigestInit_ex(hash.get(), EVP_sha256(), nullptr) == 1);
+
+	TigerTree tree(TigerTree::calcBlockSize(static_cast<int64_t>(bytes), 1));
+	std::vector<unsigned char> buffer(256 * 1024);
+
+	for(uint64_t pos = 0; pos < bytes;) {
+		check(!cancelled());
+		const auto n = static_cast<size_t>(std::min<uint64_t>(buffer.size(), bytes - pos));
+		read(pos, buffer.data(), n);
+		check(EVP_DigestUpdate(hash.get(), buffer.data(), n) == 1);
+		tree.update(buffer.data(), n);
+		pos += n;
+	}
+
+	check(!cancelled());
+	unsigned char result[EVP_MAX_MD_SIZE];
+	unsigned length = 0;
+	check(EVP_DigestFinal_ex(hash.get(), result, &length) == 1 && length == 32);
+	tree.finalize();
+
+	return { hex(result, length), tree.getRoot().toBase32() };
+}
+#else
+PrivateFile::Hashes PrivateFile::hashes(uint64_t, const Cancelled&) {
+	throw FileException("Private Send requires Windows or Linux");
 }
 #endif
 }

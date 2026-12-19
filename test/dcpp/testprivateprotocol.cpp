@@ -67,7 +67,19 @@ TEST(PrivateProtocol, filenames_cannot_select_paths_or_hide_extensions) {
 			"x\n.txt", "x\xe2\x80\xae.exe" })
 		EXPECT_FALSE(pft::safeName(name)) << name;
 	EXPECT_TRUE(pft::safeName("report 2026.txt"));
+#if defined(_WIN32) || defined(DCPP_HAVE_ICU)
 	EXPECT_TRUE(pft::safeName("caf\xc3\xa9.txt"));
+	EXPECT_FALSE(pft::safeName("\xe2\x84\xab.txt")); // the angstrom sign, which normalizes to another character
+	// Combining marks are fine where they stay as they are in NFC, and not where they would compose.
+	EXPECT_TRUE(pft::safeName("x\xcc\x81.txt")); // no precomposed x with an acute accent exists
+	EXPECT_TRUE(pft::safeName("\xe0\xa4\x95\xe0\xa4\xbc.txt")); // Devanagari ka and nukta stay two characters
+	EXPECT_TRUE(pft::safeName("\xed\x95\x9c\xea\xb8\x80.txt")); // Hangul syllables
+	EXPECT_FALSE(pft::safeName("\xe1\x84\x92\xe1\x85\xa1\xe1\x86\xab.txt")); // the same syllable as separate jamo
+	EXPECT_TRUE(pft::safeName("\xe3\x83\x95\xe3\x82\xa1\xe3\x82\xa4\xe3\x83\xab.txt"));
+#else
+	// Without ICU on Linux there is nothing to check normalization with, so only ASCII names pass.
+	EXPECT_FALSE(pft::safeName("caf\xc3\xa9.txt"));
+#endif
 	EXPECT_FALSE(pft::safeName("cafe\xcc\x81.txt")); // decomposed, not NFC
 	EXPECT_FALSE(pft::safeName("x\xe2\x80\x8f.txt"));
 	EXPECT_FALSE(pft::safeName("x\xd8\x9c.txt"));
