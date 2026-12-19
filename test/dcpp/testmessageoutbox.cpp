@@ -5,6 +5,7 @@
 #include "testbase.h"
 #include <dcpp/private_chat/MessageOutbox.h>
 #include <chrono>
+#include <climits>
 #include <filesystem>
 #include <future>
 

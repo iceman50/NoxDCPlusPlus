@@ -39,7 +39,9 @@ public:
 	explicit ShareProfileApi(Session* session);
 
 	/** The id of the one profile. */
-	static const int DEFAULT_PROFILE = 0;
+	// constexpr, so that it is defined where it is used by reference (a json initializer): a "const" one needs a
+	// definition of its own, which the optimizer hides in a release build and a debug or sanitizer build link fails on.
+	static constexpr int DEFAULT_PROFILE = 0;
 	static json serializeProfile();
 	/** The profile as other items name it: { id, str }. */
 	static json serializeProfileSimple();

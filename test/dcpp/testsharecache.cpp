@@ -53,6 +53,13 @@
 #include <dcpp/util/text/Text.h>
 #include <dcpp/transfer/private/PrivateTransferStorage.h>
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+#ifdef __linux__
+#include <sys/xattr.h>
+#endif
+
 using namespace dcpp;
 
 namespace {
@@ -1857,8 +1864,36 @@ void writeFile(const string& path, const string& contents) {
 	std::ofstream(path, std::ios::binary | std::ios::trunc) << contents;
 }
 
-void markPrivate(const string& path) {
+/** False when the file system cannot carry the mark. */
+bool markPrivate(const string& path) {
+#ifdef _WIN32
 	File(path + ":DCPlusPlus.PrivateSend", File::WRITE, File::CREATE | File::TRUNCATE).write("PFT1");
+	return true;
+#elif defined(__linux__)
+	// An extended attribute stands in for the NTFS stream.
+	return setxattr(path.c_str(), "user.DCPlusPlus.PrivateSend", "PFT1", 4, 0) == 0;
+#else
+	(void)path;
+	return false;
+#endif
+}
+
+/** Three folders on three volumes, as the hashers tell volumes apart: shares on three servers on Windows,
+ * the devices of three mounts (the root, /proc, /dev, ...) elsewhere. Fewer when the machine has no three. */
+vector<string> threeVolumes() {
+#ifdef _WIN32
+	return { "\\\\nas\\a\\", "\\\\nas\\b\\", "\\\\nas\\c\\" };
+#else
+	vector<string> found;
+	std::set<dev_t> devices;
+	for(const char* candidate: { "/", "/proc/", "/dev/", "/sys/", "/dev/shm/", "/run/", "/tmp/" }) {
+		struct stat info;
+		if(::stat(candidate, &info) == 0 && devices.insert(info.st_dev).second && found.size() < 3) {
+			found.push_back(candidate);
+		}
+	}
+	return found;
+#endif
 }
 
 const ShareManager::Directory::File* findShared(const ShareManager::Directory& dir, const string& name) {
@@ -1881,7 +1916,9 @@ TEST_F(ShareCacheTest, scan_checks_markers_once_for_files_hashed_before_marker_c
 	const auto marked = sharePath + "old-private.bin";
 	writeFile(plain, "hashed by an older version");
 	writeFile(marked, "privately received, hashed by an older version");
-	markPrivate(marked);
+	if(!markPrivate(marked)) {
+		GTEST_SKIP() << "This file system keeps no extended attributes";
+	}
 	for(const auto& path: { plain, marked }) {
 		const auto snapshot = snapshotOf(path);
 		Lock l(hm->cs);
@@ -1913,7 +1950,9 @@ TEST_F(ShareCacheTest, hasher_refuses_privately_received_files_and_hashes_change
 
 	const auto privateFile = configPath + "received.bin";
 	writeFile(privateFile, "private bytes");
-	markPrivate(privateFile);
+	if(!markPrivate(privateFile)) {
+		GTEST_SKIP() << "This file system keeps no extended attributes";
+	}
 	const auto privateSnapshot = snapshotOf(privateFile);
 	EXPECT_FALSE(hm->requestTTH(privateFile, privateSnapshot.size, privateSnapshot.timestamp).tth);
 	ASSERT_TRUE(probe.waitFor(1));
@@ -1988,7 +2027,11 @@ TEST_F(ShareCacheTest, hash_queue_uses_one_hasher_per_volume_up_to_the_setting) 
 	auto hm = HashManager::getInstance();
 	SettingsManager::getInstance()->set(SettingsManager::MAX_HASH_VOLUMES, 2);
 	// The hasher threads aren't started here, so everything stays queued.
-	const string a = "\\\\nas\\a\\", b = "\\\\nas\\b\\", c = "\\\\nas\\c\\";
+	const auto volumes = threeVolumes();
+	if(volumes.size() < 3) {
+		GTEST_SKIP() << "This machine has no three volumes to tell apart";
+	}
+	const string a = volumes[0], b = volumes[1], c = volumes[2];
 	const auto a1 = hm->queueHash(a + "1.bin", 1000, 1);
 	ASSERT_EQ(1u, hm->hashers.size());
 	const auto b1 = hm->queueHash(b + "1.bin", 10, 1);
@@ -2051,12 +2094,16 @@ TEST_F(ShareCacheTest, one_hasher_reads_every_volume_when_the_setting_is_one) {
 TEST_F(ShareCacheTest, pausing_hashing_pauses_every_hasher_including_new_ones) {
 	auto hm = HashManager::getInstance();
 	SettingsManager::getInstance()->set(SettingsManager::MAX_HASH_VOLUMES, 3);
-	hm->queueHash("\\\\nas\\a\\1.bin", 10, 1);
-	hm->queueHash("\\\\nas\\b\\1.bin", 10, 1);
+	const auto volumes = threeVolumes();
+	if(volumes.size() < 3) {
+		GTEST_SKIP() << "This machine has no three volumes to tell apart";
+	}
+	hm->queueHash(volumes[0] + "1.bin", 10, 1);
+	hm->queueHash(volumes[1] + "1.bin", 10, 1);
 	EXPECT_FALSE(hm->pauseHashing());
 	EXPECT_TRUE(hm->isHashingPaused());
 	// Added while paused: starts paused.
-	hm->queueHash("\\\\nas\\c\\1.bin", 10, 1);
+	hm->queueHash(volumes[2] + "1.bin", 10, 1);
 	ASSERT_EQ(3u, hm->hashers.size());
 	for(const auto& hasher: hm->hashers) {
 		EXPECT_TRUE(hasher->isPaused());
@@ -2164,6 +2211,10 @@ TEST_F(ShareCacheTest, automatic_refresh_waits_at_least_as_long_as_the_last_refr
 	const uint64_t finished = sm->lastFullUpdate;
 	const uint64_t interval = static_cast<uint64_t>(SETTING(AUTO_REFRESH_TIME)) * 60 * 1000;
 	ASSERT_GT(interval, 0u);
+	// A refresh of this tiny share can end within the millisecond the last one ended in, and then the
+	// time stamp looks unchanged; let the clock move on first.
+	while(GET_TICK() == finished)
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
 	// A scan that took two intervals pushes the next one back by two intervals.
 	sm->lastRefreshDuration = 2 * interval;
@@ -2189,6 +2240,9 @@ TEST_F(ShareCacheTest, automatic_refresh_runs_at_the_minute_event_nearest_the_in
 	const uint64_t interval = static_cast<uint64_t>(SETTING(AUTO_REFRESH_TIME)) * 60 * 1000;
 	ASSERT_GT(interval, 0u);
 	sm->lastRefreshDuration = 0;
+	// Let the clock move on, so the next refresh cannot end in the same millisecond as this one.
+	while(GET_TICK() == finished)
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
 	// The refresh ended a few milliseconds after the Minute event it started in, so the Minute event
 	// an interval later is a few milliseconds short of the exact time. It must still refresh, not

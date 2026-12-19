@@ -76,8 +76,10 @@ extern "C" void bz_internal_error(int errcode) {
 	dcdebug("bzip2 internal error: %d\n", errcode);
 }
 
+#ifdef _WIN32
 // def taken from <gettextP.h>
 extern "C" const char *_nl_locale_name_default(void);
+#endif
 
 #ifdef _WIN32
 
@@ -290,10 +292,32 @@ void Util::loadBootConfig() {
 	}
 }
 
+namespace {
+
+// The locale the system asks for, e.g. "en_US" (the bundled libintl's answer on Windows).
+string systemLocaleName() {
+#ifdef _WIN32
+	return _nl_locale_name_default();
+#else
+	// glibc has no such call; its own order is LC_ALL, LC_MESSAGES, LANG. Drop ".UTF-8" and "@euro".
+	for(const char* variable: { "LC_ALL", "LC_MESSAGES", "LANG" }) {
+		const char* value = getenv(variable);
+		if(value && *value) {
+			string name(value);
+			name.resize(name.find_first_of(".@") == string::npos ? name.size() : name.find_first_of(".@"));
+			return name;
+		}
+	}
+	return string();
+#endif
+}
+
+} // namespace
+
 string Util::getIETFLang() {
 	auto lang = SETTING(LANGUAGE);
 	if(lang.empty()) {
-		lang = _nl_locale_name_default();
+		lang = systemLocaleName();
 	}
 	if(lang.empty() || lang == "C") {
 		lang = "en-US";

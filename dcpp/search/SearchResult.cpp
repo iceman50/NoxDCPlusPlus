@@ -78,7 +78,8 @@ AdcCommand SearchResult::toRES(char type) const {
 
 string SearchResult::getFileName() const {
 	if(getType() == TYPE_FILE)
-		return Util::getFileName(getFile());
+		// The paths of results are DC paths (backslashes) on every system, not the separator of this one.
+		return Util::getFileName(getFile(), '\\');
 
 	if(getFile().size() < 2)
 		return getFile();

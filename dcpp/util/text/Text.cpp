@@ -27,6 +27,7 @@
 #include <errno.h>
 #include <iconv.h>
 #include <langinfo.h>
+#include <strings.h>
 
 #ifndef ICONV_CONST
  #define ICONV_CONST
@@ -46,6 +47,18 @@ const string utf8 = "utf-8"; // optimization
 const string replacementChar = "\xef\xbf\xbd";
 string systemCharset;
 
+#ifndef _WIN32
+namespace {
+
+/** The names C libraries give the charset of the C locale. */
+bool isAsciiCharset(const char* charset) {
+	return !charset || !*charset || strcasecmp(charset, "ANSI_X3.4-1968") == 0 || strcasecmp(charset, "ASCII") == 0
+		|| strcasecmp(charset, "US-ASCII") == 0 || strcasecmp(charset, "646") == 0;
+}
+
+} // namespace
+#endif
+
 void initialize() {
 	setlocale(LC_ALL, "");
 
@@ -57,14 +70,29 @@ void initialize() {
 		dcdebug("Unable to determine the program's locale");
 	}
 #else
+	// A program started with no locale (the C or POSIX locale, which is what a systemd service gets, for one)
+	// has ASCII for its charset. File names are then not ASCII-only text but bytes, and nearly every Linux
+	// file system holds them as UTF-8: a charset of ASCII would make every name with an accent unreadable.
+	// Take a UTF-8 locale for the character handling (C.UTF-8 comes with glibc 2.35 and later) and call
+	// the system charset UTF-8 whether or not that locale exists.
+	if(isAsciiCharset(nl_langinfo(CODESET))) {
+		setlocale(LC_CTYPE, "C.UTF-8");
+	}
 	systemCharset = string(nl_langinfo(CODESET));
+	if(isAsciiCharset(systemCharset.c_str())) {
+		systemCharset = "UTF-8";
+	}
 #endif
 }
 
-#ifdef _WIN32
 int getCodePage(const string& charset) {
+#ifdef _WIN32
+	const int systemCodePage = CP_ACP;
+#else
+	const int systemCodePage = 0;
+#endif
 	if(charset.empty())
-		return CP_ACP;
+		return systemCodePage;
 
 	// Example: English_England.1252
 	string::size_type pos = charset.find('.');
@@ -80,8 +108,62 @@ int getCodePage(const string& charset) {
 	if(atoi(charset.c_str()) > 0)
 		return atoi(charset.c_str());
 
-	return CP_ACP;
+	return systemCodePage;
 }
+
+#ifndef _WIN32
+namespace {
+
+/** Whether getCodePage reads the name the way Windows writes a code page: a number alone or followed by a space
+and a description, or a locale name ending in a dot and a number. */
+bool isWindowsCodePageName(const string& charset) {
+	const auto allDigits = [](const string& text) {
+		return !text.empty() && std::all_of(text.begin(), text.end(), [](unsigned char c) { return c >= '0' && c <= '9'; });
+	};
+	if(charset.empty()) {
+		return false;
+	}
+	if(charset[0] >= '0' && charset[0] <= '9') {
+		return allDigits(charset.substr(0, charset.find(' ')));
+	}
+	const auto dot = charset.find('.');
+	return dot != string::npos && allDigits(charset.substr(dot + 1));
+}
+
+/** The name iconv knows a charset by. The settings (and profiles made on Windows) name code pages the Windows
+way, such as "1251 (ANSI - Cyrillic)"; names that iconv understands itself, such as "UTF-8" or "KOI8-R", pass
+unchanged. */
+string iconvCharset(const string& charset) {
+	// Only the Windows names are turned into iconv's: "1251", "1251 (ANSI - Cyrillic)" or "English_England.1252".
+	// A name that has a digit after a dot but is iconv's own, such as the "ANSI_X3.4-1968" of the C locale,
+	// would otherwise become code page 4.
+	if(!isWindowsCodePageName(charset)) {
+		return charset;
+	}
+	const auto page = getCodePage(charset);
+	if(page <= 0) {
+		return charset;
+	}
+	if(page >= 28591 && page <= 28599) {
+		return "ISO-8859-" + std::to_string(page - 28590);
+	}
+	switch(page) {
+	case 65001: return "UTF-8";
+	case 20127: return "ASCII";
+	case 20866: return "KOI8-R";
+	case 21866: return "KOI8-U";
+	case 28603: return "ISO-8859-13";
+	case 28605: return "ISO-8859-15";
+	case 51932: return "EUC-JP";
+	case 51936: return "GB2312";
+	case 51949: return "EUC-KR";
+	case 54936: return "GB18030";
+	case 10000: return "MACINTOSH";
+	default: return "CP" + std::to_string(page); // 437, 850, 866, 1250-1258, 932, 936, 949, 950 and so on
+	}
+}
+
+} // namespace
 #endif
 
 int utf8ToWc(const char* str, wchar_t& c) {
@@ -278,7 +360,7 @@ bool isUtf8Charset(const string& charset) noexcept {
 	const auto codePage = static_cast<UINT>(getCodePage(charset));
 	return codePage == CP_UTF8 || (codePage == CP_ACP && GetACP() == CP_UTF8);
 #else
-	return false;
+	return iconvCharset(charset) == "UTF-8";
 #endif
 }
 
@@ -376,13 +458,15 @@ const wstring& utf8ToWide(const string& str, wstring& tgt) noexcept {
 	tgt.resize( size );
 	return tgt;
 #else 
+	tgt.clear();
 	tgt.reserve(str.length());
 	string::size_type n = str.length();
 	for(string::size_type i = 0; i < n; ) {
 		wchar_t c = 0;
 		int x = utf8ToWc(str.c_str() + i, c);
 		if(x < 0) {
-			tgt += '_';
+			// As on Windows, whose conversion puts U+FFFD, "REPLACEMENT CHARACTER", where the bytes are no UTF-8.
+			tgt += L'\xFFFD';
 			i += abs(x);
 		} else {
 			i += x;
@@ -476,7 +560,7 @@ const string& convert(const string& str, string& tmp, const string& fromCharset,
 		return utf8ToAcp(str, tmp);
 #else
 	// Initialize the converter
-	iconv_t cd = iconv_open(toCharset.c_str(), fromCharset.c_str());
+	iconv_t cd = iconv_open(iconvCharset(toCharset).c_str(), iconvCharset(fromCharset).c_str());
 	if (cd != (iconv_t)-1) {
 		size_t rv;
 		size_t len = str.length() * 2; // optimization

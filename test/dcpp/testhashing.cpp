@@ -252,7 +252,7 @@ TEST(TigerTreeHasherBenchmark, DISABLED_compare_serial_and_parallel_directory_ha
 		const auto fileSize = entry.file_size();
 		ASSERT_LE(fileSize, static_cast<uintmax_t>(std::numeric_limits<int64_t>::max()));
 		const auto size = static_cast<int64_t>(fileSize);
-		files.push_back({ entry.path().u8string(), size, std::max(TigerTree::calcBlockSize(size, 10), 64LL * 1024LL), TigerTree() });
+		files.push_back({ entry.path().u8string(), size, std::max<int64_t>(TigerTree::calcBlockSize(size, 10), 64 * 1024), TigerTree() });
 	}
 	std::sort(files.begin(), files.end(), [](const BenchmarkFile& lhs, const BenchmarkFile& rhs) { return lhs.path < rhs.path; });
 	ASSERT_FALSE(files.empty()) << rootVariable;

@@ -50,6 +50,7 @@
 #include <dcpp/web/WebServerManager.h>
 #include <dcpp/web/modules/Modules.h>
 #include <cmath>
+#include <csignal>
 
 extern "C" int _nl_msg_cat_cntr;
 
@@ -64,6 +65,10 @@ void startup() {
 #ifdef _WIN32
 	WSADATA wsaData;
 	WSAStartup(MAKEWORD(2, 2), &wsaData);
+#else
+	// Writing to a connection the other end has closed has to fail with EPIPE, not kill the program. That
+	// holds for TLS as well, whose writes OpenSSL makes, so MSG_NOSIGNAL on our own sends isn't enough.
+	std::signal(SIGPIPE, SIG_IGN);
 #endif
 
 	bindtextdomain(PACKAGE, LOCALEDIR);

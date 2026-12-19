@@ -25,7 +25,49 @@
 #include <thread>
 #include <vector>
 
+#ifdef __GLIBC__
+#include <pthread.h>
+#endif
+
 namespace dcpp {
+
+namespace detail {
+
+#ifdef __GLIBC__
+/**
+ * std::shared_mutex is a pthread lock that prefers readers: while any reader is inside, new ones keep
+ * coming in, and a writer may wait for ever. This one lets a waiting writer in ahead of new readers, as
+ * the slim reader/writer lock of Windows does. The re-entrancy SharedCriticalSection allows is handled
+ * above it, so the "non-recursive" kind, the one that really prefers writers, is the right one.
+ */
+class SharedMutex {
+public:
+	SharedMutex() {
+		pthread_rwlockattr_t attributes;
+		pthread_rwlockattr_init(&attributes);
+		pthread_rwlockattr_setkind_np(&attributes, PTHREAD_RWLOCK_PREFER_WRITER_NONRECURSIVE_NP);
+		pthread_rwlock_init(&lock_, &attributes);
+		pthread_rwlockattr_destroy(&attributes);
+	}
+	~SharedMutex() { pthread_rwlock_destroy(&lock_); }
+	SharedMutex(const SharedMutex&) = delete;
+	SharedMutex& operator=(const SharedMutex&) = delete;
+
+	void lock() { pthread_rwlock_wrlock(&lock_); }
+	bool try_lock() { return pthread_rwlock_trywrlock(&lock_) == 0; }
+	void unlock() { pthread_rwlock_unlock(&lock_); }
+	void lock_shared() { pthread_rwlock_rdlock(&lock_); }
+	bool try_lock_shared() { return pthread_rwlock_tryrdlock(&lock_) == 0; }
+	void unlock_shared() { pthread_rwlock_unlock(&lock_); }
+
+private:
+	pthread_rwlock_t lock_;
+};
+#else
+using SharedMutex = std::shared_mutex;
+#endif
+
+} // namespace detail
 
 /**
  * A reader/writer lock that, like CriticalSection, may be taken again by a thread that holds it:
@@ -175,7 +217,7 @@ private:
 		}
 	}
 
-	std::shared_mutex mutex;
+	detail::SharedMutex mutex;
 	std::atomic<std::thread::id> owner { std::thread::id() };
 	/** Only touched by the owner. */
 	unsigned writeDepth = 0;

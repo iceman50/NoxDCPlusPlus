@@ -127,7 +127,10 @@ class FileFindIter {
 public:
 	/** End iterator constructor */
 	FileFindIter();
-	/** Begin iterator constructor, path in utf-8 */
+	/** Begin iterator constructor, path in utf-8. As on Windows, a path whose last part is a wild card
+	 * (a star after the folder and a separator) is the listing of that folder, and a path alone is the one entry it names (the
+	 * way to ask whether it exists, and for its details). A path ending in a separator also lists
+	 * the folder. The listing includes "." and "..". */
 	FileFindIter(const string& path);
 
 	~FileFindIter();
@@ -152,8 +155,13 @@ public:
 		int64_t getSize();
 		uint32_t getLastWriteTime();
 		#ifndef _WIN32
+			/** The current entry of a listing, or null (when the iterator stands at a single entry). */
 			dirent *ent;
+			/** The folder the entry is in. */
 			string base;
+			/** The name of the one entry a path names (a path with no wild card), when `single`. */
+			string singleName;
+			bool single = false;
 		#endif
 	};
 
@@ -165,6 +173,8 @@ private:
 	HANDLE handle;
 #else
 	DIR* dir;
+	/** What the entries of a listing must match (fnmatch). */
+	string pattern;
 #endif
 
 	DirData data;

@@ -475,14 +475,17 @@ StringList File::findFiles(const string& path, const string& pattern) {
 	}
 #else
 	/// @todo can FileFindIter be used on linux?
-	DIR* dir = opendir(Text::fromUtf8(path).c_str());
+	const auto native = Text::fromUtf8(path);
+	DIR* dir = opendir(native.c_str());
 	if (dir) {
+		const auto prefix = native.empty() || native.back() == '/' ? native : native + '/';
 		while (struct dirent* ent = readdir(dir)) {
 			if (fnmatch(pattern.c_str(), ent->d_name, 0) == 0) {
+				// The entry is in `path`, not in the working directory; and a failed stat() must not
+				// leave the answer to whatever was on the stack.
 				struct stat s;
-				stat(ent->d_name, &s);
-				const char* extra = (s.st_mode & S_IFDIR) ? "/" : "";
-				ret.push_back(path + Text::toUtf8(ent->d_name) + extra);
+				const bool isDir = stat((prefix + ent->d_name).c_str(), &s) == 0 && S_ISDIR(s.st_mode);
+				ret.push_back(path + Text::toUtf8(ent->d_name) + (isDir ? "/" : ""));
 			}
 		}
 		closedir(dir);
@@ -549,21 +552,59 @@ uint32_t FileFindIter::DirData::getLastWriteTime() {
 
 #else // _WIN32
 
+namespace {
+
+/** The name of the entry an iterator stands at: one of a listing, or the one a path names. */
+const char* entryName(const FileFindIter::DirData& data) {
+	if(data.single) return data.singleName.c_str();
+	return data.ent ? data.ent->d_name : nullptr;
+}
+
+/** Move a listing to its next entry that matches the pattern; at the end, close it. */
+void nextEntry(DIR*& dir, const string& pattern, FileFindIter::DirData& data) {
+	while((data.ent = readdir(dir)) != nullptr) {
+		if(fnmatch(pattern.c_str(), data.ent->d_name, 0) == 0) {
+			return;
+		}
+	}
+	closedir(dir);
+	dir = nullptr;
+}
+
+} // namespace
+
 FileFindIter::FileFindIter() {
 	dir = NULL;
 	data.ent = NULL;
 }
 
 FileFindIter::FileFindIter(const string& path) {
-	string filename = Text::fromUtf8(path);
-	dir = opendir(filename.c_str());
-	if (!dir)
+	dir = NULL;
+	data.ent = NULL;
+	const string native = Text::fromUtf8(path);
+	if(native.empty()) {
 		return;
-	data.base = filename;
-	data.ent = readdir(dir);
-	if (!data.ent) {
-		closedir(dir);
-		dir = NULL;
+	}
+	const auto slash = native.rfind('/');
+	const string last = slash == string::npos ? native : native.substr(slash + 1);
+	const string parent = slash == string::npos ? "." : (slash == 0 ? "/" : native.substr(0, slash));
+	data.base = parent;
+
+	if(last.empty() || last.find_first_of("*?") != string::npos) {
+		// A listing: "folder/*", "folder/*.sfv" or "folder/".
+		pattern = last.empty() ? "*" : last;
+		dir = opendir(parent.c_str());
+		if(dir) {
+			nextEntry(dir, pattern, data);
+		}
+		return;
+	}
+
+	// The one entry the path names, a file or a folder; a link counts even when it leads nowhere.
+	struct stat inode;
+	if(lstat(native.c_str(), &inode) == 0) {
+		data.single = true;
+		data.singleName = last;
 	}
 }
 
@@ -572,68 +613,73 @@ FileFindIter::~FileFindIter() {
 }
 
 FileFindIter& FileFindIter::operator++() {
-	if (!dir)
-		return *this;
-	data.ent = readdir(dir);
-	if (!data.ent) {
-		closedir(dir);
-		dir = NULL;
+	if(data.single) {
+		data.single = false;
+	} else if(dir) {
+		nextEntry(dir, pattern, data);
 	}
 	return *this;
 }
 
 bool FileFindIter::operator!=(const FileFindIter& rhs) const {
-	// good enough to to say if it's null
-	return dir != rhs.dir;
+	// good enough to to say if it's at the end
+	return (dir != nullptr || data.single) != (rhs.dir != nullptr || rhs.data.single);
 }
 
 FileFindIter::DirData::DirData() : ent(NULL) {}
 
 string FileFindIter::DirData::getFileName() {
-	if (!ent || !Text::validateUtf8(ent->d_name)) return Util::emptyString;
-	return Text::toUtf8(ent->d_name);
+	const char* name = entryName(*this);
+	if (!name || !Text::validateUtf8(name)) return Util::emptyString;
+	return Text::toUtf8(name);
 }
 
 bool FileFindIter::DirData::isDirectory() {
 	struct stat inode;
-	if (!ent) return false;
-	if (stat((base + PATH_SEPARATOR + ent->d_name).c_str(), &inode) == -1) return false;
+	const char* name = entryName(*this);
+	if (!name) return false;
+	if (stat((base + PATH_SEPARATOR + name).c_str(), &inode) == -1) return false;
 	return S_ISDIR(inode.st_mode);
 }
 
 bool FileFindIter::DirData::isHidden() {
-	if (!ent) return false;
+	const char* name = entryName(*this);
+	if (!name) return false;
 	// Check if the parent directory is hidden for '.'
-	if (strcmp(ent->d_name, ".") == 0 && base[0] == '.') return true;
-	return ent->d_name[0] == '.' && strlen(ent->d_name) > 1;
+	if (strcmp(name, ".") == 0 && base[0] == '.') return true;
+	return name[0] == '.' && strlen(name) > 1;
 }
 
 bool FileFindIter::DirData::isLink() {
 	struct stat inode;
-	if (!ent) return false;
-	if (lstat((base + PATH_SEPARATOR + ent->d_name).c_str(), &inode) == -1) return false;
+	const char* name = entryName(*this);
+	if (!name) return false;
+	if (lstat((base + PATH_SEPARATOR + name).c_str(), &inode) == -1) return false;
 	return S_ISLNK(inode.st_mode);
 }
 
 bool FileFindIter::DirData::isReparsePoint() {
 	struct stat inode;
-	if (!ent) return true;
+	const char* name = entryName(*this);
+	if (!name) return true;
 	// Callers use this to decide whether a file needs its own path resolution; fail closed.
-	if (lstat((base + PATH_SEPARATOR + ent->d_name).c_str(), &inode) == -1) return true;
+	if (lstat((base + PATH_SEPARATOR + name).c_str(), &inode) == -1) return true;
 	return S_ISLNK(inode.st_mode);
 }
 
 int64_t FileFindIter::DirData::getSize() {
 	struct stat inode;
-	if (!ent) return false;
-	if (stat((base + PATH_SEPARATOR + ent->d_name).c_str(), &inode) == -1) return 0;
+	const char* name = entryName(*this);
+	if (!name) return false;
+	if (stat((base + PATH_SEPARATOR + name).c_str(), &inode) == -1) return 0;
 	return inode.st_size;
 }
 
 uint32_t FileFindIter::DirData::getLastWriteTime() {
 	struct stat inode;
-	if (!ent) return false;
-	if (stat((base + PATH_SEPARATOR + ent->d_name).c_str(), &inode) == -1) return 0;
+	const char* name = entryName(*this);
+	if (!name) return false;
+	if (stat((base + PATH_SEPARATOR + name).c_str(), &inode) == -1) return 0;
 	return inode.st_mtime;
 }
 

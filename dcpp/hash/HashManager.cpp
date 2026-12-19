@@ -31,6 +31,10 @@
 
 #include <unordered_set>
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
 namespace dcpp {
 
 using std::swap;
@@ -103,7 +107,37 @@ string HashManager::getVolume(const string& path) {
 		return Text::toLower(path.substr(start, 2));
 	}
 #else
-	(void)path;
+	// The device the file is on. A whole run of files shares a folder, so the folder is asked once; and
+	// where the folder is not there (yet) the nearest one above it that is. Each mount has its own device
+	// (a disk, a network share, a tmpfs), which is what a hasher should not read two of at the same time.
+	thread_local string lastFolder, lastVolume;
+	const auto native = Text::fromUtf8(path);
+	auto folder = native.substr(0, native.find_last_of('/') + 1);
+	if(folder.empty()) {
+		folder = "./";
+	}
+	if(folder == lastFolder) {
+		return lastVolume;
+	}
+
+	auto probe = folder;
+	struct stat info;
+	while(::stat(probe.c_str(), &info) != 0) {
+		while(probe.size() > 1 && probe.back() == '/') {
+			probe.pop_back();
+		}
+		const auto slash = probe.rfind('/');
+		if(slash == string::npos || probe.size() == 1) {
+			return Util::emptyString;
+		}
+		probe.resize(slash + 1);
+	}
+
+	char device[32];
+	snprintf(device, sizeof(device), "dev:%llx", static_cast<unsigned long long>(info.st_dev));
+	lastFolder = std::move(folder);
+	lastVolume = device;
+	return lastVolume;
 #endif
 	return Util::emptyString;
 }

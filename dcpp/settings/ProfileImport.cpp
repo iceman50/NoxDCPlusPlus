@@ -20,6 +20,13 @@
 
 #include <dcpp/core/io/File.h>
 #include <dcpp/util/Util.h>
+#include <dcpp/util/text/Text.h>
+
+#ifndef _WIN32
+#include <dirent.h>
+#include <filesystem>
+#include <sys/stat.h>
+#endif
 
 namespace dcpp {
 
@@ -79,7 +86,47 @@ bool isInUse(const string& path) {
 	}
 	::CloseHandle(h);
 #else
-	(void)path;
+	// Whether any process has the file open. The ones this user may look at are the ones that can matter
+	// here: the program that owns the profile runs as that user.
+	struct stat target;
+	if(::stat(Text::fromUtf8(path).c_str(), &target) != 0) {
+		return false;
+	}
+	DIR* processes = ::opendir("/proc");
+	if(!processes) {
+		return false;
+	}
+	bool found = false;
+	while(!found) {
+		const dirent* process = ::readdir(processes);
+		if(!process) {
+			break;
+		}
+		if(process->d_name[0] < '0' || process->d_name[0] > '9') {
+			continue;
+		}
+		const string descriptors = string("/proc/") + process->d_name + "/fd";
+		DIR* dir = ::opendir(descriptors.c_str());
+		if(!dir) {
+			continue;
+		}
+		while(const dirent* descriptor = ::readdir(dir)) {
+			if(descriptor->d_name[0] == '.') {
+				continue;
+			}
+			// stat() follows the link to what the descriptor is open on.
+			struct stat open;
+			if(::stat((descriptors + "/" + descriptor->d_name).c_str(), &open) == 0 &&
+				open.st_dev == target.st_dev && open.st_ino == target.st_ino)
+			{
+				found = true;
+				break;
+			}
+		}
+		::closedir(dir);
+	}
+	::closedir(processes);
+	return found;
 #endif
 	return false;
 }
@@ -137,10 +184,10 @@ void copyDirectory(const string& from, const string& to, bool overwrite, Counts&
 } // namespace
 
 bool ProfileImport::sameFolder(const string& a, const string& b) {
+#ifdef _WIN32
 	if(Util::stricmp(withSeparator(a), withSeparator(b)) == 0) {
 		return true;
 	}
-#ifdef _WIN32
 	// One of them may go through "." or a link; the file system knows which folder each one is.
 	const auto identify = [](const string& folder, BY_HANDLE_FILE_INFORMATION& info) {
 		const auto h = ::CreateFileW(File::toNativePath(folder).c_str(), 0,
@@ -156,7 +203,20 @@ bool ProfileImport::sameFolder(const string& a, const string& b) {
 	return identify(a, x) && identify(b, y) && x.dwVolumeSerialNumber == y.dwVolumeSerialNumber &&
 		x.nFileIndexHigh == y.nFileIndexHigh && x.nFileIndexLow == y.nFileIndexLow;
 #else
-	return false;
+	// File names differ in case here, so "Nox" and "nox" are two folders; the file system says whether
+	// two names reach the same one (a "." in the way, a link). Windows folds a ".." into the name before
+	// it asks, so a folder that is not there can be passed through ("missing/../dcpp"); the same is
+	// tried here. "Same" is the safe answer: such a folder is only added to, never copied over itself.
+	if(withSeparator(a) == withSeparator(b)) {
+		return true;
+	}
+	const auto x = std::filesystem::u8path(a), y = std::filesystem::u8path(b);
+	std::error_code error;
+	if(std::filesystem::equivalent(x, y, error) && !error) {
+		return true;
+	}
+	error.clear();
+	return std::filesystem::equivalent(x.lexically_normal(), y.lexically_normal(), error) && !error;
 #endif
 }
 

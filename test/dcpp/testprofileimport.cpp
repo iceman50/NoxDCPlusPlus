@@ -194,7 +194,12 @@ TEST_F(ProfileImportTest, knows_one_folder_by_another_name)
 {
 	auto upper = from;
 	std::transform(upper.begin(), upper.end(), upper.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+#ifdef _WIN32
 	EXPECT_TRUE(ProfileImport::sameFolder(from, upper));
+#else
+	// File names differ in case here: that is another folder (which is not even there).
+	EXPECT_FALSE(ProfileImport::sameFolder(from, upper));
+#endif
 	EXPECT_TRUE(ProfileImport::sameFolder(from, from.substr(0, from.size() - 1)));
 	EXPECT_TRUE(ProfileImport::sameFolder(from, from + "." PATH_SEPARATOR_STR));
 	EXPECT_TRUE(ProfileImport::sameFolder(from, base + "nox" PATH_SEPARATOR_STR ".." PATH_SEPARATOR_STR "dcpp"));

@@ -166,6 +166,10 @@ void TigerHash::tigerCompress(const uint64_t *str, uint64_t state[3]) {
 }
 
 void TigerHash::update(const void* data, size_t length) {
+	// Nothing to add. An empty file's tree is finished with a null pointer, which memcpy must never get.
+	if(length == 0)
+		return;
+
 	size_t tmppos = (uint32_t)(pos & (BLOCK_SIZE - 1));
 #ifdef TIGER_BIG_ENDIAN
 	uint8_t buf[BLOCK_SIZE];
