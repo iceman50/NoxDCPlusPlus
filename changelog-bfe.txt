@@ -1,5 +1,7 @@
 == 12-12-2026 - 0.1 ==
 NoxDC++ is based on DC++ 0.884 by Jacek Sieka and the DC++ Project, and continues DC++ Experimental (0.8842). Its web server's API is modeled on the AirDC++ Web API, with credit to the AirDC++ Project (https://airdcpp.net).
+* Linux: the core builds and runs on Linux, with a headless daemon (noxdcppd) that serves the web interface, and Private Send works there too (iceman50)
+* Linux: nox-qt, a Qt 6 program with the windows and the settings of the Windows program: hubs, private chats, search, the download queue, transfers, finished files, file lists, favorites, users, ADL search, statistics, the system log and the notepad (iceman50)
 * Users window: the details pane is drawn in the style of the Statistics window, with sections for the user, each hub (adding reachability, encryption, NAT traversal, country and the announced features in plain words), what the user's client said when it connected (NMDC Lock and Pk, referrer, supported features) and the queues between you; it can be copied (iceman50)
 * Chat reports: new variables for what this program supports, such as %[adc.supports.hub], %[adc.supports.client], %[nmdc.supports.hub], %[nmdc.lock] and %[nmdc.pk] (iceman50)
 * Fix magnet and hub links opening in the wrong NoxDC++ when several are running with different settings (iceman50)

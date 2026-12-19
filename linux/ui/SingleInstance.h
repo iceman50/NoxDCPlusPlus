@@ -1,0 +1,54 @@
+/*
+ * Copyright (C) 2026 iceman50
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
+// One copy of the program for each profile folder (the Windows program does the same): a copy that is started while
+// another one uses the same folder hands over what it was asked to open (the links that the desktop gives it) and
+// ends. A copy with another profile folder is not the one: links are for the copy that uses this folder.
+
+#pragma once
+
+#include <QByteArray>
+#include <QList>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+
+class QLocalServer;
+
+namespace nox {
+
+class SingleInstance : public QObject {
+	Q_OBJECT
+
+public:
+	explicit SingleInstance(QObject* parent = nullptr);
+	~SingleInstance() override;
+
+	/** The name of the local socket of the copy that uses a profile folder: the same folder gives the same name,
+	whatever way it is written. */
+	static QString serverName(const QString& profileFolder);
+	/** Hands the links (the arguments of the command line that are links) and the hubs to open (--connect) over to the
+	copy that uses the profile folder; true when there is one and it took them. */
+	static bool handOver(const QString& profileFolder, const QStringList& links, const QStringList& hubs, int timeoutMilliseconds = 3000);
+
+	/** Starts listening for the copies that start later; the caller has the profile (its lock), so what an earlier
+	copy left behind is replaced. False when it cannot (the program works, but does not take links of other copies). */
+	bool listen(const QString& profileFolder);
+
+Q_SIGNALS:
+	/** Another copy was started with these links and hubs to open (it may have none: it was started to bring this one up). */
+	void received(const QStringList& links, const QStringList& hubs);
+
+private:
+	void accept();
+
+	QLocalServer* server = nullptr;
+};
+
+} // namespace nox

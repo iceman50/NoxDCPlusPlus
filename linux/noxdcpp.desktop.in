@@ -1,0 +1,16 @@
+# Copyright (C) 2026 iceman50
+#
+# NoxDC++ in the menu of the desktop, and the program the desktop opens the links of Direct Connect with.
+[Desktop Entry]
+Type=Application
+Name=NoxDC++
+GenericName=Direct Connect client
+Comment=Chat in Direct Connect hubs, search and share files
+Exec=@CMAKE_INSTALL_FULL_BINDIR@/nox-qt %U
+Icon=noxdcpp
+Terminal=false
+Categories=Network;FileTransfer;P2P;Qt;
+Keywords=DC++;Direct Connect;ADC;NMDC;magnet;
+MimeType=x-scheme-handler/magnet;x-scheme-handler/dchub;x-scheme-handler/dchubs;x-scheme-handler/adc;x-scheme-handler/adcs;x-scheme-handler/nmdcs;
+StartupNotify=true
+StartupWMClass=noxdcpp

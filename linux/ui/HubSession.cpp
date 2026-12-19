@@ -1,0 +1,426 @@
+/*
+ * Copyright (C) 2026 iceman50
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
+#include "HubSession.h"
+
+#include "Core.h"
+#include "ChatConvert.h"
+#include "Convert.h"
+#include "PrivateChats.h"
+
+#include <ctime>
+
+#include <QMetaObject>
+
+#include <dcpp/connectivity/ConnectivityManager.h>
+#include <dcpp/core/crypto/CryptoManager.h>
+#include <dcpp/core/geo/GeoManager.h>
+#include <dcpp/events/LogManager.h>
+#include <dcpp/favorites/FavoriteManager.h>
+#include <dcpp/hub/AdcHub.h>
+#include <dcpp/hub/Client.h>
+#include <dcpp/hub/ClientListener.h>
+#include <dcpp/hub/ClientManager.h>
+#include <dcpp/hub/user_command/UserCommand.h>
+#include <dcpp/message/ChatMessage.h>
+#include <dcpp/plugins/PluginManager.h>
+#include <dcpp/settings/SettingsManager.h>
+#include <dcpp/user/OnlineUser.h>
+#include <dcpp/user/UserMatchManager.h>
+#include <dcpp/util/text/Text.h>
+
+namespace nox {
+
+using namespace dcpp;
+
+namespace {
+
+/** A color of the core (0x00BBGGRR) as 0xRRGGBB; -1 stays -1. */
+int rgbOf(int colorRef) {
+	return colorRef < 0 ? -1 : ((colorRef & 0xff) << 16) | (colorRef & 0xff00) | ((colorRef >> 16) & 0xff);
+}
+
+UserRow rowOf(const OnlineUser& user) {
+	const Identity& id = user.getIdentity();
+	UserRow row;
+	row.sid = id.getSID();
+	row.nick = qs(id.getNick());
+	row.description = qs(id.getDescription());
+	row.tag = qs(id.getTag());
+	row.connection = qs(id.getConnection());
+	row.email = qs(id.getEmail());
+	// Where we connect to: the IPv6 address only when we take IPv6 connections (as the Windows window does).
+	const auto ip = CONNSTATE(INCOMING_CONNECTIONS6) ? id.getIp() : id.getIp4();
+	row.ip = qs(ip);
+	const auto location = GeoManager::getInstance()->lookup(ip);
+	row.countryCode = qs(location.code).toUpper();
+	row.country = qs(location.format(SETTING(COUNTRY_FORMAT)));
+	if(row.country.isEmpty()) {
+		row.country = qs(id.getCountry());
+	}
+	if(user.getUser()) {
+		row.cid = qs(user.getUser()->getCID().toBase32());
+	}
+	row.shared = id.getBytesShared();
+	row.op = id.isOp();
+	row.bot = id.isBot() || id.isHub();
+	row.away = id.isAway();
+	row.self = id.isSelf();
+	row.hidden = id.isHidden();
+	if(user.getUser()) {
+		row.favorite = FavoriteManager::getInstance()->isFavoriteUser(user.getUser());
+	}
+	// Users we cannot connect to: we are passive, so they must be active (or able to traverse a NAT).
+	row.noConnect = CONNSETTING(INCOMING_CONNECTIONS) == SettingsManager::INCOMING_PASSIVE && !id.isBot() &&
+		!id.isTcpActive() && !id.supports(AdcHub::NAT0_FEATURE);
+	const auto freeSlots = id.get("FS");
+	row.noSlot = !freeSlots.empty() && Util::toUInt(freeSlots) == 0;
+	const auto style = UserMatchManager::getInstance()->resolveStyle(id.getStyle());
+	row.textColor = rgbOf(style.textColor);
+	row.bgColor = rgbOf(style.bgColor);
+	row.font = qs(style.font);
+	return row;
+}
+
+} // namespace
+
+/** The core's side. Its calls come from the core's threads and only hand values over. */
+class HubSession::Listener : public ClientListener {
+public:
+	explicit Listener(HubSession* owner) : owner(owner) { }
+
+	void on(Connecting, Client* c) noexcept override {
+		const auto text = tr("Connecting to %1...").arg(qs(c->getHubUrl()));
+		state(Connecting_, text);
+	}
+
+	void on(Connected, Client* c) noexcept override {
+		const auto encrypted = c->isSecure();
+		const auto text = encrypted
+			? tr("Connected (%1)").arg(qs(c->getTlsInfo()))
+			: tr("Connected");
+		state(Connected_, text);
+		info(c);
+	}
+
+	void on(UserUpdated, Client*, const OnlineUser& user) noexcept override {
+		UserOp op;
+		op.kind = UserOp::Upsert;
+		op.row = rowOf(user);
+		op.announce = true;
+		push({ op });
+	}
+
+	void on(UsersUpdated, Client*, const OnlineUserList& list) noexcept override {
+		QVector<UserOp> ops;
+		ops.reserve(static_cast<qsizetype>(list.size()));
+		for(const auto user: list) {
+			UserOp op;
+			op.kind = UserOp::Upsert;
+			op.row = rowOf(*user);
+			ops.push_back(std::move(op));
+		}
+		push(std::move(ops));
+	}
+
+	void on(UserRemoved, Client*, const OnlineUser& user) noexcept override {
+		UserOp op;
+		op.kind = UserOp::Remove;
+		op.row.sid = user.getIdentity().getSID();
+		if(user.getUser()) {
+			op.row.cid = qs(user.getUser()->getCID().toBase32());
+		}
+		op.announce = true;
+		push({ op });
+	}
+
+	void on(Redirect, Client* c, const string& target) noexcept override {
+		if(ClientManager::getInstance()->isConnected(target)) {
+			line(ChatLine::Error, tr("Redirect request received to a hub that's already connected"));
+			return;
+		}
+		// A hub on an encrypted address is not followed to an unencrypted one without asking.
+		string clean = target;
+		Util::sanitizeUrl(clean);
+		const bool downgrade = c->isDowngrade(clean);
+		const auto text = qs(target);
+		post([owner = owner, text, downgrade] { Q_EMIT owner->redirectRequested(text, downgrade); });
+	}
+
+	void on(Failed, Client*, const string& reason) noexcept override {
+		UserOp clear;
+		clear.kind = UserOp::Clear;
+		push({ clear });
+		const auto text = qs(reason);
+		line(ChatLine::Error, text);
+		state(Disconnected_, text);
+	}
+
+	void on(GetPassword, Client*) noexcept override {
+		post([owner = owner] { Q_EMIT owner->passwordNeeded(); });
+	}
+
+	void on(HubUpdated, Client* c) noexcept override {
+		info(c);
+	}
+
+	void on(Message, Client* c, const ChatMessage& message) noexcept override {
+		if(message.to && message.replyTo) {
+			// A private message that came through the hub (or one the user wrote, which the hub sends back).
+			auto event = pmEvent(message, c->getHubUrl(), false);
+			if(!event.cid.isEmpty()) {
+				post([owner = owner, event] { owner->deliverPrivate(event); });
+			}
+			return;
+		}
+		const auto l = chatLine(message, message.from && message.from == c->getMyIdentity().getUser());
+		post([owner = owner, l] { Q_EMIT owner->chat(l); });
+	}
+
+	void on(StatusMessage, Client*, const string& text, int) noexcept override {
+		line(ChatLine::Status, qs(text));
+	}
+
+	void on(HubFull, Client*) noexcept override {
+		line(ChatLine::Error, tr("The hub is full."));
+	}
+
+	void on(NickTaken, Client*) noexcept override {
+		line(ChatLine::Error, tr("The nick is already taken in this hub."));
+	}
+
+	void on(SearchFlood, Client*, const string& text) noexcept override {
+		line(ChatLine::Status, tr("Search flood: %1").arg(qs(text)));
+	}
+
+private:
+	// The names of the states, apart from the ClientListener events of the same name.
+	static constexpr State Connecting_ = HubSession::Connecting;
+	static constexpr State Connected_ = HubSession::Connected;
+	static constexpr State Disconnected_ = HubSession::Disconnected;
+
+	static QString tr(const char* text) { return HubSession::tr(text); }
+
+	void post(std::function<void ()> work) { owner->post(std::move(work)); }
+
+	void state(State s, const QString& text) {
+		post([owner = owner, s, text] {
+			owner->current = s;
+			Q_EMIT owner->stateChanged(s, text);
+		});
+	}
+
+	void info(Client* c) {
+		const auto name = qs(c->getHubName());
+		const auto description = qs(c->getHubDescription());
+		post([owner = owner, name, description] {
+			owner->name = name;
+			owner->description = description;
+			Q_EMIT owner->infoChanged(name, description);
+		});
+	}
+
+	void line(ChatLine::Kind kind, const QString& text) {
+		ChatLine l;
+		l.kind = kind;
+		l.text = text;
+		l.time = static_cast<qint64>(time(nullptr));
+		post([owner = owner, l] { Q_EMIT owner->chat(l); });
+	}
+
+	void push(QVector<UserOp> ops) {
+		bool start = false;
+		{
+			std::lock_guard<std::mutex> lock(owner->pendingMutex);
+			owner->pending += ops;
+			start = !owner->deliveryQueued;
+			owner->deliveryQueued = true;
+		}
+		if(start) {
+			post([owner = owner] { owner->deliverUsers(); });
+		}
+	}
+
+	HubSession* owner;
+};
+
+HubSession::HubSession(const QString& url, QObject* parent) : QObject(parent), address(url) {
+	listener = std::make_unique<Listener>(this);
+	client = ClientManager::getInstance()->getClient(ss(url));
+	client->addListener(listener.get());
+	client->connect();
+}
+
+HubSession::~HubSession() {
+	// Waits for a call of the core that is under way, so that none reaches this object afterwards.
+	client->removeListener(listener.get());
+	client->disconnect(false);
+	ClientManager::getInstance()->putClient(client);
+}
+
+QString HubSession::myNick() const {
+	return qs(client->getMyNick());
+}
+
+QString HubSession::encryption() const {
+	return client->isSecure() ? qs(client->getTlsInfo()) : QString();
+}
+
+bool HubSession::isTrusted() const {
+	return client->isTrusted();
+}
+
+bool HubSession::say(const QString& text, bool thirdPerson) {
+	if(!client->isConnected()) {
+		return false;
+	}
+	return client->hubMessage(ss(text), thirdPerson);
+}
+
+void HubSession::reconnect() {
+	client->reconnect();
+}
+
+void HubSession::sendPassword(const QString& password) {
+	// Kept for the session (a reconnect sends it again), as the Windows window's /password and login box do.
+	client->setPassword(ss(password));
+	client->password(ss(password));
+}
+
+void HubSession::sendCommand(const UserCommand& command, const QHash<QString, QString>& lineParams) {
+	ParamMap params;
+	for(auto i = lineParams.begin(); i != lineParams.end(); ++i) {
+		params[ss(i.key())] = ss(i.value());
+	}
+	client->getMyIdentity().getParams(params, "my", true);
+	client->getHubIdentity().getParams(params, "hub", false);
+	client->sendUserCmd(command, params);
+}
+
+void HubSession::disconnectNow() {
+	client->disconnect(true);
+}
+
+bool HubSession::redirect(const QString& target, QString& reason) {
+	string url = ss(target);
+	Util::sanitizeUrl(url);
+	if(url.empty()) {
+		reason = tr("Redirect request to an empty hub address");
+		return false;
+	}
+	if(ClientManager::getInstance()->isConnected(url)) {
+		reason = tr("Redirect request received to a hub that's already connected");
+		return false;
+	}
+	// What the old hub reported comes first.
+	deliverUsers();
+	// The client is dead, long live the client! Nothing is signaled between the two: the windows ask the client
+	// (the join/part settings, the address) when they are told of the users.
+	client->removeListener(listener.get());
+	ClientManager::getInstance()->putClient(client);
+	address = qs(url);
+	client = ClientManager::getInstance()->getClient(url);
+	client->addListener(listener.get());
+	{
+		// The list is emptied for the new hub.
+		UserOp clear;
+		clear.kind = UserOp::Clear;
+		Q_EMIT usersChanged({ clear });
+	}
+	client->connect();
+	return true;
+}
+
+bool HubSession::showJoins() const {
+	return static_cast<bool>(client->get(HubSettings::ShowJoins));
+}
+
+bool HubSession::favShowJoins() const {
+	return static_cast<bool>(client->get(HubSettings::FavShowJoins));
+}
+
+void HubSession::setShowJoins(bool on) {
+	client->get(HubSettings::ShowJoins) = on;
+}
+
+void HubSession::setFavShowJoins(bool on) {
+	client->get(HubSettings::FavShowJoins) = on;
+}
+
+QStringList HubSession::info(int users) const {
+	QStringList lines;
+	lines << tr("Hub address: %1").arg(address);
+	lines << tr("Hub IP & port: %1").arg(qs(client->getIpPort()));
+	lines << tr("Online users: %1").arg(users);
+	lines << tr("Shared: %1").arg(qs(Util::formatBytes(client->getAvailable())));
+	lines << tr("Nick: %1").arg(qs(client->get(HubSettings::Nick)));
+	lines << tr("Description: %1").arg(qs(client->get(HubSettings::Description)));
+	lines << tr("Email: %1").arg(qs(client->get(HubSettings::Email)));
+	lines << tr("External / WAN IP: %1").arg(qs(client->get(HubSettings::UserIp)));
+	return lines;
+}
+
+QString HubSession::addressWithKeyprint() const {
+	if(client->isSecure() && Util::isAdcsUrl(client->getHubUrl()) && client->getHubUrl().find("?kp=") == string::npos) {
+		return address + QStringLiteral("/?kp=") + qs(CryptoManager::getInstance()->keyprintToString(client->getKeyprint()));
+	}
+	return QString();
+}
+
+bool HubSession::isAdc() const {
+	return Util::isAdcUrl(client->getHubUrl()) || Util::isAdcsUrl(client->getHubUrl());
+}
+
+bool HubSession::pluginCommand(const QString& line) {
+	return PluginManager::getInstance()->onChatCommand(client, ss(line));
+}
+
+QString HubSession::password() const {
+	return qs(client->getPassword());
+}
+
+void HubSession::setPassword(const QString& password) {
+	client->setPassword(ss(password));
+}
+
+void HubSession::setAutoReconnect(bool on) {
+	client->setAutoReconnect(on);
+}
+
+QString HubSession::logPath(bool status) const {
+	ParamMap params;
+	params["hubNI"] = [this] { return client->getHubName(); };
+	params["hubURL"] = [this] { return client->getHubUrl(); };
+	params["myNI"] = [this] { return client->getMyNick(); };
+	return qs(Util::validateFileName(LogManager::getInstance()->getPath(status ? LogManager::STATUS : LogManager::CHAT, params)));
+}
+
+void HubSession::post(std::function<void ()> work) {
+	QMetaObject::invokeMethod(this, std::move(work), Qt::QueuedConnection);
+}
+
+void HubSession::deliverPrivate(PmEvent event) {
+	PrivateChats::complete(event);
+	Q_EMIT privateMessage(event);
+}
+
+void HubSession::deliverUsers() {
+	QVector<UserOp> ops;
+	{
+		std::lock_guard<std::mutex> lock(pendingMutex);
+		ops.swap(pending);
+		deliveryQueued = false;
+	}
+	if(ops.isEmpty()) {
+		return;
+	}
+	Q_EMIT usersChanged(ops);
+}
+
+} // namespace nox

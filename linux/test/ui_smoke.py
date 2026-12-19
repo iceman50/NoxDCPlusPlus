@@ -1,0 +1,362 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 iceman50
+"""End-to-end check of nox-qt, the desktop interface, without a display (Qt's offscreen platform).
+
+The program opens a fake NMDC hub in its own window, says a line, waits for the hub to send it back, and
+reports what the windows show (the program's own --smoke-hub self-test), including the private chat the hub
+starts with a private message, the answer to it, the menu of a user, and what the settings say about private
+messages. Also: the picture it takes, that the
+hub is remembered for the next start, that SIGTERM closes it as a click on the close button does, and that a
+second copy on the same profile hands its links over to the first and ends (a copy with another profile does not).
+
+    python3 ui_smoke.py --ui ~/nox-build/bin/nox-qt
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+# The test folder is in the source tree: it must not get a __pycache__.
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from daemon_smoke import Checks, FakeNmdcHub, wait_for  # noqa: E402
+
+NICK = "WinTester"
+SAY = "hello from the window, see http://example.org/page."
+WELCOME_PM = "a private word from the bot, see http://example.org/pm."
+PM_SAY = "an answer in private"
+HUBLIST_XML = """<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<Hublist Name="Test" Registered="1">
+<Hubs>
+<Hub Name="Alpha Hub" Address="adc://alpha.example.org:1511" Description="the first one" Users="80" Country="SE" Shared="1099511627776" Minshare="0" Minslots="0" Maxhubs="0" Maxusers="500" Reliability="100" Rating="A"/>
+<Hub Name="Beta Hub" Address="dchub://beta.example.org:411" Description="the second one" Users="20" Country="DE" Shared="1073741824" Minshare="0" Minslots="1" Maxhubs="5" Maxusers="100" Reliability="95" Rating="B"/>
+<Hub Name="Gamma Hub" Address="adcs://gamma.example.org:1511" Description="the third one" Users="120" Country="US" Shared="2199023255552" Minshare="1048576" Minslots="2" Maxhubs="10" Maxusers="1000" Reliability="99" Rating="A"/>
+<Hub Name="Delta Hub" Address="adc://delta.example.org:1511" Description="the fourth one" Users="50" Country="NL" Shared="536870912000" Minshare="0" Minslots="0" Maxhubs="0" Maxusers="200" Reliability="90" Rating="C"/>
+</Hubs>
+</Hublist>
+"""
+
+
+def run_ui(exe, profile, home, *args, timeout=60):
+    env = dict(os.environ, HOME=home, QT_QPA_PLATFORM="offscreen")
+    return subprocess.run([exe, "--config", profile, "--nick", NICK, "--passive", *args], env=env, capture_output=True, text=True, timeout=timeout)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--ui", required=True, help="the nox-qt program")
+    parser.add_argument("--keep", help="a folder to copy the pictures of the windows into")
+    options = parser.parse_args()
+    exe = os.path.abspath(options.ui)
+
+    checks = Checks()
+    root = tempfile.mkdtemp(prefix="nox-qt-smoke-")
+    profile = os.path.join(root, "profile") + os.sep
+    home = os.path.join(root, "home")
+    os.makedirs(home)
+    hub = FakeNmdcHub(welcome_pm=WELCOME_PM)
+    hub_b = FakeNmdcHub()
+    hub_c = FakeNmdcHub()
+    url = "dchub://127.0.0.1:%d" % hub.port
+    report_path = os.path.join(root, "report.json")
+    shot_path = os.path.join(root, "window.png")
+    try:
+        # 1. Open the hub, say a line, take the picture.
+        done = run_ui(exe, profile, home, "--smoke-hub", url, "--smoke-say", SAY, "--smoke-pm", PM_SAY, "--smoke-menu", "FakeBot", "--smoke-users", "1",
+                      "--smoke-report", report_path, "--smoke-shot", shot_path, "--smoke-timeout", "30")
+        checks.check(done.returncode == 0, "the self-test ends well", "exit %s: %s" % (done.returncode, done.stderr[-400:]))
+        report = json.load(open(report_path, encoding="utf-8")) if os.path.exists(report_path) else {}
+        checks.check(report.get("ok") is True, "the report says ok", report.get("why", "no report"))
+        checks.check(report.get("platform") == "offscreen", "ran on the offscreen platform", str(report.get("platform")))
+        checks.check(report.get("hubName") == "FakeHub", "the hub's name is the tab's title", str(report.get("hubName")))
+        nicks = [u["nick"] for u in report.get("users", [])]
+        checks.check("FakeBot" in nicks, "the hub's users are listed", str(nicks))
+        chat = "\n".join(report.get("chat", []))
+        checks.check("<FakeBot> hello from the hub" in chat, "the hub's chat line is shown", chat[-300:])
+        checks.check(SAY in chat, "the line we said comes back from the hub and is shown", chat[-300:])
+        checks.check(any(c.endswith(SAY) and "] <" in c and "<FakeBot>" not in c for c in report.get("chat", [])),
+                     "our line is shown with our nick", chat[-300:])
+        checks.check(any(("<" + NICK + ">") in c for c in report.get("chat", [])), "and the nick is the one we chose", chat[-300:])
+        checks.check(len(hub.chat) == 1 and hub.chat[0].endswith("> " + SAY), "the hub got the line once", str(hub.chat))
+        checks.check(hub.nicks == [NICK], "one connection was made, with the nick asked for", str(hub.nicks))
+        checks.check("Connected" in report.get("summary", "") and "user" in report.get("summary", ""), "the summary names the state and users",
+                     report.get("summary", ""))
+        errors = [line for line in report.get("log", []) if " ERROR " in line]
+        checks.check(not errors, "no errors in the log", "; ".join(errors[:3]))
+        png = open(shot_path, "rb").read() if os.path.exists(shot_path) else b""
+        pms = report.get("privateChats", [])
+        pm = pms[0] if pms else {}
+        pm_text = "\n".join(pm.get("chat", []))
+        checks.check(len(pms) == 1 and pm.get("nick") == "FakeBot", "the private message of the hub opens one private chat with its sender", str(pms)[:300])
+        checks.check(WELCOME_PM in pm_text and "<FakeBot>" in pm_text, "the private chat shows what the user wrote", pm_text[-300:])
+        checks.check(PM_SAY in pm_text and "<" + NICK + ">" in pm_text, "and what we answered, with our nick", pm_text[-300:])
+        menu = report.get("menu", {})
+        checks.check(menu.get("unreadBefore") == 1, "the message that opened the chat was unread until the user looked", str(menu.get("unreadBefore")))
+        checks.check(pm.get("unread") == 0, "and \"Send private message\" in the menu shows the chat that is open (nothing is unread)", str(pm.get("unread")))
+        checks.check(report.get("hubsText") == "Hubs: 1 of 1 connected", "the status bar counts hubs, not the private chats that are open", str(report.get("hubsText")))
+        checks.check(pm.get("hub") == url, "the chat is with the user in the hub it came through", str(pm.get("hub")))
+        checks.check(len(hub.pms) == 1 and hub.pms[0] == "$To: FakeBot From: " + NICK + " $<" + NICK + "> " + PM_SAY,
+                     "the hub got our private message once, addressed to the user", str(hub.pms))
+        checks.check(WELCOME_PM not in chat and PM_SAY not in chat, "the private messages are not in the chat of the hub", chat[-300:])
+        actions = menu.get("actions", [])
+        for wanted in ("Send private message", "Copy", "Add to the favorite users", "Ignore the chat", "Grant an extra slot"):
+            checks.check(wanted in actions, "the menu of a user has: " + wanted, str(actions))
+        checks.check(menu.get("copy", [])[:1] == ["Nick"] and menu.get("clipboard") == "FakeBot", "Copy > Nick puts the nick on the clipboard", str(menu.get("clipboard")))
+        checks.check(menu.get("favorite") == ["Add to the favorite users", "Remove from the favorite users"], "a favorite user can be added and removed again", str(menu.get("favorite")))
+        checks.check(menu.get("ignore") == ["Ignore the chat", "Stop ignoring the chat"], "a user can be ignored and un-ignored again", str(menu.get("ignore")))
+        checks.check(png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 8000, "the picture of the window is a real PNG", "%d bytes" % len(png))
+        checks.check(os.path.exists(profile + "qt-ui.ini"), "the window's place is saved with the profile")
+        settings = open(profile + "NoxDCPlusPlus.xml", encoding="utf-8").read() if os.path.exists(profile + "NoxDCPlusPlus.xml") else ""
+        checks.check(">" + NICK + "<" in settings, "the nick is saved in the profile", settings[:200])
+        checks.check("IncomingConnections" not in settings and "AutoDetectIncomingConnection" not in settings,
+                     "--passive leaves the profile's connection settings as they were", settings[:400])
+
+        # 2. The hub is remembered: the next start has it open without being asked, and does not open a second one.
+        hub.nicks.clear()
+        done = run_ui(exe, profile, home, "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
+        report = json.load(open(report_path, encoding="utf-8")) if os.path.exists(report_path) else {}
+        checks.check(done.returncode == 0 and report.get("ok") is True, "the second start works", "exit %s" % done.returncode)
+        checks.check(report.get("hubs") == [url], "the hub of last time is open once", str(report.get("hubs")))
+        checks.check(len(hub.nicks) == 1, "and connected once", str(hub.nicks))
+
+        # 3. A second copy on the profile hands over its links and ends, and the first goes on; a copy with another
+        # profile folder is not the one a link is for; SIGTERM closes the first as the close button does.
+        hub.nicks.clear()
+        env = dict(os.environ, HOME=home, QT_QPA_PLATFORM="offscreen")
+        first = subprocess.Popen([exe, "--config", profile, "--nick", NICK, "--passive"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            wait_for(lambda: len(hub.nicks) >= 1, 30, "the remembered hub to connect")
+            checks.check(True, "a plain start opens the remembered hub")
+            second = run_ui(exe, profile, home)
+            checks.check(second.returncode == 0 and "already using" not in second.stderr and first.poll() is None,
+                         "a second copy on the profile ends at once, without an error, and the first goes on", "exit %s: %s" % (second.returncode, second.stderr[-200:]))
+            second = run_ui(exe, profile, home, "dchub://127.0.0.1:%d" % hub_b.port, "file:///etc/hostname")
+            wait_for(lambda: len(hub_b.nicks) >= 1, 30, "the link of the second copy to be opened by the first")
+            checks.check(second.returncode == 0 and hub_b.nicks == [NICK] and first.poll() is None,
+                         "the link that a second copy was given is opened by the first", "exit %s: %s %s" % (second.returncode, hub_b.nicks, second.stderr[-200:]))
+            checks.check("not a link" in second.stderr and hub.nicks == [NICK], "what is not a link is ignored, and the hub that was open is not opened again", second.stderr[-200:] + str(hub.nicks))
+            second = run_ui(exe, profile, home, "--connect", "dchub://127.0.0.1:%d" % hub_b.port)
+            checks.check(second.returncode == 0 and hub_b.nicks == [NICK], "the hub of --connect goes to the first too (an open hub is shown, not opened again)", "exit %s: %s" % (second.returncode, hub_b.nicks))
+            profile_two = os.path.join(root, "profile-two") + os.sep
+            third = subprocess.Popen([exe, "--config", profile_two, "--nick", NICK, "--passive", "dchub://127.0.0.1:%d" % hub_c.port], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                wait_for(lambda: len(hub_c.nicks) >= 1, 30, "the link of a first start to be opened")
+                checks.check(hub_c.nicks == [NICK] and len(hub_b.nicks) == 1 and third.poll() is None,
+                             "a copy with another profile folder opens its own link, and does not hand it to the first", str(hub_c.nicks))
+            finally:
+                if third.poll() is None:
+                    third.send_signal(signal.SIGTERM)
+                    try:
+                        third.wait(timeout=20)
+                    except subprocess.TimeoutExpired:
+                        third.kill()
+                        third.wait()
+            first.send_signal(signal.SIGTERM)
+            try:
+                code = first.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                first.kill()
+                code = None
+            checks.check(code == 0, "SIGTERM closes the window and ends the program", "exit %s" % code)
+        finally:
+            if first.poll() is None:
+                first.kill()
+                first.wait()
+
+        # 4. And the profile is free again.
+        done = run_ui(exe, profile, home, "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
+        checks.check(done.returncode == 0, "the profile can be used again", "exit %s: %s" % (done.returncode, done.stderr[-200:]))
+
+        # 5. The settings decide whether a private message gets a window: with the "open a window" settings off it is
+        # shown in the chat of the hub it came through; with "ignore" on, it is not shown at all (a note says so).
+        def with_settings(name, values):
+            folder = os.path.join(root, name) + os.sep
+            run_ui(exe, folder, home, "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
+            path = folder + "NoxDCPlusPlus.xml"
+            xml = open(path, encoding="utf-8").read()
+            # The window of the first run's private message would be restored (as in the Windows program): not wanted here.
+            xml = re.sub(r'<Window Id="PM"\s*/>|<Window Id="PM">.*?</Window>', "", xml, flags=re.S)
+            lines = "".join("\n\t\t<%s type=\"int\">1</%s>" % (key, key) if value else "\n\t\t<%s type=\"int\">0</%s>" % (key, key) for key, value in values.items())
+            open(path, "w", encoding="utf-8", newline="").write(xml.replace("<Settings>", "<Settings>" + lines, 1))
+            done = run_ui(exe, folder, home, "--smoke-hub", url, "--smoke-say", SAY, "--smoke-users", "1", "--smoke-report", report_path)
+            report = json.load(open(report_path, encoding="utf-8")) if os.path.exists(report_path) else {}
+            return done, report, "\n".join(report.get("chat", []))
+
+        done, report, chat = with_settings("popups-off", { "PopupPMs": 0, "PopupHubPms": 0, "PopupBotPms": 0 })
+        checks.check(done.returncode == 0 and report.get("privateChats") == [], "with the settings off a private message opens no window",
+                     "exit %s: %s" % (done.returncode, str(report.get("privateChats"))[:200]))
+        checks.check("[private message from FakeBot] " + WELCOME_PM in chat, "and is shown in the chat of the hub", chat[-300:])
+        done, report, chat = with_settings("ignore-bots", { "IgnoreHubPms": 1, "IgnoreBotPms": 1 })
+        checks.check(done.returncode == 0 and report.get("privateChats") == [], "with ignoring on a private message of a hub or bot opens no window",
+                     "exit %s: %s" % (done.returncode, str(report.get("privateChats"))[:200]))
+        checks.check("Ignored message from FakeBot: " + WELCOME_PM in chat, "and a note in the chat says it was ignored", chat[-300:])
+
+        # 5a. The balloons of the notifications (the status bar tells them here: there is no tray): with the settings on,
+        # a private message that opens a window, the message, and the chat say so; with the default settings the first two do not.
+        done, report, chat = with_settings("balloons-on", { "BalloonPM": 1, "BalloonPMWindow": 1, "BalloonMainChat": 1 })
+        balloons = "\n".join(report.get("balloons", []))
+        checks.check(done.returncode == 0 and "Private message window opened" in balloons and WELCOME_PM in balloons, "a private message that opens a window is told (balloon setting on)", balloons[-300:])
+        checks.check("Private message received" in balloons and "Main chat message received" in balloons, "and so are the message and the chat of the hub", balloons[-300:])
+        done, report, chat = with_settings("balloons-default", {})
+        balloons = "\n".join(report.get("balloons", []))
+        checks.check(done.returncode == 0 and "Private message" not in balloons, "with the default settings a private message is not told", balloons[-300:])
+
+        # 5b. A hub that asks for a password: the one saved with the favorite hub is sent without a question (a box
+        # that waits for the user would hold this run until the timeout), and the chat says so.
+        locked = FakeNmdcHub(password="swordfish pw")
+        try:
+            locked_url = "dchub://127.0.0.1:%d" % locked.port
+            folder = os.path.join(root, "locked") + os.sep
+            os.makedirs(folder)
+            open(folder + "Favorites.xml", "w", encoding="utf-8", newline="").write(
+                '<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n<Favorites>\n\t<Hubs>\n'
+                '\t\t<Hub Name="Locked" TabText="" Description="" Password="swordfish pw" Server="%s" Encoding="" Group="" Nick=""/>\n'
+                '\t</Hubs>\n\t<Users/>\n\t<UserCommands/>\n\t<FavoriteDirs/>\n</Favorites>\n' % locked_url)
+            done = run_ui(exe, folder, home, "--smoke-hub", locked_url, "--smoke-users", "1", "--smoke-report", report_path, "--smoke-timeout", "30")
+            report = json.load(open(report_path, encoding="utf-8")) if os.path.exists(report_path) else {}
+            chat = "\n".join(report.get("chat", []))
+            checks.check(done.returncode == 0 and report.get("ok") is True, "a hub with a password is joined without asking for it",
+                         "exit %s: %s" % (done.returncode, report.get("why", done.stderr[-200:])))
+            checks.check(locked.passwords == ["swordfish pw"], "the favorite's password is what the hub got, once", str(locked.passwords))
+            checks.check("Stored password sent..." in chat, "and the chat says the stored password was sent", chat[-300:])
+            checks.check("<FakeBot> hello from the hub" in chat, "and the hub's chat comes in after it", chat[-300:])
+        finally:
+            locked.close()
+
+        # 5c. The windows that were open when the program ended come back, in their order, with the one that was in front
+        # in front (hubs, private chats, file lists, text windows and the windows of the View menu).
+        folder = os.path.join(root, "restore") + os.sep
+        notes = os.path.join(root, "restore-notes.txt")
+        open(notes, "w", encoding="utf-8", newline="").write("notes\n")
+        done = run_ui(exe, folder, home, "--smoke-hub", url, "--smoke-peer", "FakeBot", "--smoke-users", "1", "--smoke-report", report_path,
+                      "--smoke-windows", "Queue,FavHubs,FinishedDL,OwnList,Users,ADLSearch,Notepad,SystemLog,Stats,Text:" + notes)
+        first_windows = json.load(open(report_path, encoding="utf-8")).get("windows", []) if os.path.exists(report_path) else []
+        checks.check(done.returncode == 0 and len(first_windows) >= 12, "windows to restore: the first run has hub, chat, queue, favorites, finished, own list, users, ADL search, notepad, system log, statistics and text open",
+                     "exit %s: %s" % (done.returncode, first_windows))
+        done = run_ui(exe, folder, home, "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
+        second_windows = json.load(open(report_path, encoding="utf-8")).get("windows", []) if os.path.exists(report_path) else []
+        checks.check(done.returncode == 0 and [w.lstrip("*") for w in second_windows] == [w.lstrip("*") for w in first_windows],
+                     "windows to restore: they all come back, in the same order", "%s != %s" % (first_windows, second_windows))
+        checks.check([w for w in second_windows if w.startswith("*")] == [w for w in first_windows if w.startswith("*")],
+                     "windows to restore: and the one that was in front is in front", "%s != %s" % (first_windows, second_windows))
+        done = run_ui(exe, folder, home, "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
+        third_windows = json.load(open(report_path, encoding="utf-8")).get("windows", []) if os.path.exists(report_path) else []
+        checks.check(done.returncode == 0 and third_windows == second_windows, "windows to restore: and again the next time", "%s != %s" % (second_windows, third_windows))
+        os.remove(notes)
+        done = run_ui(exe, folder, home, "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
+        gone_windows = json.load(open(report_path, encoding="utf-8")).get("windows", []) if os.path.exists(report_path) else []
+        checks.check(done.returncode == 0 and not any(w.lstrip("*").startswith("text ") for w in gone_windows) and len(gone_windows) == len(third_windows) - 1,
+                     "windows to restore: a text file that is gone is left out", str(gone_windows))
+
+        # 6. The settings dialog: every page is made and shown with the title and the place of the Windows dialog, the
+        # dialogs the pages open are made, the help pages are there, and OK writes every page back without changing a
+        # setting (the preferred port mapper is stored as the first one the program offers, as in the Windows dialog).
+        def settings_smoke(name, values=None):
+            folder = os.path.join(root, name) + os.sep
+            shots = os.path.join(root, name + "-shots")
+            if values:
+                run_ui(exe, folder, home, "--smoke-settings", os.path.join(root, name + "-first"))
+                path = folder + "NoxDCPlusPlus.xml"
+                xml = open(path, encoding="utf-8").read()
+                lines = "".join("\n\t\t<%s type=\"%s\">%s</%s>" % (key, kind, value, key) for key, (kind, value) in values.items())
+                open(path, "w", encoding="utf-8", newline="").write(xml.replace("<Settings>", "<Settings>" + lines, 1))
+            done = run_ui(exe, folder, home, "--smoke-settings", shots)
+            path = os.path.join(shots, "settings.json")
+            return done, (json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {})
+
+        top = ["Personal information", "Connectivity", "Downloads", "Sharing", "Appearance", "Notifications", "History", "Advanced", "Experimental", "Plugins"]
+        expected_tree = ["Personal information", "Connectivity", "  Manual configuration", "  Bandwidth limiting", "  Proxy", "Downloads",
+                         "  Favorites", "  Queue", "Sharing", "  Filtering", "Appearance", "  Styles / User matching", "  Tabs", "  Windows",
+                         "Notifications", "History", "  Logs", "Advanced", "  Experts only", "  User commands", "  Security & certificates",
+                         "  Search types", "Experimental", "Plugins"]
+        assert [t for t in expected_tree if not t.startswith(" ")] == top
+        allowed = {"Mapper", "Mapper6"}
+        done, report = settings_smoke("settings-default")
+        checks.check(len(report.get("pages", [])) == 24 and report.get("tree") == expected_tree, "the settings dialog has the 24 pages of the Windows dialog, in its order",
+                     str(report.get("tree"))[:300])
+        checks.check(all(page.get("ok") for page in report.get("pages", [])), "each page is made and its title is Settings > ... as in the Windows dialog",
+                     str([page["title"] for page in report.get("pages", []) if not page.get("ok")]))
+        checks.check(all(page.get("pageHelp", "").startswith("IDH_") for page in report.get("pages", [])), "each page has the id of its help page")
+        checks.check(all(d.get("ok") for d in report.get("dialogs", [])) and len(report.get("dialogs", [])) >= 8, "the dialogs of the pages and the help pages are made",
+                     str([d for d in report.get("dialogs", []) if not d.get("ok")]))
+        checks.check(len(report.get("interaction", [])) >= 4 and all(d.get("ok") for d in report.get("interaction", [])),
+                     "what the user changes on the Notifications and Logs pages is saved by OK", str(report.get("interaction"))[:300])
+        changes = [c for c in report.get("roundTripChanges", []) if c["setting"] not in allowed]
+        checks.check(done.returncode == 0 and not changes, "OK with nothing changed leaves every setting as it was", "exit %s: %s" % (done.returncode, str(changes)[:300]))
+
+        # the same with values that are not the defaults
+        done, report = settings_smoke("settings-values", {
+            "LogDirectory": ("string", os.path.join(root, "logs") + os.sep),
+            "TimeStampsFormat": ("string", "%H:%M:%S"),
+            "BufferSize": ("int", 2048),
+            "SettingsSaveInterval": ("int", 17),
+            "AutoFollow": ("int", 0),
+            "MaxPMWindows": ("int", 23),
+            "MinimizeToTray": ("int", 1),
+            "LogMainChat": ("int", 0),
+            "SetMinislotSize": ("int", 128),
+            "AutoSearchInterval": ("int", 180),
+            "HubLastLogLines": ("int", 42),
+            "SearchHistory": ("int", 7),
+            "MinMessageLines": ("int", 2),
+        })
+        changes = [c for c in report.get("roundTripChanges", []) if c["setting"] not in allowed]
+        checks.check(done.returncode == 0 and len(report.get("pages", [])) == 24 and not changes, "and with values that are not the defaults",
+                     "exit %s: %s %s" % (done.returncode, str(changes)[:300], str([d for d in report.get("interaction", []) + report.get("dialogs", []) + report.get("pages", []) if not d.get("ok")])[:400]))
+
+        # 7. The windows that are tabs: favorite hubs (list, groups, move, properties, remove), public hubs (a list fetched
+        # from a local server, sort, filter, connect, add to favorites). The program drives its own windows
+        # (--smoke-frames) and says what it found; the pictures are kept for a look.
+        hublist = HUBLIST_XML.encode("utf-8")
+
+        class HubListHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/xml")
+                self.send_header("Content-Length", str(len(hublist)))
+                self.end_headers()
+                self.wfile.write(hublist)
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), HubListHandler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            folder = os.path.join(root, "frames") + os.sep
+            shots = os.path.join(root, "frames-shots")
+            hub.pms.clear()
+            done = run_ui(exe, folder, home, "--smoke-frames", shots, "--smoke-hublist", "http://127.0.0.1:%d/hublist.xml" % server.server_address[1],
+                          "--smoke-frames-hub", url, timeout=120)
+            path = os.path.join(shots, "frames.json")
+            report = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
+            if not report:
+                checks.check(False, "the windows that are tabs ran their self-test", "exit %s: %s" % (done.returncode, done.stderr[-400:]))
+            for entry in report.get("checks", []):
+                checks.check(entry["ok"], entry["name"], entry.get("detail", ""))
+            checks.check(any(p.endswith("> a word in private") and p.startswith("$To: FakeBot From: " + NICK) for p in hub.pms),
+                         "hub commands: the hub got the text of /pm, addressed to the user", str(hub.pms))
+            if options.keep and os.path.isdir(shots):
+                shutil.copytree(shots, options.keep, dirs_exist_ok=True)
+        finally:
+            server.shutdown()
+    finally:
+        hub.close()
+        hub_b.close()
+        hub_c.close()
+        shutil.rmtree(root, ignore_errors=True)
+
+    print("%s: %d check(s) failed" % ("FAILED" if checks.failed else "OK", checks.failed))
+    return 1 if checks.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

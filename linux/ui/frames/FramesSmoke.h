@@ -1,0 +1,32 @@
+/*
+ * Copyright (C) 2026 iceman50
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
+// The self-test of the windows that are tabs (--smoke-frames FOLDER): drives the favorite hubs, the public hub list,
+// and what comes after them through the program's own code, and writes what it found as JSON (FOLDER/frames.json)
+// with a picture of each window.
+
+#pragma once
+
+#include <QString>
+
+namespace nox {
+
+class MainWindow;
+
+struct FramesSmokeOptions {
+	/** A public hub list that can be fetched (http://127.0.0.1:port/hublist.xml). */
+	QString hubList;
+	/** A hub to open in a window and drive (the fake hub of the test: it makes users join and leave when told to). */
+	QString hub;
+};
+
+/** Returns 0 when every check passed. */
+int runFramesSmoke(MainWindow* window, const QString& folder, const FramesSmokeOptions& options);
+
+} // namespace nox

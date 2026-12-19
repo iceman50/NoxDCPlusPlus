@@ -1,0 +1,4048 @@
+/*
+ * Copyright (C) 2026 iceman50
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#include "FramesSmoke.h"
+
+#include "ADLSearchFrame.h"
+#include "ChatInput.h"
+#include "ChatView.h"
+#include "Convert.h"
+#include "Core.h"
+#include "FavHubProperties.h"
+#include "FavHubsFrame.h"
+#include "FileListFrame.h"
+#include "FilePickers.h"
+#include "FinishedFrame.h"
+#include "HubWidget.h"
+#include "ListFilter.h"
+#include "MainWindow.h"
+#include "PmWidget.h"
+#include "PublicHubsFrame.h"
+#include "QueueFrame.h"
+#include "SearchFrame.h"
+#include "Limiter.h"
+#include "MainToolBar.h"
+#include "NotepadFrame.h"
+#include "StatsFrame.h"
+#include "SystemLogFrame.h"
+#include "UsersFrame.h"
+#include "TableState.h"
+#include "Tray.h"
+#include "TextFrame.h"
+#include "TransferUpdate.h"
+#include "TransferView.h"
+#include "UserActions.h"
+#include "UserModel.h"
+#include "settings/Dialogs.h"
+#include "settings/Icons.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QCoreApplication>
+#include <QDialogButtonBox>
+#include <QDockWidget>
+#include <QInputDialog>
+#include <QClipboard>
+#include <QComboBox>
+#include <QDir>
+#include <QGuiApplication>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QHeaderView>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPlainTextEdit>
+#include <QPointer>
+#include <QPushButton>
+#include <QStatusBar>
+#include <QSystemTrayIcon>
+#include <QTabWidget>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTimer>
+#include <QTreeView>
+#include <QTreeWidget>
+
+#include <cmath>
+#include <functional>
+#include <memory>
+
+#include <dcpp/connection/ThrottleManager.h>
+#include <dcpp/connection/socket/Socket.h>
+#include <dcpp/core/timer/TimerManager.h>
+#include <dcpp/events/LogManager.h>
+#include <dcpp/events/LogMessage.h>
+#include <dcpp/favorites/FavoriteManager.h>
+#include <dcpp/hub/ClientManager.h>
+#include <dcpp/modules/ADLSearch.h>
+#include <dcpp/modules/FinishedItem.h>
+#include <dcpp/modules/FinishedManager.h>
+#include <dcpp/queue/QueueManager.h>
+#include <dcpp/search/SearchManager.h>
+#include <dcpp/settings/SettingsManager.h>
+#include <dcpp/share/ShareManager.h>
+#include <dcpp/user/HintedUser.h>
+#include <dcpp/user/User.h>
+#include <dcpp/user/UserMatchManager.h>
+#include <dcpp/util/Util.h>
+
+namespace nox {
+
+namespace {
+
+struct Report {
+	QJsonArray checks;
+	int failed = 0;
+
+	void check(const QString& name, bool ok, const QString& detail = QString()) {
+		QJsonObject entry;
+		entry[QStringLiteral("name")] = name;
+		entry[QStringLiteral("ok")] = ok;
+		if(!ok) {
+			entry[QStringLiteral("detail")] = detail;
+			++failed;
+		}
+		checks.append(entry);
+	}
+};
+
+bool waitFor(const std::function<bool ()>& condition, int milliseconds = 10000) {
+	QElapsedTimer timer;
+	timer.start();
+	while(!condition()) {
+		if(timer.elapsed() > milliseconds) {
+			return false;
+		}
+		QApplication::processEvents(QEventLoop::AllEvents, 20);
+	}
+	return true;
+}
+
+void settle() {
+	for(int i = 0; i < 5; ++i) {
+		QApplication::processEvents(QEventLoop::AllEvents, 10);
+	}
+}
+
+void shoot(QWidget* widget, const QString& folder, const QString& name) {
+	widget->resize(1000, 560);
+	settle();
+	widget->grab().save(QDir(folder).filePath(name));
+}
+
+QStringList servers(const dcpp::FavoriteHubEntryList& list) {
+	QStringList result;
+	for(const auto* hub : list) {
+		result << qs(hub->getServer());
+	}
+	return result;
+}
+
+void selectServers(FavHubsFrame* frame, const QStringList& wanted) {
+	frame->tree()->clearSelection();
+	QTreeWidgetItemIterator it(frame->tree());
+	while(*it) {
+		if(wanted.contains((*it)->text(5))) {
+			(*it)->setSelected(true);
+			frame->tree()->setCurrentItem(*it);
+		}
+		++it;
+	}
+}
+
+void favoritesSection(MainWindow* window, const QString& folder, Report& report) {
+	auto* favorites = dcpp::FavoriteManager::getInstance();
+	dcpp::SettingsManager::getInstance()->set(dcpp::SettingsManager::CONFIRM_HUB_REMOVAL, false);
+
+	dcpp::FavHubGroups groups;
+	groups["Alpha"] = dcpp::FavHubGroupSettings();
+	groups["Beta"] = dcpp::FavHubGroupSettings();
+	favorites->setFavHubGroups(groups);
+	struct Spec { const char* name; const char* server; const char* group; };
+	for(const Spec& spec : { Spec{ "Hub A", "adc://a.example.org:1511", "" }, Spec{ "Hub B", "adc://b.example.org:1511", "Alpha" },
+		Spec{ "Hub C", "dchub://c.example.org:411", "Alpha" } }) {
+		dcpp::FavoriteHubEntry entry;
+		entry.setName(std::string(spec.name));
+		entry.setServer(std::string(spec.server));
+		entry.setGroup(std::string(spec.group));
+		entry.setHubDescription(std::string("about ") + spec.name);
+		favorites->addFavorite(entry);
+	}
+
+	auto* frame = qobject_cast<FavHubsFrame*>(window->openFrame(QString::fromLatin1(FavHubsFrame::id)));
+	report.check(QStringLiteral("favorites: the window opens as a tab"), frame != nullptr);
+	if(!frame) {
+		return;
+	}
+	waitFor([&] { return frame->servers().size() == 3; });
+	report.check(QStringLiteral("favorites: the hubs are listed, the default group first"),
+		frame->servers() == QStringList({ QStringLiteral("adc://a.example.org:1511"), QStringLiteral("adc://b.example.org:1511"), QStringLiteral("dchub://c.example.org:411") }),
+		frame->servers().join(QLatin1Char(' ')));
+	auto* tree = frame->tree();
+	report.check(QStringLiteral("favorites: each group is a row with its hubs under it"),
+		tree->topLevelItemCount() == 3 && tree->topLevelItem(1)->text(1) == QLatin1String("Alpha") && tree->topLevelItem(1)->childCount() == 2
+			&& tree->topLevelItem(2)->text(1) == QLatin1String("Beta") && tree->topLevelItem(2)->childCount() == 0,
+		QString::number(tree->topLevelItemCount()));
+	report.check(QStringLiteral("favorites: the window shares the main window's tabs"), window->frames().contains(frame));
+	report.check(QStringLiteral("favorites: opening it twice shows the same tab"), window->openFrame(QString::fromLatin1(FavHubsFrame::id)) == frame);
+	shoot(frame, folder, QStringLiteral("frames-favorites.png"));
+
+	// Connect asks the main window to open the hubs.
+	QStringList requested;
+	QObject::connect(frame, &FavHubsFrame::openRequested, frame, [&requested](const QStringList& urls) { requested = urls; });
+	selectServers(frame, { QStringLiteral("adc://a.example.org:1511") });
+	frame->openSelected();
+	report.check(QStringLiteral("favorites: Connect asks for the chosen hub"), requested == QStringList({ QStringLiteral("adc://a.example.org:1511") }), requested.join(QLatin1Char(' ')));
+
+	// Move up: C swaps with B inside its group.
+	selectServers(frame, { QStringLiteral("dchub://c.example.org:411") });
+	frame->move(true);
+	report.check(QStringLiteral("favorites: Move Up swaps with the hub before it in the same group"),
+		servers(favorites->getFavoriteHubs()) == QStringList({ QStringLiteral("adc://a.example.org:1511"), QStringLiteral("dchub://c.example.org:411"), QStringLiteral("adc://b.example.org:1511") }),
+		servers(favorites->getFavoriteHubs()).join(QLatin1Char(' ')));
+	report.check(QStringLiteral("favorites: and the list shows the new order"), waitFor([&] {
+		return frame->servers() == QStringList({ QStringLiteral("adc://a.example.org:1511"), QStringLiteral("dchub://c.example.org:411"), QStringLiteral("adc://b.example.org:1511") });
+	}), frame->servers().join(QLatin1Char(' ')));
+
+	// Move to a group.
+	selectServers(frame, { QStringLiteral("adc://a.example.org:1511") });
+	frame->moveToGroup(QStringLiteral("Beta"));
+	report.check(QStringLiteral("favorites: Move to group changes the hub's group"),
+		favorites->getFavoriteHubEntry("adc://a.example.org:1511")->getGroup() == "Beta");
+	report.check(QStringLiteral("favorites: and the hub is listed under that group"), waitFor([&] {
+		return tree->topLevelItemCount() == 2 && tree->topLevelItem(1)->text(1) == QLatin1String("Beta") && tree->topLevelItem(1)->childCount() == 1;
+	}));
+
+	// The properties dialog changes the hub when OK is clicked, and nothing when it is canceled.
+	{
+		auto* entry = favorites->getFavoriteHubEntry("adc://b.example.org:1511");
+		FavHubProperties dialog(window, entry);
+		dialog.show();
+		dialog.findChild<QLineEdit*>(QStringLiteral("name"))->setText(QStringLiteral("Hub B renamed"));
+		dialog.findChild<QLineEdit*>(QStringLiteral("nick"))->setText(QStringLiteral("OtherNick"));
+		dialog.findChild<QLineEdit*>(QStringLiteral("password"))->setText(QStringLiteral("secret"));
+		auto* groupBox = dialog.findChild<QComboBox*>(QStringLiteral("groups"));
+		groupBox->setCurrentIndex(groupBox->findText(QStringLiteral("Beta")));
+		dialog.reject();
+		report.check(QStringLiteral("favorites: Cancel leaves the hub as it was"), entry->getName() == "Hub B" && entry->get(dcpp::HubSettings::Nick).empty() && entry->getGroup() == "Alpha");
+		FavHubProperties again(window, entry);
+		again.show();
+		again.findChild<QLineEdit*>(QStringLiteral("name"))->setText(QStringLiteral("Hub B renamed"));
+		again.findChild<QLineEdit*>(QStringLiteral("nick"))->setText(QStringLiteral("OtherNick"));
+		again.findChild<QLineEdit*>(QStringLiteral("password"))->setText(QStringLiteral("secret"));
+		again.findChild<QComboBox*>(QStringLiteral("groups"))->setCurrentIndex(again.findChild<QComboBox*>(QStringLiteral("groups"))->findText(QStringLiteral("Beta")));
+		shoot(&again, folder, QStringLiteral("frames-favorites-properties.png"));
+		again.accept();
+		report.check(QStringLiteral("favorites: OK changes the name, nick, password and group"),
+			entry->getName() == "Hub B renamed" && entry->get(dcpp::HubSettings::Nick) == "OtherNick" && entry->getPassword() == "secret" && entry->getGroup() == "Beta");
+		// An empty address is refused: a message says so, and the dialog stays.
+		FavHubProperties empty(window, entry);
+		empty.show();
+		empty.findChild<QLineEdit*>(QStringLiteral("address"))->setText(QString());
+		bool warned = false;
+		QTimer::singleShot(300, [&warned] {
+			if(auto* modal = QApplication::activeModalWidget()) {
+				warned = true;
+				modal->close();
+			}
+		});
+		empty.done(QDialog::Accepted);
+		report.check(QStringLiteral("favorites: an empty address is refused with a message"), warned && empty.isVisible() && entry->getServer() == "adc://b.example.org:1511");
+		empty.reject();
+	}
+	report.check(QStringLiteral("favorites: the list shows the password as stars"), waitFor([&] {
+		QTreeWidgetItemIterator it(tree);
+		while(*it) {
+			if((*it)->text(5) == QLatin1String("adc://b.example.org:1511")) {
+				return (*it)->text(4) == QLatin1String("******") && (*it)->text(3) == QLatin1String("OtherNick");
+			}
+			++it;
+		}
+		return false;
+	}));
+
+	// The groups dialog: add, rename, remove.
+	{
+		FavHubGroupsDialog dialog(window);
+		dialog.show();
+		auto* name = dialog.findChild<QLineEdit*>(QStringLiteral("name"));
+		auto* list = dialog.findChild<QTreeWidget*>(QStringLiteral("list"));
+		name->setText(QStringLiteral("Gamma"));
+		dialog.findChild<QPushButton*>(QStringLiteral("add"))->click();
+		report.check(QStringLiteral("groups: Add makes a group"), list->topLevelItemCount() == 3);
+		shoot(&dialog, folder, QStringLiteral("frames-favorites-groups.png"));
+		name->setText(QStringLiteral("Delta"));
+		dialog.findChild<QPushButton*>(QStringLiteral("update"))->click();
+		report.check(QStringLiteral("groups: Update renames the chosen group"), list->topLevelItemCount() == 3 && !list->findItems(QStringLiteral("Delta"), Qt::MatchExactly).isEmpty()
+			&& list->findItems(QStringLiteral("Gamma"), Qt::MatchExactly).isEmpty());
+		dialog.accept();
+		report.check(QStringLiteral("groups: Close stores the groups"), favorites->getFavHubGroups().count("Delta") == 1 && favorites->getFavHubGroups().count("Gamma") == 0
+			&& favorites->getFavHubGroups().count("Alpha") == 1);
+	}
+
+	// Remove.
+	selectServers(frame, { QStringLiteral("dchub://c.example.org:411") });
+	frame->removeSelected();
+	report.check(QStringLiteral("favorites: Remove takes the chosen hub out"), !favorites->isFavoriteHub("dchub://c.example.org:411") && favorites->getFavoriteHubs().size() == 2);
+	report.check(QStringLiteral("favorites: and out of the list"), waitFor([&] { return frame->servers().size() == 2; }));
+}
+
+void publicHubsSection(MainWindow* window, const QString& folder, const FramesSmokeOptions& options, Report& report) {
+	auto* favorites = dcpp::FavoriteManager::getInstance();
+	if(options.hubList.isEmpty()) {
+		return;
+	}
+	dcpp::SettingsManager::getInstance()->set(dcpp::SettingsManager::HUBLIST_SERVERS, ss(options.hubList));
+	auto* frame = qobject_cast<PublicHubsFrame*>(window->openFrame(QString::fromLatin1(PublicHubsFrame::id)));
+	report.check(QStringLiteral("public hubs: the window opens as a tab"), frame != nullptr);
+	if(!frame) {
+		return;
+	}
+	const bool loaded = waitFor([&] { return frame->visibleHubs() == 4; }, 15000);
+	report.check(QStringLiteral("public hubs: the list is downloaded and shown"), loaded, frame->statusText() + QLatin1Char(' ') + QString::number(frame->visibleHubs()));
+	if(!loaded) {
+		return;
+	}
+	auto* view = frame->view();
+	report.check(QStringLiteral("public hubs: the status line counts hubs and users"), frame->statusText().contains(QLatin1String("Hubs: 4")) && frame->statusText().contains(QLatin1String("Users: 270")),
+		frame->statusText());
+	report.check(QStringLiteral("public hubs: sorted by users, the most first"),
+		view->model()->index(0, 1).data().toString() == QLatin1String("Gamma Hub") && view->model()->index(3, 1).data().toString() == QLatin1String("Beta Hub"),
+		view->model()->index(0, 1).data().toString());
+	shoot(frame, folder, QStringLiteral("frames-publichubs.png"));
+
+	frame->listFilter()->textBox()->setText(QStringLiteral("alpha"));
+	report.check(QStringLiteral("public hubs: the filter shows the hubs that match"), waitFor([&] { return frame->visibleHubs() == 1; }), QString::number(frame->visibleHubs()));
+	report.check(QStringLiteral("public hubs: and the status line says how many of all"), frame->statusText().contains(QLatin1String("Hubs: 1 / 4")), frame->statusText());
+	frame->listFilter()->textBox()->clear();
+	waitFor([&] { return frame->visibleHubs() == 4; });
+
+	QStringList requested;
+	QObject::connect(frame, &PublicHubsFrame::openRequested, frame, [&requested](const QStringList& urls) { requested = urls; });
+	view->setCurrentIndex(view->model()->index(0, 1));
+	frame->connectSelected();
+	report.check(QStringLiteral("public hubs: Connect asks for the chosen hub"), requested == QStringList({ QStringLiteral("adcs://gamma.example.org:1511") }), requested.join(QLatin1Char(' ')));
+	frame->addToFavorites();
+	report.check(QStringLiteral("public hubs: Add To Favorites adds the chosen hub"), favorites->isFavoriteHub("adcs://gamma.example.org:1511"));
+	auto* added = favorites->getFavoriteHubEntry("adcs://gamma.example.org:1511");
+	report.check(QStringLiteral("public hubs: with its name and description"), added && added->getName() == "Gamma Hub" && added->getHubDescription() == "the third one");
+}
+
+/** What the hub window said it wanted while the test ran (kept apart from the stack, the signals come later). */
+struct HubEvents {
+	QString search, searchHub;
+	QString listNick;
+	int searches = 0;
+};
+
+QStringList menuTexts(HubWidget* hub) {
+	QMenu menu;
+	hub->fillTabMenu(&menu);
+	QStringList texts;
+	for(const auto* action : menu.actions()) {
+		texts << action->text().remove(QLatin1Char('&'));
+	}
+	return texts;
+}
+
+QTabWidget* tabsOf(MainWindow* window) {
+	return window->findChild<QTabWidget*>();
+}
+
+int count(const QString& text, const QString& what) {
+	return static_cast<int>(text.count(what));
+}
+
+/** The row of a list with this text in its first column, at the top or under `parent`. */
+QModelIndex findRow(QAbstractItemModel* model, const QString& text, const QModelIndex& parent = QModelIndex()) {
+	for(int i = 0; i < model->rowCount(parent); ++i) {
+		const auto index = model->index(i, 0, parent);
+		if(model->data(index).toString() == text) {
+			return index;
+		}
+	}
+	return QModelIndex();
+}
+
+void choose(QTreeView* view, const QModelIndex& index) {
+	view->selectionModel()->clearSelection();
+	view->selectionModel()->select(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+	// Not through the view: it would take a modifier key that is held (or was sent) for part of the choosing.
+	view->selectionModel()->setCurrentIndex(index, QItemSelectionModel::NoUpdate);
+}
+
+QStringList actionTexts(QMenu* menu) {
+	QStringList texts;
+	for(const auto* action : menu->actions()) {
+		texts << action->text().remove(QLatin1Char('&'));
+	}
+	return texts;
+}
+
+/** Answers the next box that asks for the values of a command: types `text` in the first text box, notes which entry a
+list has chosen, and clicks OK. */
+class ParamAnswer {
+public:
+	explicit ParamAnswer(const QString& text = QString()) : state(std::make_shared<State>()) {
+		state->text = text;
+		poll(state);
+	}
+	~ParamAnswer() { state->stop = true; }
+	bool asked() const { return state->asked; }
+	QString title() const { return state->title; }
+	/** What the first text box held when the box came up. */
+	QString initial() const { return state->initial; }
+	/** The entry the first list had chosen. */
+	QString chosen() const { return state->chosen; }
+	int textBoxes() const { return state->textBoxes; }
+
+private:
+	struct State {
+		bool stop = false;
+		bool asked = false;
+		int textBoxes = 0;
+		QString text, title, initial, chosen;
+	};
+	std::shared_ptr<State> state;
+
+	static void poll(std::shared_ptr<State> state) {
+		QTimer::singleShot(30, [state] {
+			if(state->stop) {
+				return;
+			}
+			if(auto* dialog = qobject_cast<ParamDialog*>(QApplication::activeModalWidget())) {
+				state->asked = true;
+				state->title = dialog->windowTitle();
+				const auto lists = dialog->findChildren<QComboBox*>();
+				if(!lists.isEmpty()) {
+					state->chosen = lists.front()->currentText();
+				}
+				QList<QLineEdit*> boxes;
+				for(auto* edit : dialog->findChildren<QLineEdit*>()) {
+					// The line of an editable list is not a text box.
+					if(!qobject_cast<QComboBox*>(edit->parentWidget())) {
+						boxes << edit;
+					}
+				}
+				state->textBoxes = boxes.size();
+				if(!boxes.isEmpty()) {
+					state->initial = boxes.front()->text();
+					boxes.front()->setText(state->text);
+				}
+				dialog->accept();
+				return;
+			}
+			poll(state);
+		});
+	}
+};
+
+QMenu* submenuNamed(QMenu* menu, const QString& name) {
+	for(auto* action : menu->actions()) {
+		if(action->menu() && action->text().remove(QLatin1Char('&')) == name) {
+			return action->menu();
+		}
+	}
+	return nullptr;
+}
+
+QAction* itemNamed(QMenu* menu, const QString& name) {
+	return menu ? [&]() -> QAction* {
+		for(auto* action : menu->actions()) {
+			if(!action->menu() && action->text().remove(QLatin1Char('&')) == name) {
+				return action;
+			}
+		}
+		return nullptr;
+	}() : nullptr;
+}
+
+/** User commands as a hub gives them (not saved): for hubs and users with a line to ask, a list to choose from, for
+users alone, and for the lists and the search results. They send chat lines, which the fake hub sends back to all. */
+std::vector<int> addTestCommands() {
+	auto* favorites = dcpp::FavoriteManager::getInstance();
+	using dcpp::UserCommand;
+	std::vector<int> ids;
+	const auto add = [&](int ctx, const char* name, const char* command) {
+		ids.push_back(favorites->addUserCommand(UserCommand::TYPE_RAW, ctx, UserCommand::FLAG_NOSAVE, name, command, std::string(), std::string()).getId());
+	};
+	add(UserCommand::CONTEXT_MASK, "Test/Say", "<%[mynick]> %[line:What to say]|");
+	add(UserCommand::CONTEXT_USER, "Test/Greet", "<%[mynick]> hi %[userNI]|");
+	add(UserCommand::CONTEXT_HUB, "Pick/Choose", "<%[mynick]> chose %[line:Which/1/alpha/beta/gamma]|");
+	add(UserCommand::CONTEXT_SEARCH | UserCommand::CONTEXT_FILELIST, "Files/Show", "<%[mynick]> file %[fileFN] is a %[type] of %[fileSIshort]|");
+	return ids;
+}
+
+/** Waits for a modal dialog of this name, and presses its button. */
+void pressInDialog(const QString& dialog, const QString& button) {
+	QTimer::singleShot(300, [dialog, button] {
+		for(auto* widget : QApplication::topLevelWidgets()) {
+			if(widget->objectName() == dialog && widget->isVisible()) {
+				if(auto* push = widget->findChild<QPushButton*>(button)) {
+					push->click();
+					return;
+				}
+			}
+		}
+		// Not there yet.
+		if(auto* modal = QApplication::activeModalWidget()) {
+			modal->close();
+		}
+	});
+}
+
+void searchSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
+	using dcpp::SearchManager;
+	const QString shared = QString(38, QLatin1Char('B')) + QLatin1Char('A');
+	const auto settleSearch = [&] { return waitFor([] { return SearchManager::getInstance()->okToSearch(); }, 12000); };
+
+	// A search window for this hub.
+	auto* search = window->openSearchFor(QString(), hub->url(), dcpp::SearchManager::TYPE_ANY);
+	report.check(QStringLiteral("search: the window opens as a tab"), window->frames().contains(search));
+	report.check(QStringLiteral("search: it is limited to the hub it was opened for"), search->hubScope() == hub->url(), search->hubScope());
+	auto* hubs = search->hubList();
+	report.check(QStringLiteral("search: the hubs list has the two options and the connected hub, which is chosen"),
+		hubs->count() == 3 && hubs->item(2)->data(Qt::UserRole).toString() == hub->url() && hubs->item(2)->checkState() == Qt::Checked
+		&& hubs->item(0)->checkState() == Qt::Unchecked && hubs->item(1)->checkState() == Qt::Unchecked, QString::number(hubs->count()));
+
+	// The two options of the hubs are exclusive, and take away the hubs that are not of the kind.
+	hubs->item(1)->setCheckState(Qt::Checked);
+	report.check(QStringLiteral("search: \"secure transfers\" leaves out a hub that has none"), hubs->item(2)->checkState() == Qt::Unchecked);
+	hubs->item(0)->setCheckState(Qt::Checked);
+	report.check(QStringLiteral("search: and the two options are exclusive"), hubs->item(1)->checkState() == Qt::Unchecked && hubs->item(0)->checkState() == Qt::Checked);
+	hubs->item(0)->setCheckState(Qt::Unchecked);
+	hubs->item(2)->setCheckState(Qt::Checked);
+
+	// The search, and what comes of it.
+	search->searchBox()->setEditText(QStringLiteral("needle"));
+	settleSearch();
+	search->runSearch();
+	report.check(QStringLiteral("search: the results come in, as a file with two users, a directory and a file without slots"),
+		waitFor([&] { return search->resultCount() == 5; }, 10000), QString::number(search->resultCount()) + QLatin1Char(' ') + search->statusText());
+	report.check(QStringLiteral("search: the tab says what is searched for"), search->title() == QStringLiteral("Search - needle"), search->title());
+	report.check(QStringLiteral("search: a result that does not match is dropped, and the window says so"),
+		waitFor([&] { return search->statusText().contains(QStringLiteral("1 dropped")); }, 5000), search->statusText());
+	report.check(QStringLiteral("search: the count is of all the rows"), search->statusText().contains(QStringLiteral("5 items")), search->statusText());
+	auto* view = search->resultsView();
+	auto* shown = view->model();
+	report.check(QStringLiteral("search: the same file from two users is one row"), shown->rowCount() == 3, QString::number(shown->rowCount()));
+	const auto song = findRow(shown, QStringLiteral("needle song.mp3"));
+	report.check(QStringLiteral("search: with a row for each user under it"), song.isValid() && shown->rowCount(song) == 2);
+	report.check(QStringLiteral("search: the row says how many users have it"), song.isValid() && shown->index(song.row(), 1).data().toString() == QStringLiteral("2"));
+	report.check(QStringLiteral("search: and sums their slots"), song.isValid() && shown->index(song.row(), 6).data().toString() == QStringLiteral("4/5"),
+		shown->index(song.row(), 6).data().toString());
+	report.check(QStringLiteral("search: it is sorted by the hits, the most first"), shown->index(0, 0).data().toString() == QStringLiteral("needle song.mp3"),
+		shown->index(0, 0).data().toString());
+	report.check(QStringLiteral("search: a file has its size and its hash"),
+		song.isValid() && shown->index(song.row(), 4).data().toString() == QStringLiteral("1.00 MiB") && shown->index(song.row(), 11).data().toString() == shared,
+		shown->index(song.row(), 4).data().toString());
+	const auto folderRow = findRow(shown, QStringLiteral("needle folder\\"));
+	report.check(QStringLiteral("search: a directory is listed as one"), folderRow.isValid() && shown->index(folderRow.row(), 3).data().toString() == QStringLiteral("Directory"));
+	shoot(search, folder, QStringLiteral("frames-search.png"));
+
+	// The filter.
+	search->listFilter()->textBox()->setText(QStringLiteral("folder"));
+	report.check(QStringLiteral("search: the filter shows what matches"), waitFor([&] { return search->shownCount() == 1; }, 5000), QString::number(search->shownCount()));
+	report.check(QStringLiteral("search: and the count says how many of all"), search->statusText().contains(QStringLiteral("1 / 5 items")), search->statusText());
+	search->listFilter()->textBox()->clear();
+	report.check(QStringLiteral("search: with the filter cleared all are shown"), waitFor([&] { return search->shownCount() == 5; }, 5000), QString::number(search->shownCount()));
+
+	// The menu, and what it does.
+	choose(view, findRow(shown, QStringLiteral("needle song.mp3")));
+	std::unique_ptr<QMenu> menu(search->makeMenu());
+	const auto texts = menu ? actionTexts(menu.get()) : QStringList();
+	report.check(QStringLiteral("search: the menu offers the downloads, the hash items and the user's"),
+		texts.contains(QStringLiteral("Download")) && texts.contains(QStringLiteral("Download to...")) && texts.contains(QStringLiteral("Download whole directory"))
+		&& texts.contains(QStringLiteral("Download whole directory to...")) && texts.contains(QStringLiteral("View as text"))
+		&& texts.contains(QStringLiteral("Search for alternates")) && texts.contains(QStringLiteral("Copy magnet link to clipboard"))
+		&& texts.contains(QStringLiteral("Get file list")) && texts.contains(QStringLiteral("Remove")) && texts.contains(QStringLiteral("Copy")), texts.join(QLatin1Char('|')));
+	report.check(QStringLiteral("search: and the commands of the hubs for results"),
+		menu && submenuNamed(menu.get(), QStringLiteral("Files")) && itemNamed(submenuNamed(menu.get(), QStringLiteral("Files")), QStringLiteral("Show")) && !submenuNamed(menu.get(), QStringLiteral("Pick")), texts.join(QLatin1Char('|')));
+	if(menu) {
+		for(auto* action : menu->actions()) {
+			if(action->text().remove(QLatin1Char('&')) == QStringLiteral("Copy magnet link to clipboard")) {
+				action->trigger();
+			}
+		}
+	}
+	const auto magnetText = QGuiApplication::clipboard()->text();
+	report.check(QStringLiteral("search: the magnet link of a file names its hash, size and name"),
+		magnetText == QStringLiteral("magnet:?xt=urn:tree:tiger:") + shared + QStringLiteral("&xl=1048576&dn=needle+song.mp3"), magnetText);
+
+	// Download: the file goes to the queue with both its users as sources.
+	search->downloadSelected();
+	report.check(QStringLiteral("search: Download puts the file in the queue"),
+		!dcpp::QueueManager::getInstance()->getTargets(dcpp::TTHValue(ss(shared))).empty(), search->statusText());
+	report.check(QStringLiteral("search: and says how many sources were added"), search->statusText().contains(QStringLiteral("2 sources added")), search->statusText());
+
+	// Search for the hash from the menu: a window of its own, for the same hub.
+	const auto framesBefore = window->frames();
+	const int frames = framesBefore.size();
+	if(menu) {
+		for(auto* action : menu->actions()) {
+			if(action->text().remove(QLatin1Char('&')) == QStringLiteral("Search for alternates")) {
+				action->trigger();
+			}
+		}
+	}
+	menu.reset();
+	report.check(QStringLiteral("search: \"Search for alternates\" opens a window for the hash"), window->frames().size() == frames + 1, QString::number(window->frames().size()));
+	SearchFrame* alternates = nullptr;
+	for(auto* frame : window->frames()) {
+		if(auto* candidate = qobject_cast<SearchFrame*>(frame); candidate && !framesBefore.contains(candidate)) {
+			alternates = candidate;
+		}
+	}
+	if(alternates) {
+		report.check(QStringLiteral("search: it is for the hash, and the hub of the first one"),
+			(alternates->searchBox()->currentText() == shared || alternates->title().contains(shared)) && alternates->hubScope() == hub->url()
+			&& alternates->fileTypeBox()->currentData().toInt() == SearchManager::TYPE_TTH, alternates->searchBox()->currentText());
+		// The window had to wait: searches are five seconds apart.
+		settleSearch();
+		alternates->runSearch();
+		report.check(QStringLiteral("search: the hash search finds the file of both users"), waitFor([&] { return alternates->resultCount() == 3; }, 10000),
+			QString::number(alternates->resultCount()) + QLatin1Char(' ') + alternates->statusText());
+		report.check(QStringLiteral("search: as one row"), alternates->resultsView()->model()->rowCount() == 1);
+	}
+
+	// Remove: a row goes, and its users with it.
+	choose(view, findRow(shown, QStringLiteral("needle song.mp3")));
+	search->removeSelected();
+	report.check(QStringLiteral("search: Remove takes the row and the rows under it out"), search->resultCount() == 2 && shown->rowCount() == 2, QString::number(search->resultCount()));
+
+	// Magnet links: asked what to do, and a search from one goes to the hub the link was seen in.
+	auto* settings = dcpp::SettingsManager::getInstance();
+	settings->set(dcpp::SettingsManager::MAGNET_ASK, true);
+	settleSearch();
+	const QString linked = QString(38, QLatin1Char('E')) + QLatin1Char('A');
+	const auto framesBeforeMagnet = window->frames();
+	const int before = framesBeforeMagnet.size();
+	pressInDialog(QStringLiteral("magnetDialog"), QStringLiteral("search"));
+	window->openLink(QUrl(QStringLiteral("magnet:?xt=urn:tree:tiger:") + linked + QStringLiteral("&xl=1048576&dn=needle%20song.mp3")), hub->url());
+	report.check(QStringLiteral("magnet: Search in the dialog opens a search for the hash"), window->frames().size() == before + 1, QString::number(window->frames().size()));
+	SearchFrame* fromMagnet = nullptr;
+	for(auto* frame : window->frames()) {
+		if(auto* candidate = qobject_cast<SearchFrame*>(frame); candidate && !framesBeforeMagnet.contains(candidate)) {
+			fromMagnet = candidate;
+		}
+	}
+	report.check(QStringLiteral("magnet: it is for the hash and for the hub the link was in"),
+		fromMagnet && (fromMagnet->searchBox()->currentText() == linked || fromMagnet->title().contains(linked)) && fromMagnet->hubScope() == hub->url()
+		&& fromMagnet->fileTypeBox()->currentData().toInt() == SearchManager::TYPE_TTH,
+		fromMagnet ? fromMagnet->title() + QLatin1Char('|') + fromMagnet->searchBox()->currentText() + QLatin1Char('|') + QString::number(fromMagnet->fileTypeBox()->currentData().toInt()) : QString());
+
+	const QString other = QString(38, QLatin1Char('F')) + QLatin1Char('A');
+	const int frames2 = window->frames().size();
+	pressInDialog(QStringLiteral("magnetDialog"), QStringLiteral("download"));
+	window->openLink(QUrl(QStringLiteral("magnet:?xt=urn:tree:tiger:") + other + QStringLiteral("&xl=2048&dn=from%20magnet.bin")), QString());
+	report.check(QStringLiteral("magnet: Download in the dialog queues the file"),
+		!dcpp::QueueManager::getInstance()->getTargets(dcpp::TTHValue(ss(other))).empty() && window->frames().size() == frames2);
+	const auto targets = dcpp::QueueManager::getInstance()->getTargets(dcpp::TTHValue(ss(other)));
+	report.check(QStringLiteral("magnet: to the download folder, under the name of the link"),
+		!targets.empty() && QString::fromStdString(targets.front()).endsWith(QStringLiteral("/from magnet.bin")), targets.empty() ? QString() : QString::fromStdString(targets.front()));
+	const int frames3 = window->frames().size();
+	pressInDialog(QStringLiteral("magnetDialog"), QStringLiteral("cancel"));
+	window->openLink(QUrl(QStringLiteral("magnet:?xt=urn:tree:tiger:") + (QString(38, QLatin1Char('G')) + QLatin1Char('A')) + QStringLiteral("&dn=canceled")), QString());
+	report.check(QStringLiteral("magnet: Cancel does nothing"), window->frames().size() == frames3 && dcpp::QueueManager::getInstance()->getTargets(dcpp::TTHValue(ss((QString(38, QLatin1Char('G')) + QLatin1Char('A'))))).empty());
+}
+
+/** The targets of the file lists in the queue; `viewed` tells whether one of them is for a window of ours. */
+QStringList queuedLists(bool* viewed = nullptr) {
+	QStringList lists;
+	if(viewed) {
+		*viewed = false;
+	}
+	dcpp::QueueManager::getInstance()->lockedOperation([&](const dcpp::QueueItem::StringMap& all) {
+		for(const auto& entry : all) {
+			if(entry.second->isSet(dcpp::QueueItem::FLAG_USER_LIST)) {
+				lists << qs(*entry.first);
+				if(viewed && entry.second->isSet(dcpp::QueueItem::FLAG_CLIENT_VIEW)) {
+					*viewed = true;
+				}
+			}
+		}
+	});
+	return lists;
+}
+
+void removeQueuedLists() {
+	for(const auto& target : queuedLists()) {
+		dcpp::QueueManager::getInstance()->remove(ss(target));
+	}
+}
+
+/** The row of a list of files with this name, in the order shown. */
+QModelIndex fileRow(QueueFrame* queue, const QString& name) {
+	return findRow(queue->filesView()->model(), name);
+}
+
+QAction* actionNamed(QMenu* menu, const QString& text) {
+	for(auto* action : menu->actions()) {
+		if(action->text().remove(QLatin1Char('&')) == text) {
+			return action;
+		}
+	}
+	return nullptr;
+}
+
+QString cell(QueueFrame* queue, const QString& name, int column) {
+	const auto row = fileRow(queue, name);
+	return row.isValid() ? queue->filesView()->model()->index(row.row(), column).data().toString() : QString();
+}
+
+void queueSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
+	auto* queue = dcpp::QueueManager::getInstance();
+	auto* settings = dcpp::SettingsManager::getInstance();
+	settings->set(dcpp::SettingsManager::CONFIRM_ITEM_REMOVAL, false);
+
+	const auto* bot = hub->users()->findByNick(QStringLiteral("FakeBot"));
+	const auto* helper = hub->users()->findByNick(QStringLiteral("Helper"));
+	if(!bot || !helper) {
+		report.check(QStringLiteral("queue: the users of the hub are there"), false);
+		return;
+	}
+	const dcpp::HintedUser first(dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(bot->cid))), ss(hub->url()));
+	const dcpp::HintedUser second(dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(helper->cid))), ss(hub->url()));
+	const QString base = QDir::cleanPath(folder + QStringLiteral("/queuetest")) + QLatin1Char('/');
+	auto tth = [](char c) { return dcpp::TTHValue(std::string(38, c) + "A"); };
+	auto add = [&](const QString& path, qint64 size, char hash, bool both) {
+		queue->add(ss(base + path), size, tth(hash), first);
+		if(both) {
+			queue->add(ss(base + path), size, tth(hash), second);
+		}
+	};
+	add(QStringLiteral("a/one.bin"), 1000, 'H', false);
+	add(QStringLiteral("a/b/two.bin"), 2048, 'I', false);
+	add(QStringLiteral("a/b/three.bin"), 3072, 'J', true);
+	add(QStringLiteral("c/four.bin"), 4096, 'K', false);
+	// Small files start with the highest priority; these start in the middle.
+	for(const auto& path : { QStringLiteral("a/one.bin"), QStringLiteral("a/b/two.bin"), QStringLiteral("a/b/three.bin"), QStringLiteral("c/four.bin") }) {
+		queue->setPriority(ss(base + path), dcpp::QueueItem::NORMAL);
+	}
+	int inQueue = 0;
+	queue->lockedOperation([&](const dcpp::QueueItem::StringMap& all) { inQueue = static_cast<int>(all.size()); });
+
+	auto* frame = qobject_cast<QueueFrame*>(window->openFrame(QStringLiteral("Queue")));
+	report.check(QStringLiteral("queue: the window opens as a tab"), frame && window->frames().contains(frame));
+	if(!frame) {
+		return;
+	}
+	report.check(QStringLiteral("queue: opening it again shows the same window"), window->openFrame(QStringLiteral("Queue")) == frame);
+	report.check(QStringLiteral("queue: it lists all the files of the queue"), frame->itemCount() == inQueue && inQueue >= 4, QString::number(frame->itemCount()) + QLatin1Char('/') + QString::number(inQueue));
+	frame->flush();
+	report.check(QStringLiteral("queue: the status bar counts them"), frame->statusText(2) == QStringLiteral("Files: %1").arg(inQueue), frame->statusText(2));
+	report.check(QStringLiteral("queue: and their sizes"), frame->statusText(3).startsWith(QStringLiteral("Size: ")) && frame->totalSize() >= 1000 + 2048 + 3072 + 4096, frame->statusText(3));
+	report.check(QStringLiteral("queue: nothing is chosen, so the toolbar is off"), !frame->toolBar()->actions().isEmpty()
+		&& std::none_of(frame->toolBar()->actions().begin(), frame->toolBar()->actions().end(), [](QAction* a) { return a->isEnabled(); }));
+
+	// The tree: one root for what the folders share, a node for each part below.
+	const auto texts = frame->dirTexts();
+	report.check(QStringLiteral("queue: the tree has a node for every folder"),
+		std::any_of(texts.begin(), texts.end(), [&](const QString& t) { return t.endsWith(QLatin1Char('|') + base + QStringLiteral("a/b/")); })
+		&& std::any_of(texts.begin(), texts.end(), [&](const QString& t) { return t == QStringLiteral("b|") + base + QStringLiteral("a/b/"); }), texts.join(QLatin1Char('\n')));
+	report.check(QStringLiteral("queue: nothing is chosen in the tree, so nothing is listed"), frame->shownCount() == 0 && frame->currentDir().isEmpty());
+
+	report.check(QStringLiteral("queue: a folder can be chosen"), frame->selectDir(base + QStringLiteral("a/b/")));
+	report.check(QStringLiteral("queue: and the list shows the files in it"), frame->shownCount() == 2 && fileRow(frame, QStringLiteral("two.bin")).isValid() && fileRow(frame, QStringLiteral("three.bin")).isValid(),
+		QString::number(frame->shownCount()));
+	frame->flush();
+	report.check(QStringLiteral("queue: the status bar counts what is shown"), frame->statusText(0) == QStringLiteral("Items: 2") && frame->statusText(1) == QStringLiteral("Size: %1").arg(QString::fromStdString(dcpp::Util::formatBytes(2048 + 3072))),
+		frame->statusText(0) + QLatin1Char('|') + frame->statusText(1));
+	report.check(QStringLiteral("queue: the toolbar is on for the chosen folder"), std::all_of(frame->toolBar()->actions().begin(), frame->toolBar()->actions().end(), [](QAction* a) { return a->isEnabled(); }));
+
+	// What a file says about itself.
+	report.check(QStringLiteral("queue: the size and the exact size"), cell(frame, QStringLiteral("two.bin"), 2) == QString::fromStdString(dcpp::Util::formatBytes(2048))
+		&& cell(frame, QStringLiteral("two.bin"), 7) == QString::fromStdString(dcpp::Util::formatExactSize(2048)), cell(frame, QStringLiteral("two.bin"), 2));
+	report.check(QStringLiteral("queue: the priority, the type and the folder"), cell(frame, QStringLiteral("two.bin"), 4) == QStringLiteral("Normal")
+		&& cell(frame, QStringLiteral("two.bin"), 11) == QStringLiteral("bin") && cell(frame, QStringLiteral("two.bin"), 6) == base + QStringLiteral("a/b/"), cell(frame, QStringLiteral("two.bin"), 4));
+	report.check(QStringLiteral("queue: the users and the state of one source"), cell(frame, QStringLiteral("two.bin"), 5) == QStringLiteral("FakeBot") && cell(frame, QStringLiteral("two.bin"), 1) == QStringLiteral("Waiting (User online)"),
+		cell(frame, QStringLiteral("two.bin"), 5) + QLatin1Char('|') + cell(frame, QStringLiteral("two.bin"), 1));
+	report.check(QStringLiteral("queue: and of two sources"), cell(frame, QStringLiteral("three.bin"), 1) == QStringLiteral("Waiting (2 of 2 users online)") && cell(frame, QStringLiteral("three.bin"), 5).contains(QStringLiteral("FakeBot")),
+		cell(frame, QStringLiteral("three.bin"), 1));
+	report.check(QStringLiteral("queue: the hash, nothing downloaded, no errors"), cell(frame, QStringLiteral("two.bin"), 10) == QString(38, QLatin1Char('I')) + QLatin1Char('A')
+		&& cell(frame, QStringLiteral("two.bin"), 3).startsWith(QStringLiteral("0 B (0")) && cell(frame, QStringLiteral("two.bin"), 8) == QStringLiteral("No errors"), cell(frame, QStringLiteral("two.bin"), 3));
+	report.check(QStringLiteral("queue: when it was added"), cell(frame, QStringLiteral("two.bin"), 9).size() == 16 && cell(frame, QStringLiteral("two.bin"), 9).at(4) == QLatin1Char('-'), cell(frame, QStringLiteral("two.bin"), 9));
+
+	// Priorities, from the toolbar: for the file, then for the folder and what is under it.
+	auto* view = frame->filesView();
+	choose(view, fileRow(frame, QStringLiteral("two.bin")));
+	settle();
+	auto* toolbarStart = frame->findChild<QAction*>(QStringLiteral("queuePause"));
+	toolbarStart->trigger();
+	report.check(QStringLiteral("queue: Pause pauses the chosen file"), waitFor([&] { return cell(frame, QStringLiteral("two.bin"), 4) == QStringLiteral("Paused"); }, 5000), cell(frame, QStringLiteral("two.bin"), 4));
+	report.check(QStringLiteral("queue: and not the other"), cell(frame, QStringLiteral("three.bin"), 4) == QStringLiteral("Normal"));
+	frame->changePriority(true);
+	report.check(QStringLiteral("queue: Increase priority goes up a step"), waitFor([&] { return cell(frame, QStringLiteral("two.bin"), 4) == QStringLiteral("Lowest"); }, 5000), cell(frame, QStringLiteral("two.bin"), 4));
+	frame->setPriority(dcpp::QueueItem::HIGHEST);
+	waitFor([&] { return cell(frame, QStringLiteral("two.bin"), 4) == QStringLiteral("Highest"); }, 5000);
+	frame->changePriority(true);
+	report.check(QStringLiteral("queue: the highest priority stays the highest"), (settle(), cell(frame, QStringLiteral("two.bin"), 4) == QStringLiteral("Highest")), cell(frame, QStringLiteral("two.bin"), 4));
+	frame->changePriority(false);
+	report.check(QStringLiteral("queue: Decrease priority goes down a step"), waitFor([&] { return cell(frame, QStringLiteral("two.bin"), 4) == QStringLiteral("High"); }, 5000), cell(frame, QStringLiteral("two.bin"), 4));
+	view->selectionModel()->clearSelection();
+	report.check(QStringLiteral("queue: nothing chosen in the list, the toolbar is off"), (settle(), !frame->findChild<QAction*>(QStringLiteral("queueStart"))->isEnabled()));
+
+	frame->selectDir(base + QStringLiteral("a/"));
+	frame->findChild<QAction*>(QStringLiteral("queueStart"))->trigger();
+	frame->selectDir(base + QStringLiteral("a/b/"));
+	report.check(QStringLiteral("queue: a folder's priority goes to the files under it too"),
+		waitFor([&] { return cell(frame, QStringLiteral("two.bin"), 4) == QStringLiteral("Normal") && cell(frame, QStringLiteral("three.bin"), 4) == QStringLiteral("Normal"); }, 5000), cell(frame, QStringLiteral("two.bin"), 4));
+	frame->selectDir(base + QStringLiteral("a/"));
+	frame->changePriority(false);
+	frame->selectDir(base + QStringLiteral("a/b/"));
+	report.check(QStringLiteral("queue: and so does a step down"),
+		waitFor([&] { return cell(frame, QStringLiteral("two.bin"), 4) == QStringLiteral("Low") && cell(frame, QStringLiteral("three.bin"), 4) == QStringLiteral("Low"); }, 5000), cell(frame, QStringLiteral("two.bin"), 4));
+	frame->selectDir(base + QStringLiteral("a/b/"));
+	choose(view, fileRow(frame, QStringLiteral("three.bin")));
+	frame->setPriority(dcpp::QueueItem::NORMAL);
+	waitFor([&] { return cell(frame, QStringLiteral("three.bin"), 4) == QStringLiteral("Normal"); }, 5000);
+
+	// The menu of a file with two sources.
+	QStringList names;
+	{
+		choose(view, fileRow(frame, QStringLiteral("three.bin")));
+		std::unique_ptr<QMenu> menu(frame->makeFilesMenu());
+		report.check(QStringLiteral("queue: a file has a menu"), static_cast<bool>(menu));
+		if(menu) {
+			names = actionTexts(menu.get());
+			const QStringList wanted = { QStringLiteral("three.bin"), QStringLiteral("Search for alternates"), QStringLiteral("Copy magnet link to clipboard"), QStringLiteral("Move/Rename"),
+				QStringLiteral("Recheck integrity"), QStringLiteral("Set priority"), QStringLiteral("Get file list"), QStringLiteral("Send private message"), QStringLiteral("Re-add source"),
+				QStringLiteral("Remove source"), QStringLiteral("Remove user from queue"), QStringLiteral("Remove"), QStringLiteral("Copy") };
+			bool all = true;
+			for(const auto& text : wanted) {
+				all = all && names.contains(text);
+			}
+			report.check(QStringLiteral("queue: it has the items of the Windows menu"), all, names.join(QLatin1Char('|')));
+			report.check(QStringLiteral("queue: no bad sources, so nothing to re-add"), !actionNamed(menu.get(), QStringLiteral("Re-add source"))->isEnabled());
+			auto* getList = actionNamed(menu.get(), QStringLiteral("Get file list"));
+			report.check(QStringLiteral("queue: both users are offered for a list and a message"), getList->isEnabled() && getList->menu()->actions().size() == 2
+				&& actionNamed(menu.get(), QStringLiteral("Send private message"))->menu()->actions().size() == 2, QString::number(getList->menu()->actions().size()));
+			auto* removeSource = actionNamed(menu.get(), QStringLiteral("Remove source"));
+			const auto sub = actionTexts(removeSource->menu());
+			report.check(QStringLiteral("queue: Remove source has All, and the users"), sub.size() == 4 && sub.first() == QStringLiteral("All"), sub.join(QLatin1Char('|')));
+
+			QString listed, messaged;
+			QObject::connect(frame, &QueueFrame::fileListRequested, frame, [&](const QString&, const QString& hubUrl, const QString& nick, const QString&) { listed = nick + QLatin1Char('@') + hubUrl; });
+			QObject::connect(frame, &QueueFrame::privateChatRequested, frame, [&](const QString&, const QString& hubUrl, const QString& nick) { messaged = nick + QLatin1Char('@') + hubUrl; });
+			QString searched;
+			QObject::connect(frame, &QueueFrame::searchRequested, frame, [&](const QString& text, int type, const QString&) { searched = text + QLatin1Char('/') + QString::number(type); });
+			getList->menu()->actions().first()->trigger();
+			actionNamed(menu.get(), QStringLiteral("Send private message"))->menu()->actions().first()->trigger();
+			actionNamed(menu.get(), QStringLiteral("Search for alternates"))->trigger();
+			actionNamed(menu.get(), QStringLiteral("Copy magnet link to clipboard"))->trigger();
+			report.check(QStringLiteral("queue: Get file list asks for the list of that user, in their hub"), listed.endsWith(QLatin1Char('@') + hub->url()) && !listed.startsWith(QLatin1Char('@')), listed);
+			// The window of the main window acts on it: the list is really in the queue, to be shown when it is there.
+			bool viewed = false;
+			const auto lists = queuedLists(&viewed);
+			report.check(QStringLiteral("queue: and the list is queued, to be shown when it is there"), lists.size() == 1 && lists.front().contains(QStringLiteral("FakeBot.")) && viewed, lists.join(QLatin1Char(';')));
+			removeQueuedLists();
+			report.check(QStringLiteral("queue: so does Send private message"), messaged.endsWith(QLatin1Char('@') + hub->url()) && !messaged.startsWith(QLatin1Char('@')), messaged);
+			report.check(QStringLiteral("queue: Search for alternates searches the hash"), searched == QString(38, QLatin1Char('J')) + QStringLiteral("A/") + QString::number(dcpp::SearchManager::TYPE_TTH), searched);
+			const auto magnetLink = QGuiApplication::clipboard()->text();
+			report.check(QStringLiteral("queue: the magnet link has the hash, the size and the name"),
+				magnetLink == QStringLiteral("magnet:?xt=urn:tree:tiger:") + QString(38, QLatin1Char('J')) + QStringLiteral("A&xl=3072&dn=three.bin"), magnetLink);
+
+			// Taking the sources away, and giving them back.
+			removeSource->menu()->actions().first()->trigger();
+			report.check(QStringLiteral("queue: Remove source, All leaves no users"), waitFor([&] { return cell(frame, QStringLiteral("three.bin"), 5) == QStringLiteral("No users"); }, 5000)
+				&& cell(frame, QStringLiteral("three.bin"), 1) == QStringLiteral("No users to download from"), cell(frame, QStringLiteral("three.bin"), 5));
+		}
+	}
+	{
+		choose(view, fileRow(frame, QStringLiteral("three.bin")));
+		std::unique_ptr<QMenu> menu(frame->makeFilesMenu());
+		auto* readd = menu ? actionNamed(menu.get(), QStringLiteral("Re-add source")) : nullptr;
+		report.check(QStringLiteral("queue: the removed sources can be added again"), readd && readd->isEnabled() && readd->menu()->actions().size() == 4, readd ? QString::number(readd->menu()->actions().size()) : QString());
+		if(readd) {
+			readd->menu()->actions().first()->trigger();
+			report.check(QStringLiteral("queue: Re-add source, All brings them back"), waitFor([&] { return cell(frame, QStringLiteral("three.bin"), 1) == QStringLiteral("Waiting (2 of 2 users online)"); }, 5000), cell(frame, QStringLiteral("three.bin"), 1));
+		}
+	}
+	{
+		// Several files: a smaller menu.
+		view->selectAll();
+		std::unique_ptr<QMenu> menu(frame->makeFilesMenu());
+		const auto several = menu ? actionTexts(menu.get()) : QStringList();
+		report.check(QStringLiteral("queue: several files have a smaller menu"), several.contains(QStringLiteral("2 files")) && several.contains(QStringLiteral("Move/Rename")) && several.contains(QStringLiteral("Recheck integrity"))
+			&& several.contains(QStringLiteral("Set priority")) && several.contains(QStringLiteral("Remove")) && !several.contains(QStringLiteral("Get file list")), several.join(QLatin1Char('|')));
+		report.check(QStringLiteral("queue: and the status bar counts the chosen ones"), (frame->flush(), frame->statusText(0) == QStringLiteral("Items: 2")), frame->statusText(0));
+	}
+	{
+		frame->selectDir(base + QStringLiteral("a/b/"));
+		std::unique_ptr<QMenu> menu(frame->makeDirMenu());
+		const auto dirNames = menu ? actionTexts(menu.get()) : QStringList();
+		report.check(QStringLiteral("queue: a folder has a menu of its own"), dirNames == QStringList({ QStringLiteral("b"), QStringLiteral("Set priority"), QStringLiteral("Move/Rename"), QString(), QStringLiteral("Remove") }), dirNames.join(QLatin1Char('|')));
+	}
+
+	shoot(frame, folder, QStringLiteral("frames-queue.png"));
+
+	// Moving: a file, several files, a folder.
+	view = frame->filesView();
+	frame->selectDir(base + QStringLiteral("c/"));
+	choose(view, fileRow(frame, QStringLiteral("four.bin")));
+	frame->moveSelectedTo(base + QStringLiteral("d/renamed.bin"));
+	report.check(QStringLiteral("queue: a moved file leaves its folder"), waitFor([&] { return frame->shownCount() == 0; }, 5000), QString::number(frame->shownCount()));
+	report.check(QStringLiteral("queue: the folder is gone from the tree, the new one is there"), waitFor([&] { frame->flush(); return !frame->selectDir(base + QStringLiteral("c/")) && frame->selectDir(base + QStringLiteral("d/")); }, 5000), frame->dirTexts().join(QLatin1Char('\n')));
+	report.check(QStringLiteral("queue: with the new name in it"), frame->shownCount() == 1 && fileRow(frame, QStringLiteral("renamed.bin")).isValid(), QString::number(frame->shownCount()));
+	report.check(QStringLiteral("queue: the core has it there too"), queue->getTargets(tth('K')) == std::vector<std::string>({ ss(base + QStringLiteral("d/renamed.bin")) }));
+
+	frame->selectDir(base + QStringLiteral("a/b/"));
+	view->selectAll();
+	frame->moveSelectedTo(base + QStringLiteral("e"));
+	report.check(QStringLiteral("queue: several files move to a folder, keeping their names"), waitFor([&] { return frame->shownCount() == 0; }, 5000)
+		&& waitFor([&] { frame->flush(); return frame->selectDir(base + QStringLiteral("e/")) && frame->shownCount() == 2; }, 5000), QString::number(frame->shownCount()));
+	frame->selectDir(base + QStringLiteral("a/"));
+	frame->moveDirTo(base + QStringLiteral("moved"));
+	report.check(QStringLiteral("queue: a folder moves with what is in it"), waitFor([&] { frame->flush(); return frame->selectDir(base + QStringLiteral("moved/")) && frame->shownCount() == 1 && fileRow(frame, QStringLiteral("one.bin")).isValid(); }, 5000),
+		frame->dirTexts().join(QLatin1Char('\n')));
+
+	// Recheck: the core says what it found.
+	choose(view, fileRow(frame, QStringLiteral("one.bin")));
+	{
+		std::unique_ptr<QMenu> menu(frame->makeFilesMenu());
+		actionNamed(menu.get(), QStringLiteral("Recheck integrity"))->trigger();
+	}
+	report.check(QStringLiteral("queue: Recheck integrity tells what it found in the status bar"),
+		waitFor([&] { return frame->statusText(4).startsWith(QStringLiteral("Integrity check: ")) && frame->statusText(4).contains(base + QStringLiteral("moved/one.bin")); }, 5000), frame->statusText(4));
+
+	// Without the tree every file is in one list.
+	frame->showTreeBox()->setChecked(false);
+	report.check(QStringLiteral("queue: without the tree all the files are listed"), frame->shownCount() == frame->itemCount() && !frame->dirsView()->isVisibleTo(frame), QString::number(frame->shownCount()));
+	report.check(QStringLiteral("queue: and the setting is kept"), !settings->get(dcpp::SettingsManager::QUEUEFRAME_SHOW_TREE));
+	frame->showTreeBox()->setChecked(true);
+	report.check(QStringLiteral("queue: with the tree the chosen folder's files are listed again"), frame->shownCount() == 1 && frame->dirsView()->isVisibleTo(frame), QString::number(frame->shownCount()));
+
+	// File lists have a node of their own.
+	queue->addList(second, dcpp::QueueItem::FLAG_USER_LIST);
+	report.check(QStringLiteral("queue: a file list is in a node named File Lists"), waitFor([&] {
+		frame->flush();
+		const auto all = frame->dirTexts();
+		return std::any_of(all.begin(), all.end(), [](const QString& t) { return t.startsWith(QStringLiteral("File Lists|")); });
+	}, 5000), frame->dirTexts().join(QLatin1Char('\n')));
+	{
+		const auto all = frame->dirTexts();
+		QString listsDir;
+		for(const auto& t : all) {
+			if(t.startsWith(QStringLiteral("File Lists|"))) {
+				listsDir = t.mid(11);
+			}
+		}
+		report.check(QStringLiteral("queue: it can be chosen, and the list has its type"), !listsDir.isEmpty() && frame->selectDir(listsDir) && frame->shownCount() >= 1
+			&& view->model()->index(0, 11).data().toString() == QStringLiteral("File List"), listsDir);
+		const auto before = frame->itemCount();
+		view->selectAll();
+		frame->removeChosen();
+		report.check(QStringLiteral("queue: a removed file list takes its node with it"), waitFor([&] {
+			frame->flush();
+			const auto now = frame->dirTexts();
+			return frame->itemCount() == before - 1 && std::none_of(now.begin(), now.end(), [](const QString& t) { return t.startsWith(QStringLiteral("File Lists|")); });
+		}, 5000), QStringLiteral("items %1, before %2\n").arg(frame->itemCount()).arg(before) + frame->dirTexts().join(QLatin1Char('\n')));
+	}
+
+	// Removing: a file, a folder.
+	frame->selectDir(base + QStringLiteral("d/"));
+	choose(view, fileRow(frame, QStringLiteral("renamed.bin")));
+	const int beforeRemove = frame->itemCount();
+	frame->removeChosen();
+	report.check(QStringLiteral("queue: Remove takes the file out of the queue and the window"), waitFor([&] { return frame->itemCount() == beforeRemove - 1 && frame->shownCount() == 0; }, 5000)
+		&& queue->getTargets(tth('K')).empty(), QString::number(frame->itemCount()));
+	report.check(QStringLiteral("queue: and the size of the queue goes down"), (frame->flush(), frame->statusText(2) == QStringLiteral("Files: %1").arg(frame->itemCount())), frame->statusText(2));
+	frame->selectDir(base + QStringLiteral("e/"));
+	frame->dirsView()->setFocus();
+	frame->removeChosen();
+	report.check(QStringLiteral("queue: Remove on a folder removes what is under it"), waitFor([&] { return frame->itemCount() == beforeRemove - 3; }, 5000), QString::number(frame->itemCount()));
+	report.check(QStringLiteral("queue: and the folder from the tree"), waitFor([&] { frame->flush(); return !frame->selectDir(base + QStringLiteral("e/")); }, 5000));
+}
+
+/** The text of a cell of the list of transfers, for the row of this file (first level) or the row `child` of it. */
+QString transferCell(TransferView* transfers, const QString& file, int column, int child = -1) {
+	auto* model = transfers->view()->model();
+	const auto parent = findRow(model, file);
+	if(!parent.isValid()) {
+		return QStringLiteral("<no row>");
+	}
+	if(child < 0) {
+		return model->index(parent.row(), column).data().toString();
+	}
+	return model->index(child, column, parent).data().toString();
+}
+
+int transferChildren(TransferView* transfers, const QString& file) {
+	auto* model = transfers->view()->model();
+	const auto parent = findRow(model, file);
+	return parent.isValid() ? model->rowCount(parent) : -1;
+}
+
+void transfersSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
+	auto* transfers = window->transfers();
+	auto* model = transfers->view()->model();
+	const auto* bot = hub->users()->findByNick(QStringLiteral("FakeBot"));
+	const auto* helper = hub->users()->findByNick(QStringLiteral("Helper"));
+	if(!bot || !helper) {
+		report.check(QStringLiteral("transfers: the users of the hub are there"), false);
+		return;
+	}
+	const dcpp::HintedUser first(dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(bot->cid))), ss(hub->url()));
+	const dcpp::HintedUser second(dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(helper->cid))), ss(hub->url()));
+	const int base = transfers->rowCount();
+
+	// What the core really does: the files that wait in the queue are looked for at their sources.
+	report.check(QStringLiteral("transfers: the connections the core makes for the queue are listed with their user"), waitFor([&] {
+		for(int i = 0; i < model->rowCount(); ++i) {
+			if(model->index(i, 3).data().toString().contains(QStringLiteral("FakeBot")) || model->index(i, 3).data().toString().contains(QStringLiteral("Helper"))) {
+				return true;
+			}
+		}
+		return false;
+	}, 15000), QString::number(model->rowCount()));
+
+	const QString file = QStringLiteral("/srv/share/movie.mkv");
+	const auto tth = dcpp::TTHValue(std::string(38, 'M') + "A");
+	const int rowsBefore = transfers->rowCount();
+
+	// An upload to one user.
+	TransferUpdate up(first, dcpp::CONNECTION_TYPE_UPLOAD, QStringLiteral("tokU1"));
+	up.tth = tth;
+	up.setFile(file);
+	up.setStatus(true);
+	up.setStatusString(QStringLiteral("Uploading (0 B - 4 KiB)"));
+	up.setTransferred(1000, 1200, 4000);
+	up.setCipher(QStringLiteral("TLSv1.3"));
+	up.setIp(QStringLiteral("10.0.0.2"));
+	up.setCountry(QStringLiteral("Nowhere"), QStringLiteral("NW"));
+	transfers->added(up);
+	report.check(QStringLiteral("transfers: a new upload is a row"), transfers->rowCount() == rowsBefore + 1 && transferCell(transfers, QStringLiteral("movie.mkv"), 0) == QStringLiteral("movie.mkv"));
+	report.check(QStringLiteral("transfers: with the folder, the status and the user"), transferCell(transfers, QStringLiteral("movie.mkv"), 1) == QStringLiteral("/srv/share/")
+		&& transferCell(transfers, QStringLiteral("movie.mkv"), 2) == QStringLiteral("Uploading (0 B - 4 KiB)") && transferCell(transfers, QStringLiteral("movie.mkv"), 3) == QStringLiteral("FakeBot"),
+		transferCell(transfers, QStringLiteral("movie.mkv"), 2));
+	report.check(QStringLiteral("transfers: the size and what was sent"), transferCell(transfers, QStringLiteral("movie.mkv"), 8) == QString::fromStdString(dcpp::Util::formatBytes(4000))
+		&& transferCell(transfers, QStringLiteral("movie.mkv"), 7) == QString::fromStdString(dcpp::Util::formatBytes(1000)), transferCell(transfers, QStringLiteral("movie.mkv"), 7));
+	report.check(QStringLiteral("transfers: the cipher, the address and the country of the one user"), transferCell(transfers, QStringLiteral("movie.mkv"), 9) == QStringLiteral("TLSv1.3")
+		&& transferCell(transfers, QStringLiteral("movie.mkv"), 10) == QStringLiteral("10.0.0.2") && transferCell(transfers, QStringLiteral("movie.mkv"), 11) == QStringLiteral("Nowhere"));
+	report.check(QStringLiteral("transfers: one user, no rows under it"), transferChildren(transfers, QStringLiteral("movie.mkv")) == 0);
+
+	// A tick.
+	TransferUpdate tick(first, dcpp::CONNECTION_TYPE_UPLOAD, QStringLiteral("tokU1"));
+	tick.setTransferred(2000, 2400, 4000);
+	tick.setSpeed(1000);
+	transfers->updatedMany({ tick });
+	report.check(QStringLiteral("transfers: a tick gives the speed"), transferCell(transfers, QStringLiteral("movie.mkv"), 6) == QStringLiteral("%1/s").arg(QString::fromStdString(dcpp::Util::formatBytes(1000))),
+		transferCell(transfers, QStringLiteral("movie.mkv"), 6));
+	report.check(QStringLiteral("transfers: and the time left at that speed"), transferCell(transfers, QStringLiteral("movie.mkv"), 5) == QString::fromStdString(dcpp::Util::formatSeconds(2)), transferCell(transfers, QStringLiteral("movie.mkv"), 5));
+	report.check(QStringLiteral("transfers: and what was sent so far"), transferCell(transfers, QStringLiteral("movie.mkv"), 7) == QString::fromStdString(dcpp::Util::formatBytes(2000)), transferCell(transfers, QStringLiteral("movie.mkv"), 7));
+
+	// A second user takes the same file: the connections are rows under it.
+	TransferUpdate up2(second, dcpp::CONNECTION_TYPE_UPLOAD, QStringLiteral("tokU2"));
+	up2.tth = tth;
+	up2.setFile(file);
+	up2.setStatus(false);
+	up2.setStatusString(QStringLiteral("Idle"));
+	up2.setTransferred(0, 0, 4000);
+	transfers->added(up2);
+	report.check(QStringLiteral("transfers: the same file for a second user is still one row"), transfers->rowCount() == rowsBefore + 1);
+	report.check(QStringLiteral("transfers: with a row for each user under it"), transferChildren(transfers, QStringLiteral("movie.mkv")) == 2, QString::number(transferChildren(transfers, QStringLiteral("movie.mkv"))));
+	report.check(QStringLiteral("transfers: the row of the file says how many are on"), transferCell(transfers, QStringLiteral("movie.mkv"), 3) == QStringLiteral("2 users")
+		&& transferCell(transfers, QStringLiteral("movie.mkv"), 2) == QStringLiteral("Uploading to 1/2 users"), transferCell(transfers, QStringLiteral("movie.mkv"), 2));
+	{
+		// The connection that runs is above the one that does not.
+		const auto users = QStringList({ transferCell(transfers, QStringLiteral("movie.mkv"), 3, 0), transferCell(transfers, QStringLiteral("movie.mkv"), 3, 1) });
+		report.check(QStringLiteral("transfers: the user that runs is the first of them"), users == QStringList({ QStringLiteral("FakeBot"), QStringLiteral("Helper") }), users.join(QLatin1Char('|')));
+		report.check(QStringLiteral("transfers: and the cipher of a file with two users is left out"), transferCell(transfers, QStringLiteral("movie.mkv"), 9).isEmpty());
+	}
+	TransferUpdate gone(second, dcpp::CONNECTION_TYPE_UPLOAD, QStringLiteral("tokU2"));
+	transfers->removed(gone);
+	report.check(QStringLiteral("transfers: when a user goes the rows under the file go, and it is the row of one user again"),
+		transferChildren(transfers, QStringLiteral("movie.mkv")) == 0 && transferCell(transfers, QStringLiteral("movie.mkv"), 3) == QStringLiteral("FakeBot"), transferCell(transfers, QStringLiteral("movie.mkv"), 3));
+
+	// A download, which sorts above uploads, and a failure that keeps its words.
+	const QString target = QStringLiteral("/home/user/Downloads/album.zip");
+	TransferUpdate down(first, dcpp::CONNECTION_TYPE_DOWNLOAD, QStringLiteral("tokD1"));
+	down.tth = dcpp::TTHValue(std::string(38, 'Q') + "A");
+	down.setFile(target);
+	down.setStatus(true);
+	down.setStatusString(QStringLiteral("Downloading (0 B - 1000 B)"));
+	down.setTransferred(400, 480, 1000);
+	transfers->added(down);
+	transfers->view()->sortByColumn(2, Qt::AscendingOrder);
+	report.check(QStringLiteral("transfers: a download is listed above the uploads"), findRow(model, QStringLiteral("album.zip")).row() < findRow(model, QStringLiteral("movie.mkv")).row(),
+		QString::number(findRow(model, QStringLiteral("album.zip")).row()) + QLatin1Char('/') + QString::number(findRow(model, QStringLiteral("movie.mkv")).row()));
+	report.check(QStringLiteral("transfers: its ratio of the wire to the file"), transferCell(transfers, QStringLiteral("album.zip"), 7) == QString::fromStdString(dcpp::Util::formatBytes(400)), transferCell(transfers, QStringLiteral("album.zip"), 7));
+
+	TransferUpdate failed(first, dcpp::CONNECTION_TYPE_DOWNLOAD, QStringLiteral("tokD1"), true);
+	failed.setFile(target);
+	failed.setStatus(false);
+	failed.setStatusString(QStringLiteral("No slots"));
+	transfers->updated(failed);
+	TransferUpdate idle(first, dcpp::CONNECTION_TYPE_DOWNLOAD, QStringLiteral("tokD1"));
+	idle.setStatus(false);
+	idle.setStatusString(QStringLiteral("Idle"));
+	transfers->updated(idle);
+	report.check(QStringLiteral("transfers: a failure is not covered by the Idle that comes after it"), transferCell(transfers, QStringLiteral("album.zip"), 2) == QStringLiteral("No slots"), transferCell(transfers, QStringLiteral("album.zip"), 2));
+	transfers->updated(idle);
+	report.check(QStringLiteral("transfers: but the next word is taken"), transferCell(transfers, QStringLiteral("album.zip"), 2) == QStringLiteral("Idle"), transferCell(transfers, QStringLiteral("album.zip"), 2));
+	transfers->updated(down);
+	// Back on, for the picture.
+	TransferUpdate more(first, dcpp::CONNECTION_TYPE_DOWNLOAD, QStringLiteral("tokD1"));
+	more.setTransferred(400, 480, 1000);
+	more.setSpeed(512);
+	transfers->updatedMany({ more });
+
+	// Chat channels all share one row.
+	TransferUpdate pm1(first, dcpp::CONNECTION_TYPE_PM, QStringLiteral("tokP1"));
+	pm1.setStatus(false);
+	pm1.setStatusString(QStringLiteral("Direct encrypted private message channel"));
+	transfers->added(pm1);
+	TransferUpdate pm2(second, dcpp::CONNECTION_TYPE_PM, QStringLiteral("tokP2"));
+	pm2.setStatus(false);
+	pm2.setStatusString(QStringLiteral("Direct encrypted private message channel"));
+	transfers->added(pm2);
+	int pmRows = 0;
+	QString pmStatus;
+	for(int i = 0; i < model->rowCount(); ++i) {
+		if(model->index(i, 2).data().toString().contains(QStringLiteral("private message channels"))) {
+			++pmRows;
+			pmStatus = model->index(i, 2).data().toString();
+		}
+	}
+	report.check(QStringLiteral("transfers: chat channels are under one row, which counts them"), pmRows == 1 && pmStatus == QStringLiteral("2 direct encrypted private message channels"), pmStatus);
+	transfers->removed(TransferUpdate(first, dcpp::CONNECTION_TYPE_PM, QStringLiteral("tokP1")));
+	transfers->removed(TransferUpdate(second, dcpp::CONNECTION_TYPE_PM, QStringLiteral("tokP2")));
+
+	// A web download.
+	TransferUpdate web(dcpp::CONNECTION_TYPE_DOWNLOAD);
+	web.setHttp();
+	web.setFile(QStringLiteral("https://example.invalid/hubs/list.xml"));
+	web.setStatus(true);
+	web.setStatusString(QStringLiteral("Downloading"));
+	web.setTransferred(100, 100, 400);
+	transfers->added(web);
+	report.check(QStringLiteral("transfers: a web download has its address as the path"), transferCell(transfers, QStringLiteral("list.xml"), 1) == QStringLiteral("https://example.invalid/hubs/list.xml")
+		&& transferCell(transfers, QStringLiteral("list.xml"), 2) == QStringLiteral("Downloading"), transferCell(transfers, QStringLiteral("list.xml"), 1));
+	TransferUpdate webTick(dcpp::CONNECTION_TYPE_DOWNLOAD);
+	webTick.setHttp();
+	webTick.setFile(QStringLiteral("https://example.invalid/hubs/list.xml"));
+	webTick.setTransferred(300, 300, 400);
+	transfers->updated(webTick);
+	report.check(QStringLiteral("transfers: and goes on"), transferCell(transfers, QStringLiteral("list.xml"), 7) == QString::fromStdString(dcpp::Util::formatBytes(300)), transferCell(transfers, QStringLiteral("list.xml"), 7));
+
+	shoot(transfers, folder, QStringLiteral("frames-transfers.png"));
+
+	// The menu of an upload.
+	auto* list = transfers->view();
+	choose(list, findRow(model, QStringLiteral("movie.mkv")));
+	QString messaged, searched;
+	QObject::connect(transfers, &TransferView::privateChatRequested, transfers, [&](const QString&, const QString&, const QString& nick) { messaged = nick; });
+	QObject::connect(transfers, &TransferView::searchRequested, transfers, [&](const QString& text, int type, const QString&) { searched = text + QLatin1Char('/') + QString::number(type); });
+	{
+		std::unique_ptr<QMenu> menu(transfers->makeMenu());
+		report.check(QStringLiteral("transfers: an upload has a menu"), static_cast<bool>(menu));
+		if(menu) {
+			const auto names = actionTexts(menu.get());
+			const QStringList wanted = { QStringLiteral("movie.mkv"), QStringLiteral("Send private message"), QStringLiteral("Search for alternates"), QStringLiteral("Copy magnet link to clipboard"),
+				QStringLiteral("Set priority"), QStringLiteral("Force attempt"), QStringLiteral("Remove file from queue"), QStringLiteral("Disconnect"), QStringLiteral("Copy") };
+			bool all = true;
+			for(const auto& text : wanted) {
+				all = all && names.contains(text);
+			}
+			report.check(QStringLiteral("transfers: it has the items of the Windows menu"), all, names.join(QLatin1Char('|')));
+			report.check(QStringLiteral("transfers: and the commands of the hub for users"),
+				submenuNamed(menu.get(), QStringLiteral("Test")) && itemNamed(submenuNamed(menu.get(), QStringLiteral("Test")), QStringLiteral("Greet")), names.join(QLatin1Char('|')));
+			report.check(QStringLiteral("transfers: what is for downloads is off for an upload"), !actionNamed(menu.get(), QStringLiteral("Set priority"))->isEnabled()
+				&& !actionNamed(menu.get(), QStringLiteral("Force attempt"))->isEnabled() && !actionNamed(menu.get(), QStringLiteral("Remove file from queue"))->isEnabled()
+				&& actionNamed(menu.get(), QStringLiteral("Disconnect"))->isEnabled());
+			actionNamed(menu.get(), QStringLiteral("Send private message"))->trigger();
+			actionNamed(menu.get(), QStringLiteral("Search for alternates"))->trigger();
+			report.check(QStringLiteral("transfers: Send private message asks for the chat with the user"), messaged == QStringLiteral("FakeBot"), messaged);
+			report.check(QStringLiteral("transfers: Search for alternates searches the hash"), searched == QString(38, QLatin1Char('M')) + QStringLiteral("A/") + QString::number(dcpp::SearchManager::TYPE_TTH), searched);
+		}
+	}
+	choose(list, findRow(model, QStringLiteral("album.zip")));
+	{
+		std::unique_ptr<QMenu> menu(transfers->makeMenu());
+		report.check(QStringLiteral("transfers: what is for downloads is on for a download"), menu && actionNamed(menu.get(), QStringLiteral("Set priority"))->isEnabled()
+			&& actionNamed(menu.get(), QStringLiteral("Force attempt"))->isEnabled() && actionNamed(menu.get(), QStringLiteral("Remove file from queue"))->isEnabled());
+	}
+	list->selectAll();
+	{
+		std::unique_ptr<QMenu> menu(transfers->makeMenu());
+		const auto names = menu ? actionTexts(menu.get()) : QStringList();
+		report.check(QStringLiteral("transfers: several rows have a menu that says how many, with the files in submenus"),
+			names.size() > 3 && names.first().endsWith(QStringLiteral(" items")) && names.contains(QStringLiteral("movie.mkv")) && names.contains(QStringLiteral("album.zip")), names.join(QLatin1Char('|')));
+	}
+	list->clearSelection();
+	report.check(QStringLiteral("transfers: with nothing chosen there is no menu"), transfers->makeMenu() == nullptr);
+
+	// A double click is a chat with the user.
+	messaged.clear();
+	choose(list, findRow(model, QStringLiteral("album.zip")));
+	Q_EMIT list->doubleClicked(findRow(model, QStringLiteral("album.zip")));
+	report.check(QStringLiteral("transfers: a double click opens the chat with the user"), messaged == QStringLiteral("FakeBot"), messaged);
+
+	// All of it goes.
+	transfers->removed(TransferUpdate(first, dcpp::CONNECTION_TYPE_UPLOAD, QStringLiteral("tokU1")));
+	transfers->removed(TransferUpdate(first, dcpp::CONNECTION_TYPE_DOWNLOAD, QStringLiteral("tokD1")));
+	TransferUpdate webGone(dcpp::CONNECTION_TYPE_DOWNLOAD);
+	webGone.setHttp();
+	webGone.setFile(QStringLiteral("https://example.invalid/hubs/list.xml"));
+	transfers->removed(webGone);
+	report.check(QStringLiteral("transfers: and when the connections go the rows go"), waitFor([&] { return transfers->rowCount() <= rowsBefore; }, 2000)
+		&& !findRow(model, QStringLiteral("movie.mkv")).isValid() && !findRow(model, QStringLiteral("album.zip")).isValid() && !findRow(model, QStringLiteral("list.xml")).isValid(), QString::number(transfers->rowCount()));
+	Q_UNUSED(base);
+}
+
+/** The tab of a frame, for closing it like the close button does. The window deletes a page a little later; this
+test runs inside one event, where that would wait until it is over, so the deletion is asked for here. */
+void closeFrameTab(MainWindow* window, QWidget* frame) {
+	auto* tabs = tabsOf(window);
+	const int tab = tabs->indexOf(frame);
+	if(tab >= 0) {
+		Q_EMIT tabs->tabCloseRequested(tab);
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	}
+}
+
+void textSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
+	const QString dir = QDir::cleanPath(folder + QStringLiteral("/texttest")) + QLatin1Char('/');
+	QDir().mkpath(dir);
+	auto write = [&](const QString& name, const QByteArray& data) {
+		QFile file(dir + name);
+		file.open(QIODevice::WriteOnly | QIODevice::Truncate);
+		file.write(data);
+		return dir + name;
+	};
+
+	// A file with Windows line ends and text that is not ASCII.
+	const QString notes = write(QStringLiteral("notes.txt"), "first line\r\nsecond \xC3\xA9\xE2\x82\xAC line\r\n");
+	auto* frame = window->openText(notes, false);
+	report.check(QStringLiteral("text: the viewer opens as a tab with the name of the file"), frame && window->frames().contains(frame) && frame->title() == QStringLiteral("notes.txt"));
+	if(!frame) {
+		return;
+	}
+	report.check(QStringLiteral("text: it shows the text, with plain line ends"), frame->text() == QString::fromUtf8("first line\nsecond \xC3\xA9\xE2\x82\xAC line\n"), frame->text());
+	report.check(QStringLiteral("text: it cannot be edited"), frame->pad()->isReadOnly());
+	report.check(QStringLiteral("text: the line below says what is shown"), frame->statusText() == QStringLiteral("Viewing text file: %1").arg(notes), frame->statusText());
+	report.check(QStringLiteral("text: a viewer is a window of its own for every file"), window->openText(notes, false) != frame);
+	report.check(QStringLiteral("text: the button for the font is there"), frame->fontButton()->text() == QStringLiteral("Change the text viewer font"));
+
+	// The font setting: one that is a font is used, one that is not (the Windows program writes another kind) is left alone.
+	auto* settings = dcpp::SettingsManager::getInstance();
+	const auto saved = settings->get(dcpp::SettingsManager::TEXT_VIEWER_FONT);
+	settings->set(dcpp::SettingsManager::TEXT_VIEWER_FONT, std::string("DejaVu Sans Mono,13,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"));
+	report.check(QStringLiteral("text: the font of the settings is used"), TextFrame::viewerFont().family() == QStringLiteral("DejaVu Sans Mono") && TextFrame::viewerFont().pointSize() == 13, TextFrame::viewerFont().toString());
+	settings->set(dcpp::SettingsManager::TEXT_VIEWER_FONT, std::string("Segoe UI,-12,400,0,0"));
+	report.check(QStringLiteral("text: a setting that is not a font gives the font of the program"), TextFrame::viewerFont() == QApplication::font(), TextFrame::viewerFont().toString());
+	settings->set(dcpp::SettingsManager::TEXT_VIEWER_FONT, saved);
+
+	// A long file is cut at the limit, not in the middle of a character.
+	QByteArray big;
+	for(int i = 0; i < 30000; ++i) {
+		big += "\xE2\x82\xAC";
+	}
+	auto* cut = window->openText(write(QStringLiteral("big.txt"), big), false);
+	report.check(QStringLiteral("text: only the first 64 KiB are shown, and whole characters"), cut && cut->text().size() == TextFrame::maxBytes / 3 && !cut->text().contains(QChar(0xFFFD)),
+		cut ? QString::number(cut->text().size()) : QString());
+
+	// A file that is not UTF-8, and one that is not there.
+	auto* latin = window->openText(write(QStringLiteral("latin.txt"), "caf\xE9\n"), false);
+	report.check(QStringLiteral("text: a file that is not UTF-8 is shown too"), latin && latin->text().startsWith(QStringLiteral("caf")), latin ? latin->text() : QString());
+	auto* missing = window->openText(dir + QStringLiteral("not-there.txt"), false);
+	report.check(QStringLiteral("text: a file that is not there shows the reason"), missing && !missing->text().isEmpty() && missing->text() != QStringLiteral("not-there.txt"), missing ? missing->text() : QString());
+
+	// The text of a file that is shown stays where it is; one that was fetched only to be shown goes with the window.
+	closeFrameTab(window, frame);
+	settle();
+	report.check(QStringLiteral("text: closing the window leaves an ordinary file"), QFile::exists(notes));
+
+	// What the core really does for "View as text": the file is fetched, and when it is finished the window opens.
+	const auto* bot = hub->users()->findByNick(QStringLiteral("FakeBot"));
+	if(!bot) {
+		report.check(QStringLiteral("text: the users of the hub are there"), false);
+		return;
+	}
+	const dcpp::HintedUser user(dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(bot->cid))), ss(hub->url()));
+	const QString temporary = dir + QStringLiteral("fetched.txt");
+	auto* queue = dcpp::QueueManager::getInstance();
+	queue->add(ss(temporary), 13, dcpp::TTHValue(std::string(38, 'Q') + "A"), user, dcpp::QueueItem::FLAG_CLIENT_VIEW | dcpp::QueueItem::FLAG_TEXT);
+	write(QStringLiteral("fetched.txt"), "fetched text\n");
+	const auto textFrames = [&] {
+		QVector<TextFrame*> result;
+		for(auto* f : window->frames()) {
+			if(auto* t = qobject_cast<TextFrame*>(f); t && t->path() == temporary) {
+				result.push_back(t);
+			}
+		}
+		return result;
+	};
+	queue->lockedOperation([&](const dcpp::QueueItem::StringMap& all) {
+		auto target = ss(temporary);
+		const auto it = all.find(&target);
+		if(it != all.end()) {
+			queue->fire(dcpp::QueueManagerListener::Finished(), it->second, std::string(), int64_t(0));
+		}
+	});
+	report.check(QStringLiteral("text: a finished file for the viewer opens a window"), waitFor([&] { return textFrames().size() == 1; }, 5000));
+	if(textFrames().size() == 1) {
+		auto* fetched = textFrames().front();
+		report.check(QStringLiteral("text: it shows the file and is marked temporary"), fetched->text() == QStringLiteral("fetched text\n") && fetched->isTemporary(), fetched->text());
+		closeFrameTab(window, fetched);
+		report.check(QStringLiteral("text: closing it deletes the file"), waitFor([&] { return !QFile::exists(temporary); }, 5000));
+	}
+	queue->remove(ss(temporary));
+
+	// And a file that is for a file list window, or has no flag, opens nothing.
+	const QString other = dir + QStringLiteral("plain.txt");
+	queue->add(ss(other), 6, dcpp::TTHValue(std::string(38, 'R') + "A"), user);
+	const int frames = window->frames().size();
+	queue->lockedOperation([&](const dcpp::QueueItem::StringMap& all) {
+		auto target = ss(other);
+		const auto it = all.find(&target);
+		if(it != all.end()) {
+			queue->fire(dcpp::QueueManagerListener::Finished(), it->second, std::string(), int64_t(0));
+		}
+	});
+	settle();
+	report.check(QStringLiteral("text: an ordinary download opens no window"), window->frames().size() == frames);
+	queue->remove(ss(other));
+}
+
+/** The text in the first column of the rows of a view, from the top. */
+QStringList firstColumn(QTreeView* view) {
+	QStringList result;
+	for(int i = 0; i < view->model()->rowCount(); ++i) {
+		result << view->model()->index(i, 0).data().toString();
+	}
+	return result;
+}
+
+QString cellAt(QTreeView* view, const QString& name, int column) {
+	const auto row = findRow(view->model(), name);
+	return row.isValid() ? view->model()->index(row.row(), column).data().toString() : QStringLiteral("<no row>");
+}
+
+void finishedSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
+	const auto* bot = hub->users()->findByNick(QStringLiteral("FakeBot"));
+	const auto* helper = hub->users()->findByNick(QStringLiteral("Helper"));
+	if(!bot || !helper) {
+		report.check(QStringLiteral("finished: the users of the hub are there"), false);
+		return;
+	}
+	const dcpp::HintedUser first(dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(bot->cid))), ss(hub->url()));
+	const dcpp::HintedUser second(dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(helper->cid))), ss(hub->url()));
+	auto* finished = dcpp::FinishedManager::getInstance();
+	auto* settings = dcpp::SettingsManager::getInstance();
+	settings->set(dcpp::SettingsManager::FINISHED_DL_ONLY_FULL, false);
+
+	auto* downloads = qobject_cast<FinishedFrame*>(window->openFrame(QStringLiteral("FinishedDL")));
+	auto* uploads = qobject_cast<FinishedFrame*>(window->openFrame(QStringLiteral("FinishedUL")));
+	report.check(QStringLiteral("finished: both windows open as tabs"), downloads && uploads && downloads != uploads && !downloads->isUpload() && uploads->isUpload()
+		&& window->frames().contains(downloads) && window->frames().contains(uploads));
+	if(!downloads || !uploads) {
+		return;
+	}
+	report.check(QStringLiteral("finished: opening one again shows the same window"), window->openFrame(QStringLiteral("FinishedDL")) == downloads && window->openFrame(QStringLiteral("FinishedUL")) == uploads);
+	report.check(QStringLiteral("finished: titles and names"), downloads->title() == QStringLiteral("Finished Downloads") && uploads->title() == QStringLiteral("Finished Uploads")
+		&& downloads->frameId() == QStringLiteral("FinishedDL") && uploads->frameId() == QStringLiteral("FinishedUL"));
+	report.check(QStringLiteral("finished: two groupings"), downloads->tabWidget()->count() == 2 && downloads->tabWidget()->tabText(0) == QStringLiteral("Grouped by files")
+		&& downloads->tabWidget()->tabText(1) == QStringLiteral("Grouped by users"));
+	report.check(QStringLiteral("finished: nothing is listed yet"), downloads->fileCount() == 0 && downloads->userCount() == 0 && downloads->statusText(0) == QStringLiteral("0 items"),
+		downloads->statusText(0));
+
+	// What the core keeps after transfers: three files from two users.
+	const std::string fileA = "/dl/movie.mkv", fileB = "/dl/part.bin", fileC = "/dl/dir/song.mp3";
+	const time_t timeA = 1700000300, timeB = 1700000100, timeC = 1700000200;
+	auto addFile = [&](bool upload, const std::string& file, int64_t transferred, int64_t ms, time_t when, int64_t size, bool crc, const dcpp::HintedUser& user) {
+		dcpp::FinishedFileItemPtr item = new dcpp::FinishedFileItem(transferred, ms, when, size, transferred, crc, std::string(38, 'M') + "A", user);
+		{
+			auto lock = finished->lock();
+			const_cast<dcpp::FinishedManager::MapByFile&>(finished->getMapByFile(upload))[file] = item;
+		}
+		finished->fire(dcpp::FinishedManagerListener::AddedFile(), upload, file, item);
+		return item;
+	};
+	auto addUser = [&](bool upload, const dcpp::HintedUser& user, const dcpp::FinishedUserItemPtr& item) {
+		{
+			auto lock = finished->lock();
+			const_cast<dcpp::FinishedManager::MapByUser&>(finished->getMapByUser(upload))[user] = item;
+		}
+		finished->fire(dcpp::FinishedManagerListener::AddedUser(), upload, user, item);
+	};
+	auto itemB = addFile(false, fileB, 25000, 2000, timeB, 100000, false, second);
+	addFile(false, fileC, 1500000, 5000, timeC, 1500000, true, first);
+	addFile(false, fileA, 100000, 4000, timeA, 100000, true, first);
+	dcpp::FinishedUserItemPtr botItem = new dcpp::FinishedUserItem(100000, 4000, timeA, fileA);
+	botItem->update(1500000, 5000, timeC, fileC);
+	addUser(false, first, botItem);
+	addUser(false, second, new dcpp::FinishedUserItem(25000, 2000, timeB, fileB));
+
+	report.check(QStringLiteral("finished: the files are listed"), waitFor([&] { return downloads->fileCount() == 3 && downloads->userCount() == 2; }, 5000),
+		QString::number(downloads->fileCount()) + QLatin1Char('/') + QString::number(downloads->userCount()));
+	auto* files = downloads->filesView();
+	auto* users = downloads->usersView();
+	const auto pct = [](double v) { return qs(dcpp::Util::toString(v) + "%"); };
+	const auto clock = [](time_t t) { return qs(dcpp::Util::formatTime("%Y-%m-%d %H:%M:%S", t)); };
+	report.check(QStringLiteral("finished: name, folder and users of a file"), cellAt(files, QStringLiteral("movie.mkv"), 1) == QStringLiteral("/dl/") && cellAt(files, QStringLiteral("movie.mkv"), 2) == QStringLiteral("FakeBot")
+		&& cellAt(files, QStringLiteral("part.bin"), 2) == QStringLiteral("Helper") && cellAt(files, QStringLiteral("song.mp3"), 1) == QStringLiteral("/dl/dir/"),
+		cellAt(files, QStringLiteral("movie.mkv"), 1) + QLatin1Char('|') + cellAt(files, QStringLiteral("movie.mkv"), 2));
+	report.check(QStringLiteral("finished: sizes, percentage, speed"), cellAt(files, QStringLiteral("movie.mkv"), 3) == qs(dcpp::Util::formatBytes(100000)) && cellAt(files, QStringLiteral("movie.mkv"), 4) == qs(dcpp::Util::formatBytes(100000))
+		&& cellAt(files, QStringLiteral("movie.mkv"), 5) == pct(100) && cellAt(files, QStringLiteral("part.bin"), 5) == pct(25) && cellAt(files, QStringLiteral("movie.mkv"), 6) == qs(dcpp::Util::formatBytes(25000) + "/s"),
+		cellAt(files, QStringLiteral("part.bin"), 5) + QLatin1Char('|') + cellAt(files, QStringLiteral("movie.mkv"), 6));
+	report.check(QStringLiteral("finished: CRC, time and elapsed"), cellAt(files, QStringLiteral("movie.mkv"), 7) == QStringLiteral("Yes") && cellAt(files, QStringLiteral("part.bin"), 7) == QStringLiteral("No")
+		&& cellAt(files, QStringLiteral("movie.mkv"), 8) == clock(timeA) && cellAt(files, QStringLiteral("movie.mkv"), 9) == qs(dcpp::Util::formatSeconds(4)),
+		cellAt(files, QStringLiteral("movie.mkv"), 8) + QLatin1Char('|') + cellAt(files, QStringLiteral("movie.mkv"), 9));
+	report.check(QStringLiteral("finished: the files come in the order of their time"), firstColumn(files) == QStringList({ QStringLiteral("part.bin"), QStringLiteral("song.mp3"), QStringLiteral("movie.mkv") })
+		&& files->header()->sortIndicatorSection() == 8, firstColumn(files).join(QLatin1Char('|')));
+	files->sortByColumn(3, Qt::DescendingOrder);
+	report.check(QStringLiteral("finished: sizes sort by their value, not their text"), firstColumn(files) == QStringList({ QStringLiteral("song.mp3"), QStringLiteral("movie.mkv"), QStringLiteral("part.bin") }),
+		firstColumn(files).join(QLatin1Char('|')));
+	files->sortByColumn(8, Qt::AscendingOrder);
+
+	// The totals of what is listed.
+	const qint64 bytes = 25000 + 1500000 + 100000, ms = 2000 + 5000 + 4000;
+	report.check(QStringLiteral("finished: the status bar counts, adds up and averages"), downloads->statusText(0) == QStringLiteral("3 items") && downloads->statusText(1) == qs(dcpp::Util::formatBytes(bytes))
+		&& downloads->statusText(2) == qs(dcpp::Util::formatBytes(bytes * 1000 / ms) + "/s"), downloads->statusText(0) + QLatin1Char('|') + downloads->statusText(1) + QLatin1Char('|') + downloads->statusText(2));
+
+	// By users.
+	downloads->tabWidget()->setCurrentIndex(1);
+	report.check(QStringLiteral("finished: a user has what was transferred, and the files"), cellAt(users, QStringLiteral("FakeBot"), 2) == qs(dcpp::Util::formatBytes(1600000))
+		&& cellAt(users, QStringLiteral("FakeBot"), 4).contains(QStringLiteral("/dl/movie.mkv")) && cellAt(users, QStringLiteral("FakeBot"), 4).contains(QStringLiteral("/dl/dir/song.mp3"))
+		&& cellAt(users, QStringLiteral("Helper"), 4) == QStringLiteral("/dl/part.bin"), cellAt(users, QStringLiteral("FakeBot"), 4));
+	report.check(QStringLiteral("finished: speed, time and elapsed of a user"), cellAt(users, QStringLiteral("FakeBot"), 3) == qs(dcpp::Util::formatBytes(1600000 * 1000 / 9000) + "/s")
+		&& cellAt(users, QStringLiteral("FakeBot"), 5) == clock(timeC) && cellAt(users, QStringLiteral("FakeBot"), 6) == qs(dcpp::Util::formatSeconds(9)),
+		cellAt(users, QStringLiteral("FakeBot"), 5) + QLatin1Char('|') + cellAt(users, QStringLiteral("FakeBot"), 6));
+	report.check(QStringLiteral("finished: the hub of a user"), !cellAt(users, QStringLiteral("FakeBot"), 1).isEmpty() && cellAt(users, QStringLiteral("FakeBot"), 1) != QStringLiteral("<no row>"), cellAt(users, QStringLiteral("FakeBot"), 1));
+	report.check(QStringLiteral("finished: the status bar follows the grouping in view"), downloads->statusText(0) == QStringLiteral("2 items") && downloads->statusText(1) == qs(dcpp::Util::formatBytes(1625000)),
+		downloads->statusText(0) + QLatin1Char('|') + downloads->statusText(1));
+	report.check(QStringLiteral("finished: the switch for full files is for the files only"), !downloads->onlyFullBox()->isVisibleTo(downloads) && uploads->onlyFullBox() == nullptr);
+	downloads->tabWidget()->setCurrentIndex(0);
+	report.check(QStringLiteral("finished: and is back with them"), downloads->onlyFullBox()->isVisibleTo(downloads));
+	shoot(downloads, folder, QStringLiteral("frames-finished.png"));
+
+	// Only the files that came whole.
+	downloads->onlyFullBox()->setChecked(true);
+	report.check(QStringLiteral("finished: the switch hides the part of a file"), downloads->fileCount() == 2 && !findRow(files->model(), QStringLiteral("part.bin")).isValid() && downloads->statusText(0) == QStringLiteral("2 items"),
+		QString::number(downloads->fileCount()));
+	report.check(QStringLiteral("finished: and is remembered"), settings->get(dcpp::SettingsManager::FINISHED_DL_ONLY_FULL));
+
+	// The file that was partial gets the rest: it is the same row, now whole, and the filter lets it through.
+	itemB->update(75000, 3000, timeB + 50, 75000, true, std::string(38, 'M') + "A", second);
+	finished->fire(dcpp::FinishedManagerListener::UpdatedFile(), false, fileB, itemB);
+	report.check(QStringLiteral("finished: when the file is whole it is listed"), waitFor([&] { return downloads->fileCount() == 3; }, 5000), QString::number(downloads->fileCount()));
+	report.check(QStringLiteral("finished: with its new numbers"), cellAt(files, QStringLiteral("part.bin"), 5) == pct(100) && cellAt(files, QStringLiteral("part.bin"), 7) == QStringLiteral("Yes")
+		&& cellAt(files, QStringLiteral("part.bin"), 9) == qs(dcpp::Util::formatSeconds(5)) && cellAt(files, QStringLiteral("part.bin"), 8) == clock(timeB + 50),
+		cellAt(files, QStringLiteral("part.bin"), 5) + QLatin1Char('|') + cellAt(files, QStringLiteral("part.bin"), 9));
+	// The same file told as new again is an update, not another row.
+	finished->fire(dcpp::FinishedManagerListener::AddedFile(), false, fileB, itemB);
+	settle();
+	report.check(QStringLiteral("finished: a file that is told twice is listed once"), downloads->fileCount() == 3);
+	downloads->onlyFullBox()->setChecked(false);
+	settings->set(dcpp::SettingsManager::FINISHED_DL_ONLY_FULL, false);
+
+	// The menu of a file: the file exists and can be viewed, a packed one cannot.
+	const QString dir = QDir::cleanPath(folder + QStringLiteral("/finishedtest")) + QLatin1Char('/');
+	QDir().mkpath(dir);
+	auto touch = [&](const QString& name) {
+		QFile file(dir + name);
+		file.open(QIODevice::WriteOnly);
+		file.write("x");
+		return dir + name;
+	};
+	const QString existing = touch(QStringLiteral("seen.txt"));
+	const QString listName = dir + QStringLiteral("FakeBot.") + bot->cid + QStringLiteral(".xml.bz2");
+	touch(QStringLiteral("FakeBot.") + bot->cid + QStringLiteral(".xml.bz2"));
+	addFile(false, ss(existing), 1, 1000, timeA + 10, 1, true, first);
+	addFile(false, ss(listName), 1, 1000, timeA + 20, 1, true, first);
+	report.check(QStringLiteral("finished: the files of the disk are listed"), waitFor([&] { return downloads->fileCount() == 5; }, 5000), QString::number(downloads->fileCount()));
+
+	QString texted, messaged, listed, listUser, listHub;
+	bool ownList = false;
+	QObject::connect(downloads, &FinishedFrame::textRequested, downloads, [&](const QString& file) { texted = file; });
+	QObject::connect(downloads, &FinishedFrame::privateChatRequested, downloads, [&](const QString&, const QString&, const QString& nick) { messaged = nick; });
+	QObject::connect(downloads, &FinishedFrame::listFileRequested, downloads, [&](const QString& file, const QString& cid, const QString& hubUrl, const QString&) { listed = file; listUser = cid; listHub = hubUrl; });
+	QObject::connect(uploads, &FinishedFrame::ownListRequested, uploads, [&] { ownList = true; });
+
+	report.check(QStringLiteral("finished: nothing chosen, no menu"), downloads->makeFilesMenu() == nullptr && downloads->makeUsersMenu() == nullptr);
+	choose(files, findRow(files->model(), QStringLiteral("seen.txt")));
+	{
+		std::unique_ptr<QMenu> menu(downloads->makeFilesMenu());
+		const auto names = menu ? actionTexts(menu.get()) : QStringList();
+		report.check(QStringLiteral("finished: the menu of a file has the items of the Windows menu"), menu && names.contains(QStringLiteral("seen.txt")) && names.contains(QStringLiteral("View as text"))
+			&& names.contains(QStringLiteral("Open")) && names.contains(QStringLiteral("Open folder")) && names.contains(QStringLiteral("Remove")) && names.contains(QStringLiteral("Remove all"))
+			&& names.contains(QStringLiteral("Send private message")) && names.contains(QStringLiteral("Copy")), names.join(QLatin1Char('|')));
+		if(menu) {
+			report.check(QStringLiteral("finished: a file that is there can be viewed and opened"), actionNamed(menu.get(), QStringLiteral("View as text"))->isEnabled() && actionNamed(menu.get(), QStringLiteral("Open"))->isEnabled()
+				&& actionNamed(menu.get(), QStringLiteral("Open"))->font().bold());
+			actionNamed(menu.get(), QStringLiteral("View as text"))->trigger();
+			actionNamed(menu.get(), QStringLiteral("Send private message"))->trigger();
+			report.check(QStringLiteral("finished: View as text asks for the viewer"), texted == existing, texted);
+			TextFrame* viewer = nullptr;
+			for(auto* frame : window->frames()) {
+				if(auto* candidate = qobject_cast<TextFrame*>(frame); candidate && candidate->path() == existing) {
+					viewer = candidate;
+				}
+			}
+			report.check(QStringLiteral("finished: and the main window shows the file in a viewer"), viewer != nullptr && !viewer->isTemporary());
+			if(viewer) {
+				closeFrameTab(window, viewer);
+			}
+			report.check(QStringLiteral("finished: Send private message asks for the chat with the user"), messaged == QStringLiteral("FakeBot"), messaged);
+		}
+	}
+	choose(files, findRow(files->model(), QStringLiteral("part.bin")));
+	{
+		std::unique_ptr<QMenu> menu(downloads->makeFilesMenu());
+		report.check(QStringLiteral("finished: a file that is gone cannot be viewed or opened"), menu && !actionNamed(menu.get(), QStringLiteral("View as text"))->isEnabled() && !actionNamed(menu.get(), QStringLiteral("Open"))->isEnabled());
+	}
+	choose(files, findRow(files->model(), QFileInfo(listName).fileName()));
+	{
+		std::unique_ptr<QMenu> menu(downloads->makeFilesMenu());
+		report.check(QStringLiteral("finished: a packed file is not viewed as text"), menu && !actionNamed(menu.get(), QStringLiteral("View as text"))->isEnabled() && actionNamed(menu.get(), QStringLiteral("Open"))->isEnabled());
+	}
+	downloads->openChosen();
+	report.check(QStringLiteral("finished: opening a file list is for the window of file lists, with its owner"), listed == listName && listUser == bot->cid && listHub == hub->url(), listed + QLatin1Char('|') + listUser + QLatin1Char('|') + listHub);
+	{
+		// The main window opens the window of the list; the list here is no list (it is empty), and the window says so.
+		auto* opened = window->fileListOf(bot->cid);
+		report.check(QStringLiteral("finished: and the main window opens the window of the list for that user"), opened && waitFor([&] { return !opened->isLoading(); }, 5000) && !opened->isLoaded() && !opened->errorText().isEmpty(),
+			opened ? opened->errorText() : QString());
+		if(opened) {
+			closeFrameTab(window, opened);
+		}
+	}
+	files->selectAll();
+	{
+		std::unique_ptr<QMenu> menu(downloads->makeFilesMenu());
+		const auto names = menu ? actionTexts(menu.get()) : QStringList();
+		report.check(QStringLiteral("finished: several files have a menu that says how many"), !names.isEmpty() && names.first() == QStringLiteral("5 files"), names.join(QLatin1Char('|')));
+		if(menu) {
+			report.check(QStringLiteral("finished: with a menu for each user"), names.contains(QStringLiteral("Send private message")) && names.contains(QStringLiteral("Remove")));
+		}
+	}
+	files->clearSelection();
+
+	// The menu of a user.
+	downloads->tabWidget()->setCurrentIndex(1);
+	choose(users, findRow(users->model(), QStringLiteral("Helper")));
+	{
+		std::unique_ptr<QMenu> menu(downloads->makeUsersMenu());
+		const auto names = menu ? actionTexts(menu.get()) : QStringList();
+		report.check(QStringLiteral("finished: the menu of a user"), names.contains(QStringLiteral("Helper")) && names.contains(QStringLiteral("Remove")) && names.contains(QStringLiteral("Remove all"))
+			&& names.contains(QStringLiteral("Send private message")) && names.contains(QStringLiteral("Copy")), names.join(QLatin1Char('|')));
+	}
+
+	// Uploads: our own file list is a file of ours.
+	const auto ownFile = dcpp::ShareManager::getInstance()->getOwnListFile();
+	addFile(true, ownFile, 10, 1000, timeA, 10, false, first);
+	report.check(QStringLiteral("finished: uploads have their own list"), waitFor([&] { return uploads->fileCount() == 1; }, 5000) && downloads->fileCount() == 5, QString::number(uploads->fileCount()));
+	uploads->tabWidget()->setCurrentIndex(0);
+	choose(uploads->filesView(), uploads->filesView()->model()->index(0, 0));
+	uploads->openChosen();
+	report.check(QStringLiteral("finished: opening our own list asks for it"), ownList);
+	{
+		const auto me = qs(dcpp::ClientManager::getInstance()->getMe()->getCID().toBase32());
+		auto* own = window->fileListOf(me);
+		report.check(QStringLiteral("finished: and the main window opens our own list"), own != nullptr && own->isOwn());
+		if(own) {
+			closeFrameTab(window, own);
+		}
+	}
+	report.check(QStringLiteral("finished: the uploads have no switch for full files"), uploads->onlyFullBox() == nullptr);
+
+	// Removing: the selected user, the selected file, all of it.
+	choose(users, findRow(users->model(), QStringLiteral("Helper")));
+	downloads->removeChosenUsers();
+	report.check(QStringLiteral("finished: Remove takes a user away from the core and the window"), waitFor([&] { return downloads->userCount() == 1; }, 5000) && !findRow(users->model(), QStringLiteral("Helper")).isValid()
+		&& finished->getMapByUser(false).size() == 1);
+	downloads->tabWidget()->setCurrentIndex(0);
+	choose(files, findRow(files->model(), QStringLiteral("seen.txt")));
+	downloads->removeChosenFiles();
+	report.check(QStringLiteral("finished: Remove takes a file away"), waitFor([&] { return downloads->fileCount() == 4; }, 5000) && !findRow(files->model(), QStringLiteral("seen.txt")).isValid()
+		&& finished->getMapByFile(false).count(ss(existing)) == 0 && downloads->statusText(0) == QStringLiteral("4 items"), QString::number(downloads->fileCount()));
+	// What one window removes is not removed from the other.
+	report.check(QStringLiteral("finished: the other window keeps its own"), uploads->fileCount() == 1);
+
+	// The columns are remembered: close the window with another sort and open it again.
+	files->sortByColumn(3, Qt::DescendingOrder);
+	const int expectedSort = sortSetting(files);
+	closeFrameTab(window, downloads);
+	report.check(QStringLiteral("finished: closing saves the order of the list"), waitFor([&] { return settings->get(dcpp::SettingsManager::FINISHED_DL_FILES_SORT) == expectedSort; }, 5000),
+		QString::number(settings->get(dcpp::SettingsManager::FINISHED_DL_FILES_SORT)) + QLatin1Char('/') + QString::number(expectedSort));
+	auto* again = qobject_cast<FinishedFrame*>(window->openFrame(QStringLiteral("FinishedDL")));
+	report.check(QStringLiteral("finished: opened again it has the sort and the files"), again && again != downloads && again->fileCount() == 4 && again->filesView()->header()->sortIndicatorSection() == 3
+		&& again->filesView()->header()->sortIndicatorOrder() == Qt::DescendingOrder);
+
+	// All of it.
+	QObject::connect(again, &FinishedFrame::textRequested, again, [](const QString&) {});
+	again->removeAll();
+	uploads->removeAll();
+	report.check(QStringLiteral("finished: Remove all empties both groupings and the core"), waitFor([&] { return again->fileCount() == 0 && again->userCount() == 0 && uploads->fileCount() == 0; }, 5000)
+		&& finished->getMapByFile(false).empty() && finished->getMapByUser(false).empty() && finished->getMapByFile(true).empty(), QString::number(again->fileCount()));
+	report.check(QStringLiteral("finished: and the status bar says so"), again->statusText(0) == QStringLiteral("0 items") && again->statusText(1) == qs(dcpp::Util::formatBytes(0)), again->statusText(0));
+}
+
+/** The text of the rows chosen on the right of a file list window. */
+QStringList chosenNames(FileListFrame* list) {
+	QStringList names;
+	for(const auto& index : list->filesView()->selectionModel()->selectedRows()) {
+		names << index.data().toString();
+	}
+	names.sort();
+	return names;
+}
+
+/** What the queue knows of a target: its item's flags, and whether this user is a source; -1 when it is not queued. */
+int queuedFlags(const QString& target, const dcpp::UserPtr& source, bool* isSource = nullptr) {
+	int flags = -1;
+	if(isSource) {
+		*isSource = false;
+	}
+	dcpp::QueueManager::getInstance()->lockedOperation([&](const dcpp::QueueItem::StringMap& all) {
+		auto key = ss(target);
+		const auto it = all.find(&key);
+		if(it != all.end()) {
+			flags = it->second->getFlags();
+			if(isSource) {
+				*isSource = it->second->isSource(source);
+			}
+		}
+	});
+	return flags;
+}
+
+void sendKey(QWidget* widget, int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+	QKeyEvent event(QEvent::KeyPress, key, modifiers);
+	QApplication::sendEvent(widget, &event);
+	// Let go of the keys again, so that the modifiers do not stay for the selections that come after.
+	if(modifiers != Qt::NoModifier) {
+		QKeyEvent release(QEvent::KeyRelease, Qt::Key_Control, Qt::NoModifier);
+		QApplication::sendEvent(widget, &release);
+	}
+}
+
+void sendMouseButton(QWidget* widget, Qt::MouseButton button) {
+	QMouseEvent event(QEvent::MouseButtonRelease, QPointF(3, 3), QPointF(3, 3), button, Qt::NoButton, Qt::NoModifier);
+	QApplication::sendEvent(widget, &event);
+}
+
+/** Qt's warnings that tell a model was reset wrongly (end without a begin), counted while the file list section runs. */
+int modelWarnings = 0;
+QtMessageHandler previousHandler = nullptr;
+
+void countModelWarnings(QtMsgType type, const QMessageLogContext& context, const QString& message) {
+	if(message.contains(QStringLiteral("ResetModel"))) {
+		++modelWarnings;
+	}
+	if(previousHandler) {
+		previousHandler(type, context, message);
+	}
+}
+
+void fileListSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
+	modelWarnings = 0;
+	previousHandler = qInstallMessageHandler(countModelWarnings);
+	struct Restore {
+		~Restore() { qInstallMessageHandler(previousHandler); }
+	} restore;
+	auto* queue = dcpp::QueueManager::getInstance();
+	auto* settings = dcpp::SettingsManager::getInstance();
+	settings->set(dcpp::SettingsManager::CONFIRM_ITEM_REMOVAL, false);
+	settings->set(dcpp::SettingsManager::POPUNDER_FILELIST, false);
+
+	const auto* bot = hub->users()->findByNick(QStringLiteral("FakeBot"));
+	const auto* helper = hub->users()->findByNick(QStringLiteral("Helper"));
+	if(!bot || !helper) {
+		report.check(QStringLiteral("file list: the users of the hub are there"), false);
+		return;
+	}
+	const QString botCid = bot->cid, helperCid = helper->cid, hubUrl = hub->url();
+	const auto botUser = dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(botCid)));
+	const auto helperUser = dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(helperCid)));
+	const dcpp::HintedUser first(botUser, ss(hubUrl));
+	const dcpp::HintedUser second(helperUser, ss(hubUrl));
+
+	const QString dir = QDir::cleanPath(folder + QStringLiteral("/listtest")) + QLatin1Char('/');
+	QDir().mkpath(dir);
+	auto hash = [](char c) { return QString(38, QLatin1Char(c)) + QLatin1Char('A'); };
+	auto listing = [](const QString& cid, const QString& base, const QString& body) {
+		return QStringLiteral("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>\n<FileListing Version=\"1\" CID=\"%1\" Base=\"%2\" Generator=\"smoke\">\n%3</FileListing>\n").arg(cid, base, body);
+	};
+	auto fileTag = [&](const QString& name, qint64 size, char tth) {
+		return QStringLiteral("<File Name=\"%1\" Size=\"%2\" TTH=\"%3\"/>\n").arg(name).arg(size).arg(hash(tth));
+	};
+	auto write = [&](const QString& path, const QString& text) {
+		QFile file(path);
+		file.open(QIODevice::WriteOnly | QIODevice::Truncate);
+		file.write(text.toUtf8());
+		return path;
+	};
+
+	// Two folders and a file at the top; Music has two files and a folder of its own.
+	const QString body = QStringLiteral("<Directory Name=\"Music\">\n") + fileTag(QStringLiteral("b-song.mp3"), 3000000, 'M') + fileTag(QStringLiteral("a-song.flac"), 12000000, 'N')
+		+ QStringLiteral("<Directory Name=\"Live\">\n") + fileTag(QStringLiteral("gig.mp3"), 5000, 'O') + QStringLiteral("</Directory>\n</Directory>\n")
+		+ QStringLiteral("<Directory Name=\"Docs\">\n") + fileTag(QStringLiteral("readme.txt"), 100, 'P') + fileTag(QStringLiteral("notes.txt"), 200, 'R') + QStringLiteral("</Directory>\n")
+		+ fileTag(QStringLiteral("top.bin"), 42, 'S');
+	const QString botList = write(dir + QStringLiteral("FakeBot.") + botCid + QStringLiteral(".xml"), listing(botCid, QStringLiteral("/"), body));
+
+	// Opening a list: a tab, read in the background.
+	const int framesBefore = window->frames().size();
+	QPointer<FileListFrame> list = window->openFileList(botList, QString(), botCid, hubUrl, QStringLiteral("FakeBot"), 131072, true);
+	report.check(QStringLiteral("file list: it opens as a tab"), list && window->frames().size() == framesBefore + 1 && window->frames().contains(list.data())
+		&& list->frameId() == QStringLiteral("DirectoryListing") && list->cid() == botCid && list->hub() == hubUrl && !list->isOwn(),
+		QStringLiteral("frames %1 before %2 id %3 hub %4 vs %5").arg(window->frames().size()).arg(framesBefore).arg(list ? list->frameId() : QString(), list ? list->hub() : QString(), hubUrl));
+	if(!list) {
+		return;
+	}
+	report.check(QStringLiteral("file list: it is read"), waitFor([&] { return list->isLoaded(); }, 10000) && !list->isLoading() && list->errorText().isEmpty(), list->errorText());
+	if(!list->isLoaded()) {
+		return;
+	}
+	report.check(QStringLiteral("file list: the window of the user is found by the user"), window->fileListOf(botCid) == list.data() && window->fileListOf(helperCid) == nullptr);
+	report.check(QStringLiteral("file list: the title is the nick and the hub"), list->title().startsWith(QStringLiteral("FakeBot - ")) && list->title().size() > 10, list->title());
+	report.check(QStringLiteral("file list: the list path is the file, whatever it is compressed with"), list->listPath() == botList, list->listPath());
+
+	auto* dirs = list->dirsView();
+	auto* files = list->filesView();
+	const auto top = dirs->model()->index(0, 0);
+	report.check(QStringLiteral("file list: the tree has the top with the title, and the folders under it"), dirs->model()->rowCount() == 1 && top.data().toString() == list->title()
+		&& dirs->model()->rowCount(top) == 2 && dirs->model()->index(0, 0, top).data().toString() == QStringLiteral("Docs") && dirs->model()->index(1, 0, top).data().toString() == QStringLiteral("Music"),
+		top.data().toString());
+	const auto music = dirs->model()->index(1, 0, top);
+	report.check(QStringLiteral("file list: and the folder in the folder"), dirs->model()->rowCount(music) == 1 && dirs->model()->index(0, 0, music).data().toString() == QStringLiteral("Live"));
+	report.check(QStringLiteral("file list: the top is chosen, with the folders before the files"), list->currentDir().isEmpty()
+		&& list->names() == QStringList({ QStringLiteral("Docs"), QStringLiteral("Music"), QStringLiteral("top.bin") }), list->names().join(QLatin1Char('|')));
+
+	QStringList headers;
+	for(int i = 0; i < files->model()->columnCount(); ++i) {
+		headers << files->model()->headerData(i, Qt::Horizontal).toString();
+	}
+	report.check(QStringLiteral("file list: the columns are the ones of the Windows window"), headers == QStringList({ QStringLiteral("File"), QStringLiteral("Type"), QStringLiteral("Size"),
+		QStringLiteral("Exact size"), QStringLiteral("TTH"), QStringLiteral("Date") }), headers.join(QLatin1Char('|')));
+	const auto topFile = findRow(files->model(), QStringLiteral("top.bin"));
+	report.check(QStringLiteral("file list: a file has its type, sizes and hash; a folder the size of what it holds"),
+		files->model()->index(topFile.row(), 1).data().toString() == QStringLiteral("bin")
+			&& files->model()->index(topFile.row(), 2).data().toString() == qs(dcpp::Util::formatBytes(42))
+			&& files->model()->index(topFile.row(), 3).data().toString() == qs(dcpp::Util::formatExactSize(42))
+			&& files->model()->index(topFile.row(), 4).data().toString() == hash('S')
+			&& files->model()->index(findRow(files->model(), QStringLiteral("Music")).row(), 2).data().toString() == qs(dcpp::Util::formatBytes(15005000)),
+		files->model()->index(findRow(files->model(), QStringLiteral("Music")).row(), 2).data().toString());
+
+	// The numbers at the bottom.
+	report.check(QStringLiteral("file list: the status bar counts what the list holds, and the speed it came with"),
+		list->statusText(2) == QStringLiteral("Files (total): 6") && list->statusText(3) == QStringLiteral("Size (total): ") + qs(dcpp::Util::formatBytes(15005342))
+			&& list->statusText(1) == QStringLiteral("Speed: ") + qs(dcpp::Util::formatBytes(131072)) + QStringLiteral("/s"),
+		list->statusText(1) + QLatin1Char('|') + list->statusText(2) + QLatin1Char('|') + list->statusText(3));
+	report.check(QStringLiteral("file list: and what is shown, or chosen"), list->statusText(4) == QStringLiteral("Files: 3") && list->statusText(5) == QStringLiteral("Size: ") + qs(dcpp::Util::formatBytes(15005342)),
+		list->statusText(4) + QLatin1Char('|') + list->statusText(5));
+	choose(files, findRow(files->model(), QStringLiteral("top.bin")));
+	report.check(QStringLiteral("file list: a chosen row is counted alone"), waitFor([&] { return list->statusText(4) == QStringLiteral("Files: 1") && list->statusText(5) == QStringLiteral("Size: ") + qs(dcpp::Util::formatBytes(42)); }, 3000),
+		list->statusText(4) + QLatin1Char('|') + list->statusText(5));
+
+	// Folders, and the way back.
+	report.check(QStringLiteral("file list: a folder is chosen by its path"), list->selectDir(QStringLiteral("Music\\")) && list->currentDir() == QStringLiteral("Music\\")
+		&& list->names() == QStringList({ QStringLiteral("Live"), QStringLiteral("a-song.flac"), QStringLiteral("b-song.mp3") }), list->names().join(QLatin1Char('|')));
+	report.check(QStringLiteral("file list: there is no such folder, the folder stays"), !list->selectDir(QStringLiteral("Nothing\\")) && list->currentDir() == QStringLiteral("Music\\"));
+	list->selectDir(QStringLiteral("Music\\Live\\"));
+	report.check(QStringLiteral("file list: the places are kept in the box above"), list->pathBox()->count() == 3 && list->pathBox()->currentIndex() == 2
+		&& list->pathBox()->itemText(0) == list->title() && list->pathBox()->itemData(1).toString() == QStringLiteral("Music\\"), QString::number(list->pathBox()->count()));
+	list->back();
+	report.check(QStringLiteral("file list: Back goes to the place before"), list->currentDir() == QStringLiteral("Music\\") && list->pathBox()->currentIndex() == 1 && list->pathBox()->count() == 3, list->currentDir());
+	list->back();
+	list->back();
+	report.check(QStringLiteral("file list: and to the first, but not beyond"), list->currentDir().isEmpty() && list->pathBox()->currentIndex() == 0, list->currentDir());
+	list->forward();
+	list->forward();
+	list->forward();
+	report.check(QStringLiteral("file list: Forward goes the other way, and stops at the last"), list->currentDir() == QStringLiteral("Music\\Live\\") && list->pathBox()->currentIndex() == 2, list->currentDir());
+	list->up();
+	report.check(QStringLiteral("file list: Up goes to the folder above"), list->currentDir() == QStringLiteral("Music\\"), list->currentDir());
+	list->up();
+	list->up();
+	report.check(QStringLiteral("file list: up to the top, and no more"), list->currentDir().isEmpty() && list->names().size() == 3, list->currentDir());
+	Q_EMIT list->pathBox()->activated(1);
+	report.check(QStringLiteral("file list: a place of the box above is chosen"), list->currentDir() == QStringLiteral("Music\\"), list->currentDir());
+
+	// The keys and the mouse.
+	files->setFocus();
+	sendKey(files, Qt::Key_Backspace);
+	report.check(QStringLiteral("file list: Backspace goes back"), list->currentDir().isEmpty(), list->currentDir());
+	sendKey(files, Qt::Key_Right, Qt::ControlModifier);
+	report.check(QStringLiteral("file list: Ctrl+Right goes forward"), list->currentDir() == QStringLiteral("Music\\"), list->currentDir());
+	sendKey(files, Qt::Key_Up, Qt::ControlModifier);
+	report.check(QStringLiteral("file list: Ctrl+Up goes up"), list->currentDir().isEmpty(), list->currentDir());
+	sendKey(files, Qt::Key_Left, Qt::ControlModifier);
+	report.check(QStringLiteral("file list: Ctrl+Left goes back"), list->currentDir() == QStringLiteral("Music\\"), list->currentDir());
+	sendMouseButton(files->viewport(), Qt::BackButton);
+	const auto afterBack = list->currentDir();
+	sendMouseButton(files->viewport(), Qt::ForwardButton);
+	report.check(QStringLiteral("file list: the back and forward buttons of the mouse work"), afterBack.isEmpty() && list->currentDir() == QStringLiteral("Music\\"), afterBack + QLatin1Char('|') + list->currentDir());
+	list->selectDir(QString());
+	choose(files, findRow(files->model(), QStringLiteral("Music")));
+	sendKey(files, Qt::Key_Return);
+	report.check(QStringLiteral("file list: Return on a folder goes into it"), list->currentDir() == QStringLiteral("Music\\"), list->currentDir());
+
+	// Sorting: folders stay with folders; sizes are numbers.
+	files->sortByColumn(2, Qt::AscendingOrder);
+	report.check(QStringLiteral("file list: sorted by size, by the number"), list->names() == QStringList({ QStringLiteral("Live"), QStringLiteral("b-song.mp3"), QStringLiteral("a-song.flac") }), list->names().join(QLatin1Char('|')));
+	files->sortByColumn(2, Qt::DescendingOrder);
+	auto onlyFiles = list->names();
+	onlyFiles.removeAll(QStringLiteral("Live"));
+	report.check(QStringLiteral("file list: and the other way"), onlyFiles == QStringList({ QStringLiteral("a-song.flac"), QStringLiteral("b-song.mp3") }), list->names().join(QLatin1Char('|')));
+	files->sortByColumn(0, Qt::AscendingOrder);
+	report.check(QStringLiteral("file list: by name again"), list->names().first() == QStringLiteral("Live") && list->names().at(1) == QStringLiteral("a-song.flac"), list->names().join(QLatin1Char('|')));
+
+	// Show tree.
+	list->showTreeBox()->setChecked(false);
+	report.check(QStringLiteral("file list: Show tree hides the folders"), !dirs->isVisibleTo(list.data()));
+	list->showTreeBox()->setChecked(true);
+	report.check(QStringLiteral("file list: and shows them"), dirs->isVisibleTo(list.data()));
+
+	// Find.
+	list->selectDir(QString());
+	files->selectionModel()->clearSelection();
+	report.check(QStringLiteral("file list: the find bar is hidden until it is asked for"), !list->findShown());
+	list->toggleFind();
+	report.check(QStringLiteral("file list: Find shows the bar, with the three ways to match"), list->findShown() && list->findMethodBox()->count() == 3
+		&& list->findMethodBox()->itemText(0) == QStringLiteral("Partial match") && list->findMethodBox()->itemText(1) == QStringLiteral("Exact match") && list->findMethodBox()->itemText(2) == QStringLiteral("Regular Expression"));
+	list->findBox()->setEditText(QStringLiteral("song"));
+	list->findMethodBox()->setCurrentIndex(0);
+	bool found = list->find(false);
+	report.check(QStringLiteral("file list: find goes to the first match, in the folder that holds it"), found && list->currentDir() == QStringLiteral("Music\\") && chosenNames(list) == QStringList({ QStringLiteral("a-song.flac") })
+		&& list->statusText(0).isEmpty(), list->currentDir() + QLatin1Char('|') + chosenNames(list).join(QLatin1Char(',')) + QLatin1Char('|') + list->statusText(0));
+	found = list->find(false);
+	report.check(QStringLiteral("file list: and to the next"), found && chosenNames(list) == QStringList({ QStringLiteral("b-song.mp3") }), chosenNames(list).join(QLatin1Char(',')));
+	found = list->find(false);
+	report.check(QStringLiteral("file list: when there is no more it says so and stays where it was"), !found && list->statusText(0) == QStringLiteral("No matches found for: song")
+		&& list->currentDir() == QStringLiteral("Music\\") && chosenNames(list) == QStringList({ QStringLiteral("b-song.mp3") }), list->statusText(0) + QLatin1Char('|') + chosenNames(list).join(QLatin1Char(',')));
+	found = list->find(true);
+	report.check(QStringLiteral("file list: backwards goes to the match before"), found && chosenNames(list) == QStringList({ QStringLiteral("a-song.flac") }), chosenNames(list).join(QLatin1Char(',')));
+
+	list->selectDir(QStringLiteral("Music\\Live\\"));
+	files->selectionModel()->clearSelection();
+	list->findBox()->setEditText(QStringLiteral("readme"));
+	found = list->find(false);
+	report.check(QStringLiteral("file list: find goes past the end and on from the top, and says so"), found && list->currentDir() == QStringLiteral("Docs\\") && chosenNames(list) == QStringList({ QStringLiteral("readme.txt") })
+		&& list->statusText(0) == QStringLiteral("Reached the end of the file list, continuing from the beginning"), list->currentDir() + QLatin1Char('|') + list->statusText(0));
+	list->findBox()->setEditText(QStringLiteral("gig"));
+	found = list->find(true);
+	report.check(QStringLiteral("file list: and backwards from the top to the end"), found && list->currentDir() == QStringLiteral("Music\\Live\\") && chosenNames(list) == QStringList({ QStringLiteral("gig.mp3") })
+		&& list->statusText(0) == QStringLiteral("Reached the beginning of the file list, continuing from the end"), list->currentDir() + QLatin1Char('|') + list->statusText(0));
+
+	list->findMethodBox()->setCurrentIndex(1);
+	list->findBox()->setEditText(QStringLiteral("top.bin"));
+	found = list->find(false);
+	report.check(QStringLiteral("file list: an exact name"), found && list->currentDir().isEmpty() && chosenNames(list) == QStringList({ QStringLiteral("top.bin") }), list->currentDir() + QLatin1Char('|') + chosenNames(list).join(QLatin1Char(',')));
+	list->findBox()->setEditText(QStringLiteral("top"));
+	list->selectDir(QStringLiteral("Docs\\"));
+	found = list->find(false);
+	report.check(QStringLiteral("file list: a part of a name is no match for an exact one"), !found && list->statusText(0).startsWith(QStringLiteral("No matches found for: top")), list->statusText(0));
+
+	list->findMethodBox()->setCurrentIndex(2);
+	list->findBox()->setEditText(QStringLiteral("^b-.*\\.mp3$"));
+	found = list->find(false);
+	report.check(QStringLiteral("file list: a regular expression"), found && list->currentDir() == QStringLiteral("Music\\") && chosenNames(list) == QStringList({ QStringLiteral("b-song.mp3") }), list->currentDir() + QLatin1Char('|') + chosenNames(list).join(QLatin1Char(',')));
+	list->findBox()->setEditText(QStringLiteral("(unclosed"));
+	found = list->find(false);
+	report.check(QStringLiteral("file list: one that is not valid finds nothing"), !found && list->statusText(0) == QStringLiteral("No matches found for: (unclosed"), list->statusText(0));
+	report.check(QStringLiteral("file list: what was looked for is kept, the last first"), list->findBox()->count() >= 5 && list->findBox()->itemText(0) == QStringLiteral("(unclosed"), list->findBox()->itemText(0));
+	list->findMethodBox()->setCurrentIndex(0);
+	list->findBox()->setEditText(QStringLiteral("song"));
+	list->selectDir(QString());
+	files->selectionModel()->clearSelection();
+	if(auto* next = list->findChild<QPushButton*>(QStringLiteral("fileListFindNext"))) {
+		next->click();
+	}
+	report.check(QStringLiteral("file list: the Find next button is the same as the key"), list->currentDir() == QStringLiteral("Music\\") && chosenNames(list) == QStringList({ QStringLiteral("a-song.flac") }), list->currentDir());
+	list->toggleFind();
+	report.check(QStringLiteral("file list: Find again hides the bar"), !list->findShown());
+
+	// The menus.
+	list->selectDir(QStringLiteral("Music\\"));
+	choose(files, findRow(files->model(), QStringLiteral("a-song.flac")));
+	QString searched;
+	QObject::connect(list.data(), &FileListFrame::searchRequested, list.data(), [&](const QString& text, int type, const QString&) { searched = text + QLatin1Char('/') + QString::number(type); });
+	QString messaged;
+	QObject::connect(list.data(), &FileListFrame::privateChatRequested, list.data(), [&](const QString& cid, const QString& hubUrl2, const QString& nick) { messaged = cid + QLatin1Char('|') + hubUrl2 + QLatin1Char('|') + nick; });
+	{
+		std::unique_ptr<QMenu> menu(list->makeFilesMenu());
+		const auto texts = menu ? actionTexts(menu.get()) : QStringList();
+		report.check(QStringLiteral("file list: a file has the menu of the Windows window"), menu && texts.contains(QStringLiteral("a-song.flac")) && texts.contains(QStringLiteral("Download")) && texts.contains(QStringLiteral("Download to..."))
+			&& texts.contains(QStringLiteral("View as text")) && texts.contains(QStringLiteral("Search for alternates")) && texts.contains(QStringLiteral("Copy magnet link to clipboard"))
+			&& texts.contains(QStringLiteral("User")) && texts.contains(QStringLiteral("Copy")), texts.join(QLatin1Char('|')));
+		if(menu) {
+			auto* files = submenuNamed(menu.get(), QStringLiteral("Files"));
+			report.check(QStringLiteral("file list: the menu has the commands of the hubs for lists"), files && itemNamed(files, QStringLiteral("Show")) && !submenuNamed(menu.get(), QStringLiteral("Pick")), texts.join(QLatin1Char('|')));
+			if(files && itemNamed(files, QStringLiteral("Show"))) {
+				itemNamed(files, QStringLiteral("Show"))->trigger();
+				report.check(QStringLiteral("file list: one sent for the file gives its path, kind and size"),
+					waitFor([&] { return hub->chatText().contains(QStringLiteral("a-song.flac is a File of ")); }, 5000), hub->chatText().right(300));
+			}
+			report.check(QStringLiteral("file list: Download is the one in bold"), actionNamed(menu.get(), QStringLiteral("Download"))->font().bold() && !actionNamed(menu.get(), QStringLiteral("View as text"))->font().bold());
+			const auto toMenu = actionTexts(actionNamed(menu.get(), QStringLiteral("Download to..."))->menu());
+			report.check(QStringLiteral("file list: Download to... can browse"), toMenu.contains(QStringLiteral("Browse...")), toMenu.join(QLatin1Char('|')));
+			const auto framesBeforeSearch = window->frames();
+			actionNamed(menu.get(), QStringLiteral("Search for alternates"))->trigger();
+			report.check(QStringLiteral("file list: Search for alternates asks for a search of the hash"), searched == hash('N') + QLatin1Char('/') + QString::number(dcpp::SearchManager::TYPE_TTH), searched);
+			SearchFrame* alternates = nullptr;
+			for(auto* frame : window->frames()) {
+				if(auto* candidate = qobject_cast<SearchFrame*>(frame); candidate && !framesBeforeSearch.contains(candidate)) {
+					alternates = candidate;
+				}
+			}
+			report.check(QStringLiteral("file list: and the main window opens that search"), alternates && (alternates->searchBox()->currentText() == hash('N') || alternates->title().contains(hash('N')))
+				&& alternates->fileTypeBox()->currentData().toInt() == dcpp::SearchManager::TYPE_TTH, alternates ? alternates->searchBox()->currentText() : QString());
+			if(alternates) {
+				closeFrameTab(window, alternates);
+			}
+			actionNamed(menu.get(), QStringLiteral("Copy magnet link to clipboard"))->trigger();
+			const auto magnet = QGuiApplication::clipboard()->text();
+			report.check(QStringLiteral("file list: the magnet link has the hash, the size and the name"), magnet == QStringLiteral("magnet:?xt=urn:tree:tiger:") + hash('N') + QStringLiteral("&xl=12000000&dn=a-song.flac"), magnet);
+
+			const auto userTexts = actionTexts(actionNamed(menu.get(), QStringLiteral("User"))->menu());
+			report.check(QStringLiteral("file list: the user of the list has the menu of a user, with the lists"), userTexts.contains(QStringLiteral("Get file list")) && userTexts.contains(QStringLiteral("Browse file list"))
+				&& userTexts.contains(QStringLiteral("Match queue")) && userTexts.contains(QStringLiteral("Send private message")) && userTexts.contains(QStringLiteral("Remove user from queue")), userTexts.join(QLatin1Char('|')));
+			actionNamed(actionNamed(menu.get(), QStringLiteral("User"))->menu(), QStringLiteral("Send private message"))->trigger();
+			report.check(QStringLiteral("file list: Send private message asks for a chat with the user"), messaged == botCid + QLatin1Char('|') + hubUrl + QStringLiteral("|FakeBot"), messaged);
+		}
+	}
+	{
+		// Download: the file goes to the folder, with the user as its source.
+		const QString target = filepickers::downloadFolder() + QStringLiteral("a-song.flac");
+		std::unique_ptr<QMenu> menu(list->makeFilesMenu());
+		if(menu) {
+			actionNamed(menu.get(), QStringLiteral("Download"))->trigger();
+		}
+		bool source = false;
+		report.check(QStringLiteral("file list: Download queues the file in the download folder, from the user"), queuedFlags(target, botUser, &source) >= 0 && source, target);
+		queue->remove(ss(target));
+	}
+	{
+		const QString target = dir + QStringLiteral("dl/");
+		list->downloadChosen(target);
+		report.check(QStringLiteral("file list: a file is downloaded to a folder of the choosing"), queuedFlags(target + QStringLiteral("a-song.flac"), botUser) >= 0);
+		queue->remove(ss(target + QStringLiteral("a-song.flac")));
+		list->downloadTo(dir + QStringLiteral("dl/renamed.flac"));
+		bool source = false;
+		report.check(QStringLiteral("file list: or to a name of the choosing"), queuedFlags(dir + QStringLiteral("dl/renamed.flac"), botUser, &source) >= 0 && source);
+		report.check(QStringLiteral("file list: the places where the file is queued are in the menu of Download to..."), [&] {
+			std::unique_ptr<QMenu> menu(list->makeFilesMenu());
+			return menu && actionTexts(actionNamed(menu.get(), QStringLiteral("Download to..."))->menu()).contains(QDir::cleanPath(dir + QStringLiteral("dl/renamed.flac")));
+		}());
+		queue->remove(ss(dir + QStringLiteral("dl/renamed.flac")));
+	}
+	{
+		// A folder is downloaded with what is in it.
+		const QString target = dir + QStringLiteral("tree/");
+		report.check(QStringLiteral("file list: the menu of a folder is there for the tree"), [&] {
+			std::unique_ptr<QMenu> menu(list->makeDirMenu());
+			const auto texts = menu ? actionTexts(menu.get()) : QStringList();
+			return menu && texts.contains(QStringLiteral("Music")) && texts.contains(QStringLiteral("Download")) && texts.contains(QStringLiteral("Download to...")) && !texts.contains(QStringLiteral("View as text"))
+				&& !texts.contains(QStringLiteral("Copy"));
+		}());
+		list->downloadChosen(target, true);
+		const QStringList wanted = { target + QStringLiteral("Music/a-song.flac"), target + QStringLiteral("Music/b-song.mp3"), target + QStringLiteral("Music/Live/gig.mp3") };
+		bool all = true;
+		for(const auto& path : wanted) {
+			all = all && queuedFlags(path, botUser) >= 0;
+		}
+		report.check(QStringLiteral("file list: a folder goes with the folders and files in it"), all, wanted.join(QLatin1Char(';')));
+		for(const auto& path : wanted) {
+			queue->remove(ss(path));
+		}
+	}
+	{
+		// View as text: the file is fetched to be read.
+		list->viewChosenAsText();
+		QString temp = qs(dcpp::Util::getTempPath());
+		if(!temp.endsWith(QLatin1Char('/'))) {
+			temp += QLatin1Char('/');
+		}
+		const QString target = temp + QStringLiteral("a-song.flac");
+		const int flags = queuedFlags(target, botUser);
+		report.check(QStringLiteral("file list: View as text queues the file to be read, in the temporary folder"), flags >= 0 && (flags & dcpp::QueueItem::FLAG_TEXT) && (flags & dcpp::QueueItem::FLAG_CLIENT_VIEW), QString::number(flags));
+		queue->remove(ss(target));
+	}
+	{
+		// The queue is matched with the list: a file the list has gets the user as a source.
+		const QString queued = dir + QStringLiteral("match/b-song.mp3");
+		queue->add(ss(queued), 3000000, dcpp::TTHValue(ss(hash('M'))), second);
+		bool source = true;
+		queuedFlags(queued, botUser, &source);
+		report.check(QStringLiteral("file list: (the file of the queue has no source from the list yet)"), !source);
+		list->matchQueue();
+		queuedFlags(queued, botUser, &source);
+		report.check(QStringLiteral("file list: Match queue adds the user as a source of what the list has, and tells how many"), source && list->statusText(0) == QStringLiteral("Matched 1 file"), list->statusText(0));
+		queue->remove(ss(queued));
+		list->matchQueue();
+		report.check(QStringLiteral("file list: and none when the queue has nothing of the list"), list->statusText(0) == QStringLiteral("Matched 0 files"), list->statusText(0));
+	}
+	{
+		// The buttons above.
+		auto* actions = list->actionBar();
+		QStringList names;
+		for(auto* action : actions->actions()) {
+			names << action->text();
+		}
+		report.check(QStringLiteral("file list: the buttons are the ones of the Windows window"), names == QStringList({ QStringLiteral("Subtract list"), QStringLiteral("Match queue"), QStringLiteral("Download full list"), QStringLiteral("Find") }), names.join(QLatin1Char('|')));
+		QStringList moves;
+		for(auto* action : list->toolBar()->actions()) {
+			moves << action->text();
+		}
+		report.check(QStringLiteral("file list: and the ones to go back, forward and up"), moves == QStringList({ QStringLiteral("Back"), QStringLiteral("Forward"), QStringLiteral("Up one level") }), moves.join(QLatin1Char('|')));
+		list->actionBar()->findChild<QAction*>(QStringLiteral("fileListFull"))->trigger();
+		QStringList lists;
+		bool viewed = false;
+		lists = queuedLists(&viewed);
+		report.check(QStringLiteral("file list: Download full list asks for the whole list of the user"), lists.size() == 1 && lists.front().contains(QStringLiteral("FakeBot.")) && viewed, lists.join(QLatin1Char(';')));
+		removeQueuedLists();
+		list->actionBar()->findChild<QAction*>(QStringLiteral("fileListFind"))->trigger();
+		report.check(QStringLiteral("file list: the Find button shows the bar"), list->findShown());
+		list->actionBar()->findChild<QAction*>(QStringLiteral("fileListFind"))->trigger();
+		report.check(QStringLiteral("file list: and hides it"), !list->findShown());
+	}
+
+	// The user menu, from the list: asks of the core, which shows the window when the list is there.
+	{
+		std::unique_ptr<QMenu> menu(list->makeFilesMenu());
+		if(menu) {
+			auto* userMenu = actionNamed(menu.get(), QStringLiteral("User"))->menu();
+			actionNamed(userMenu, QStringLiteral("Browse file list"))->trigger();
+			bool viewed = false;
+			const auto lists = queuedLists(&viewed);
+			report.check(QStringLiteral("file list: Browse file list queues the start of a list of the user"), lists.size() == 1 && viewed, lists.join(QLatin1Char(';')));
+			removeQueuedLists();
+			actionNamed(userMenu, QStringLiteral("Match queue"))->trigger();
+			const auto matching = queuedLists();
+			report.check(QStringLiteral("file list: Match queue of the user menu queues their list, to be matched"), matching.size() == 1 && queuedFlags(matching.front(), botUser) >= 0
+				&& (queuedFlags(matching.front(), botUser) & dcpp::QueueItem::FLAG_MATCH_QUEUE), matching.join(QLatin1Char(';')));
+			removeQueuedLists();
+		}
+	}
+
+	// Subtract: a list with some of the files of this one takes them away.
+	{
+		const QString other = write(dir + QStringLiteral("other.xml"), listing(botCid, QStringLiteral("/"), QStringLiteral("<Directory Name=\"Music\">\n") + fileTag(QStringLiteral("x.flac"), 12000000, 'N') + QStringLiteral("</Directory>\n") + fileTag(QStringLiteral("y.bin"), 42, 'S')));
+		list->subtractList(other);
+		report.check(QStringLiteral("file list: Subtract takes away the files that the other list has"), list->statusText(2) == QStringLiteral("Files (total): 4"), list->statusText(2));
+		list->subtractList(dir + QStringLiteral("missing.xml"));
+		report.check(QStringLiteral("file list: a list that cannot be read changes nothing"), list->statusText(2) == QStringLiteral("Files (total): 4"), list->statusText(2));
+	}
+	shoot(list.data(), folder, QStringLiteral("frames-filelist.png"));
+
+	// One window for a user: the new one is in the place of the old, and shown if the old was.
+	QPointer<FileListFrame> old = list;
+	const int framesWithList = window->frames().size();
+	auto* again = window->openFileList(botList, QStringLiteral("Docs\\"), botCid, hubUrl, QStringLiteral("FakeBot"), 0, false);
+	report.check(QStringLiteral("file list: a second list of the same user takes the place of the first"), old.isNull() && again && window->fileListOf(botCid) == again && window->frames().size() == framesWithList);
+	report.check(QStringLiteral("file list: it was the shown tab, so it is shown"), window->frames().contains(again) && again->isVisibleTo(window) );
+	report.check(QStringLiteral("file list: it opens in the folder asked for"), waitFor([&] { return again->isLoaded(); }, 10000) && again->currentDir() == QStringLiteral("Docs\\")
+		&& again->names() == QStringList({ QStringLiteral("notes.txt"), QStringLiteral("readme.txt") }), again->currentDir() + QLatin1Char('|') + again->names().join(QLatin1Char(',')));
+	report.check(QStringLiteral("file list: it is not the list of the one before: the speed is not known now"), again->statusText(1) == QStringLiteral("Speed: ") + qs(dcpp::Util::formatBytes(0)) + QStringLiteral("/s"), again->statusText(1));
+	list = again;
+
+	// Match downloaded lists: the saved lists of the profile are matched with the queue.
+	{
+		const QString listed = qs(dcpp::Util::getListPath()) + QStringLiteral("FakeBot.") + botCid + QStringLiteral(".xml");
+		QFile::remove(listed);
+		QFile::copy(botList, listed);
+		const QString queued = dir + QStringLiteral("saved/gig.mp3");
+		queue->add(ss(queued), 5000, dcpp::TTHValue(ss(hash('O'))), second);
+		QAction* match = nullptr;
+		for(auto* menu : window->menuBar()->findChildren<QMenu*>()) {
+			for(auto* action : menu->actions()) {
+				if(action->text().remove(QLatin1Char('&')) == QStringLiteral("Match downloaded lists")) {
+					match = action;
+				}
+			}
+		}
+		report.check(QStringLiteral("file list: the File menu has the item to match the saved lists"), match != nullptr);
+		if(match) {
+			match->trigger();
+		}
+		bool source = false;
+		report.check(QStringLiteral("file list: Match downloaded lists matches the saved lists with the queue"), waitFor([&] { queuedFlags(queued, botUser, &source); return source; }, 10000));
+		queue->remove(ss(queued));
+		QFile::remove(listed);
+	}
+
+	// The File menu has the file list items, with the shortcuts of the Windows menu.
+	{
+		QMap<QString, QString> keys;
+		for(auto* menu : window->menuBar()->findChildren<QMenu*>()) {
+			for(auto* action : menu->actions()) {
+				keys.insert(action->text().remove(QLatin1Char('&')), action->shortcut().toString());
+			}
+		}
+		report.check(QStringLiteral("file list: the File menu has Open file list, Open own list, Refresh file list and Open downloads directory"),
+			keys.contains(QStringLiteral("Open file list...")) && keys.contains(QStringLiteral("Open own list")) && keys.contains(QStringLiteral("Refresh file list")) && keys.contains(QStringLiteral("Open downloads directory"))
+				&& keys.contains(QStringLiteral("Indexing progress")), QStringList(keys.keys()).join(QLatin1Char('|')));
+		report.check(QStringLiteral("file list: with Ctrl+L and F5"), keys.value(QStringLiteral("Open file list...")) == QStringLiteral("Ctrl+L") && keys.value(QStringLiteral("Refresh file list")).startsWith(QStringLiteral("F5")),
+			keys.value(QStringLiteral("Open file list...")) + QLatin1Char('|') + keys.value(QStringLiteral("Refresh file list")));
+	}
+
+	// A list that cannot be read tells why, in its title and below.
+	{
+		auto* broken = window->openFileList(write(dir + QStringLiteral("Helper.") + helperCid + QStringLiteral(".xml"), QStringLiteral("this is not a file list")), QString(), helperCid, hubUrl, QStringLiteral("Helper"), 0, true);
+		report.check(QStringLiteral("file list: one that is not a list does not load, and says why"), waitFor([&] { return !broken->isLoading(); }, 10000) && !broken->isLoaded() && !broken->errorText().isEmpty()
+			&& broken->statusText(0) == broken->errorText() && broken->title().startsWith(QStringLiteral("Helper: ")), broken->errorText() + QLatin1Char('|') + broken->title());
+		auto* missing = window->openFileList(dir + QStringLiteral("nothing.xml"), QString(), helperCid, hubUrl, QStringLiteral("Helper"), 0, true);
+		report.check(QStringLiteral("file list: nor does one that is not there"), waitFor([&] { return !missing->isLoading(); }, 10000) && !missing->isLoaded() && !missing->errorText().isEmpty() && window->fileListOf(helperCid) == missing,
+			missing->errorText());
+		closeFrameTab(window, missing);
+	}
+
+	// A list in the background is read when it is first looked at.
+	{
+		settings->set(dcpp::SettingsManager::POPUNDER_FILELIST, true);
+		auto* current = tabsOf(window)->currentWidget();
+		auto* later = window->openFileList(botList, QString(), helperCid, hubUrl, QStringLiteral("Helper"), 0, false);
+		settle();
+		report.check(QStringLiteral("file list: opened in the background it is not shown and not read yet"), tabsOf(window)->currentWidget() == current && !later->isLoaded() && !later->isLoading());
+		tabsOf(window)->setCurrentWidget(later);
+		report.check(QStringLiteral("file list: it is read when it is shown"), waitFor([&] { return later->isLoaded(); }, 10000), later->errorText());
+		settings->set(dcpp::SettingsManager::POPUNDER_FILELIST, false);
+		closeFrameTab(window, later);
+	}
+
+	// Partial lists: what the user sent of the folders, one at a time.
+	{
+		const QString firstXml = listing(helperCid, QStringLiteral("/"), QStringLiteral("<Directory Name=\"Shared\" Incomplete=\"1\" Children=\"1\" Size=\"9000\"/>\n<Directory Name=\"Other\" Incomplete=\"1\" Children=\"1\" Size=\"100\"/>\n") + fileTag(QStringLiteral("top.txt"), 10, 'T'));
+		auto* partial = window->openPartialList(helperCid, hubUrl, firstXml);
+		report.check(QStringLiteral("file list: a partial list opens a window with what it has"), partial && partial->isLoaded() && !partial->isLoading() && partial->cid() == helperCid && window->fileListOf(helperCid) == partial
+			&& partial->names() == QStringList({ QStringLiteral("Other"), QStringLiteral("Shared"), QStringLiteral("top.txt") }) && partial->statusText(0) == QStringLiteral("Partial file list loaded"),
+			partial ? partial->names().join(QLatin1Char('|')) + QLatin1Char('|') + partial->statusText(0) : QString());
+		if(partial) {
+			removeQueuedLists();
+			partial->selectDir(QStringLiteral("Shared\\"));
+			bool viewed = false;
+			const auto lists = queuedLists(&viewed);
+			report.check(QStringLiteral("file list: a folder that is not there yet is asked for, and the window says so"), lists.size() == 1 && lists.front().contains(QStringLiteral("Helper.")) && partial->statusText(0) == QStringLiteral("Downloading list..."),
+				lists.join(QLatin1Char(';')) + QLatin1Char('|') + partial->statusText(0));
+			removeQueuedLists();
+
+			// The folder comes.
+			const QString secondXml = listing(helperCid, QStringLiteral("/Shared/"), QStringLiteral("<Directory Name=\"Inner\" Incomplete=\"1\" Children=\"1\" Size=\"10\"/>\n") + fileTag(QStringLiteral("deep.bin"), 7, 'U'));
+			auto* same = window->openPartialList(helperCid, hubUrl, secondXml);
+			report.check(QStringLiteral("file list: it goes into the window there is, which keeps the folder"), same == partial && partial->currentDir() == QStringLiteral("Shared\\")
+				&& partial->names() == QStringList({ QStringLiteral("Inner"), QStringLiteral("deep.bin") }), partial->currentDir() + QLatin1Char('|') + partial->names().join(QLatin1Char(',')));
+			report.check(QStringLiteral("file list: and the total goes up"), partial->statusText(2) == QStringLiteral("Files (total): 2"), partial->statusText(2));
+			partial->selectDir(QString());
+			partial->findMethodBox()->setCurrentIndex(0);
+			partial->toggleFind();
+			partial->findBox()->setEditText(QStringLiteral("nothing like it"));
+			const bool nope = partial->find(false);
+			report.check(QStringLiteral("file list: a find that passes folders not read yet says it did not look there"), !nope && partial->statusText(0) == QStringLiteral("No matches found for: nothing like it [Ignored some incomplete directories]"), partial->statusText(0));
+			partial->findBox()->setEditText(QStringLiteral("deep"));
+			const bool deep = partial->find(false);
+			report.check(QStringLiteral("file list: and one that finds what is read shows it"), deep && partial->currentDir() == QStringLiteral("Shared\\") && chosenNames(partial) == QStringList({ QStringLiteral("deep.bin") }), partial->currentDir());
+			partial->toggleFind();
+			closeFrameTab(window, partial);
+			report.check(QStringLiteral("file list: closing the window ends the browsing, and the window is gone"), window->fileListOf(helperCid) == nullptr);
+		}
+	}
+
+	// Our own list: the same window.
+	{
+		const auto me = qs(dcpp::ClientManager::getInstance()->getMe()->getCID().toBase32());
+		auto* own = window->openOwnList();
+		report.check(QStringLiteral("file list: our own list opens in the same kind of window"), own && own->isOwn() && own->cid() == me && window->fileListOf(me) == own);
+		if(own) {
+			report.check(QStringLiteral("file list: it is read"), waitFor([&] { return own->isLoaded() || !own->errorText().isEmpty(); }, 15000) && own->isLoaded(), own->errorText());
+			closeFrameTab(window, own);
+		}
+		removeQueuedLists();
+		useractions::getList(me, hubUrl, false);
+		report.check(QStringLiteral("file list: asking for our own list opens it, with no queue"), waitFor([&] { return window->fileListOf(me) != nullptr; }, 5000) && queuedLists().isEmpty());
+		if(auto* shown = window->fileListOf(me)) {
+			closeFrameTab(window, shown);
+		}
+	}
+
+	report.check(QStringLiteral("file list: the models were never reset without a begin (Qt warns of it)"), modelWarnings == 0, QString::number(modelWarnings));
+	closeFrameTab(window, again);
+	report.check(QStringLiteral("file list: closing the window of a list takes the tab away"), window->fileListOf(botCid) == nullptr && window->frames().size() == framesWithList - 1, QString::number(window->frames().size()) + QStringLiteral(" vs ") + QString::number(framesWithList));
+	removeQueuedLists();
+}
+
+/** Answers a message box that comes up while this lives (Yes or No, or OK for one that only tells), and keeps its text; if none comes up, `asked()` is false. */
+class BoxAnswer {
+public:
+	explicit BoxAnswer(bool yes) : state(std::make_shared<State>()) {
+		state->yes = yes;
+		poll(state);
+	}
+	~BoxAnswer() { state->stop = true; }
+	bool asked() const { return state->asked; }
+	QString text() const { return state->text; }
+
+private:
+	struct State {
+		bool yes = false;
+		bool stop = false;
+		bool asked = false;
+		QString text;
+	};
+	std::shared_ptr<State> state;
+
+	static void poll(std::shared_ptr<State> state) {
+		QTimer::singleShot(30, [state] {
+			if(state->stop) {
+				return;
+			}
+			if(auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+				state->asked = true;
+				state->text = box->text();
+				auto* button = box->button(state->yes ? QMessageBox::Yes : QMessageBox::No);
+				if(!button) {
+					// A box that only tells something.
+					button = box->button(QMessageBox::Ok);
+				}
+				if(button) {
+					button->click();
+				}
+				return;
+			}
+			poll(state);
+		});
+	}
+};
+
+/** The commands that hubs give for the menus (user commands): in the menus of the hub, the users, the chat and the
+private chat, with the question for what they need, and sent as the hub's. */
+void userCommandSection(MainWindow* window, HubWidget* hub, Report& report) {
+	const auto chat = [&] { return hub->chatText(); };
+	const auto count = [&](const QString& text) { return chat().count(text); };
+
+	{
+		QMenu menu;
+		hub->fillTabMenu(&menu);
+		auto* test = submenuNamed(&menu, QStringLiteral("Test"));
+		report.check(QStringLiteral("user commands: the tab menu of a hub has the commands for hubs, in menus by their names"),
+			test && itemNamed(test, QStringLiteral("Say")) && submenuNamed(&menu, QStringLiteral("Pick")) && itemNamed(submenuNamed(&menu, QStringLiteral("Pick")), QStringLiteral("Choose")),
+			actionTexts(&menu).join(QLatin1Char('|')));
+		report.check(QStringLiteral("user commands: a command for users alone is not in it"), test && !itemNamed(test, QStringLiteral("Greet")));
+		if(test && itemNamed(test, QStringLiteral("Say"))) {
+			{
+				ParamAnswer answer(QStringLiteral("words for the hub"));
+				itemNamed(test, QStringLiteral("Say"))->trigger();
+				report.check(QStringLiteral("user commands: a command with a place for a line asks for it, with its name as the title"),
+					answer.asked() && answer.title() == QStringLiteral("Test > Say") && answer.textBoxes() == 1, answer.title());
+			}
+			report.check(QStringLiteral("user commands: and what was typed goes to the hub"), waitFor([&] { return count(QStringLiteral("words for the hub")) == 1; }, 5000), chat());
+			ParamAnswer again(QStringLiteral("more words"));
+			itemNamed(test, QStringLiteral("Say"))->trigger();
+			report.check(QStringLiteral("user commands: the window starts the next question with what was typed"), again.asked() && again.initial() == QStringLiteral("words for the hub"), again.initial());
+		}
+		if(auto* pick = itemNamed(submenuNamed(&menu, QStringLiteral("Pick")), QStringLiteral("Choose"))) {
+			ParamAnswer answer;
+			pick->trigger();
+			report.check(QStringLiteral("user commands: a line of the form caption/number/values is a list, with that one chosen"), answer.asked() && answer.chosen() == QStringLiteral("beta") && answer.textBoxes() == 0, answer.chosen());
+			report.check(QStringLiteral("user commands: and the chosen value goes to the hub"), waitFor([&] { return count(QStringLiteral("chose beta")) == 1; }, 5000), chat());
+		}
+	}
+
+	// The menu of the users: the commands for users, sent for each user chosen.
+	{
+		std::unique_ptr<QMenu> menu(hub->userMenuFor({ QStringLiteral("FakeBot") }));
+		auto* test = menu ? submenuNamed(menu.get(), QStringLiteral("Test")) : nullptr;
+		report.check(QStringLiteral("user commands: the menu of a user has the commands for users"),
+			test && itemNamed(test, QStringLiteral("Greet")) && itemNamed(test, QStringLiteral("Say")) && !submenuNamed(menu.get(), QStringLiteral("Pick")), menu ? actionTexts(menu.get()).join(QLatin1Char('|')) : QString());
+		if(test && itemNamed(test, QStringLiteral("Greet"))) {
+			itemNamed(test, QStringLiteral("Greet"))->trigger();
+			report.check(QStringLiteral("user commands: one without a place for a line is sent at once, with the user's values"), waitFor([&] { return count(QStringLiteral("hi FakeBot")) == 1; }, 5000), chat());
+		}
+	}
+
+	// The menu of the chat (the right button on it).
+	{
+		auto* view = hub->findChild<ChatView*>();
+		QStringList texts;
+		QStringList inner;
+		QTimer::singleShot(150, [&] {
+			if(auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+				texts = actionTexts(popup);
+				if(auto* test = submenuNamed(popup, QStringLiteral("Test"))) {
+					inner = actionTexts(test);
+				}
+				popup->close();
+			}
+		});
+		// The right button comes to the viewport.
+		QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(5, 5), view->viewport()->mapToGlobal(QPoint(5, 5)));
+		QApplication::sendEvent(view->viewport(), &event);
+		report.check(QStringLiteral("user commands: the menu of the chat has Copy and the commands for hubs"),
+			texts.join(QLatin1Char('|')).contains(QStringLiteral("Select All")) && texts.contains(QStringLiteral("Test")) && texts.contains(QStringLiteral("Pick")) && inner.contains(QStringLiteral("Say")), texts.join(QLatin1Char('|')));
+	}
+
+	// The private chat: the menu of its tab has the user's items and the commands for users.
+	if(const auto* bot = hub->users()->findByNick(QStringLiteral("FakeBot"))) {
+		auto* chatWindow = window->openPrivate(bot->cid, hub->url(), bot->nick);
+		QMenu menu;
+		chatWindow->fillTabMenu(&menu);
+		auto* test = submenuNamed(&menu, QStringLiteral("Test"));
+		report.check(QStringLiteral("user commands: the tab menu of a private chat has the menu of the user and the commands for users"),
+			test && itemNamed(test, QStringLiteral("Greet")) && itemNamed(&menu, QStringLiteral("Get file list")) && !submenuNamed(&menu, QStringLiteral("Pick")), actionTexts(&menu).join(QLatin1Char('|')));
+		if(test && itemNamed(test, QStringLiteral("Greet"))) {
+			itemNamed(test, QStringLiteral("Greet"))->trigger();
+			report.check(QStringLiteral("user commands: and they are sent for the user of the chat"), waitFor([&] { return count(QStringLiteral("hi FakeBot")) == 2; }, 5000), chat());
+		}
+		window->closePrivateChats(false);
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	}
+}
+
+/** The icon in the tray, minimizing to it, the balloons of the notifications, and the limit menus. */
+void traySection(MainWindow* window, HubWidget* hub, Report& report) {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	auto* tray = window->trayIcon();
+	const auto say = [&](const QString& line) {
+		hub->submit(line);
+		settle();
+	};
+
+	report.check(QStringLiteral("tray: the icon tells the speeds and the number of transfers"),
+		waitFor([&] { return tray->toolTip().contains(QStringLiteral("D: ")) && tray->toolTip().contains(QStringLiteral("U: ")); }, 5000), tray->toolTip());
+
+	// The menu of the icon.
+	{
+		Q_EMIT tray->menu()->aboutToShow();
+		const auto texts = actionTexts(tray->menu());
+		report.check(QStringLiteral("tray: its menu has Show, the downloads, Settings, the two limits and Exit"),
+			texts.contains(QStringLiteral("Show")) && texts.contains(QStringLiteral("Open downloads directory")) && texts.contains(QStringLiteral("Settings"))
+			&& texts.contains(QStringLiteral("Download limit")) && texts.contains(QStringLiteral("Upload limit")) && texts.contains(QStringLiteral("Exit")), texts.join(QLatin1Char('|')));
+	}
+
+	// The balloons of the notifications: no tray here, so the status bar tells; the settings decide.
+	Tray::pretend(0);
+	const int chatSetting = settings->get(dcpp::SettingsManager::BALLOON_MAIN_CHAT);
+	const bool inFront = window->isActiveWindow();
+	settings->set(dcpp::SettingsManager::BALLOON_MAIN_CHAT, dcpp::SettingsManager::BALLOON_DISABLED);
+	say(QStringLiteral("balloon words one"));
+	waitFor([&] { return hub->chatText().contains(QStringLiteral("balloon words one")); }, 5000);
+	report.check(QStringLiteral("notifications: with the balloon off a chat line tells nothing"), !window->lastBalloon().contains(QStringLiteral("balloon words one")), window->lastBalloon());
+	settings->set(dcpp::SettingsManager::BALLOON_MAIN_CHAT, dcpp::SettingsManager::BALLOON_ALWAYS);
+	say(QStringLiteral("balloon words two"));
+	report.check(QStringLiteral("notifications: with it on, a chat line is told with the kind of event and the line"),
+		waitFor([&] { return window->lastBalloon().contains(QStringLiteral("Main chat message received")) && window->lastBalloon().contains(QStringLiteral("balloon words two")); }, 5000), window->lastBalloon());
+	report.check(QStringLiteral("notifications: and the status bar says it where there is no tray"), window->statusBar()->currentMessage().contains(QStringLiteral("balloon words two")), window->statusBar()->currentMessage());
+	settings->set(dcpp::SettingsManager::BALLOON_MAIN_CHAT, dcpp::SettingsManager::BALLOON_BACKGROUND);
+	say(QStringLiteral("balloon words three"));
+	waitFor([&] { return hub->chatText().contains(QStringLiteral("balloon words three")); }, 5000);
+	settle();
+	report.check(QStringLiteral("notifications: \"only in the background\" tells when the window is not in front, and not when it is"),
+		window->lastBalloon().contains(QStringLiteral("balloon words three")) == !inFront, window->lastBalloon());
+	settings->set(dcpp::SettingsManager::BALLOON_MAIN_CHAT, chatSetting);
+
+	// A download that is done.
+	const int finishedSetting = settings->get(dcpp::SettingsManager::BALLOON_FINISHED_DL);
+	settings->set(dcpp::SettingsManager::BALLOON_FINISHED_DL, dcpp::SettingsManager::BALLOON_ALWAYS);
+	window->downloadFinished(QStringLiteral("/data/finished-file.bin"));
+	report.check(QStringLiteral("notifications: a download that is done is told with its path"),
+		window->lastBalloon().contains(QStringLiteral("Download finished")) && window->lastBalloon().contains(QStringLiteral("/data/finished-file.bin")), window->lastBalloon());
+	settings->set(dcpp::SettingsManager::BALLOON_FINISHED_DL, finishedSetting);
+
+	// With a tray the balloon goes to it, and a click on the balloon shows what it is about.
+	Tray::pretend(1);
+	settings->set(dcpp::SettingsManager::BALLOON_FINISHED_DL, dcpp::SettingsManager::BALLOON_ALWAYS);
+	for(auto* frame : window->frames()) {
+		if(frame->frameId() == QString::fromLatin1(FinishedFrame::idOf(false))) {
+			closeFrameTab(window, frame);
+		}
+	}
+	window->downloadFinished(QStringLiteral("/data/second-file.bin"));
+	Q_EMIT tray->findChild<QSystemTrayIcon*>()->messageClicked();
+	bool opened = false;
+	for(auto* frame : window->frames()) {
+		opened = opened || frame->frameId() == QString::fromLatin1(FinishedFrame::idOf(false));
+	}
+	report.check(QStringLiteral("notifications: a click on the balloon of a download opens the window of the finished downloads"), opened);
+	settings->set(dcpp::SettingsManager::BALLOON_FINISHED_DL, finishedSetting);
+	// The window is made again by the test of the finished windows, with its settings.
+	for(auto* frame : window->frames()) {
+		if(frame->frameId() == QString::fromLatin1(FinishedFrame::idOf(false))) {
+			closeFrameTab(window, frame);
+		}
+	}
+
+	// Minimizing: to the tray when the settings say so and there is a tray; the icon brings the window back.
+	const bool minimizeSetting = settings->get(dcpp::SettingsManager::MINIMIZE_TRAY);
+	const bool alwaysSetting = settings->get(dcpp::SettingsManager::ALWAYS_TRAY);
+	const bool awaySetting = settings->get(dcpp::SettingsManager::AUTO_AWAY);
+	settings->set(dcpp::SettingsManager::ALWAYS_TRAY, false);
+	window->updateTrayVisibility();
+	report.check(QStringLiteral("tray: with \"always\" off the icon is not shown while the window is"), !tray->isVisible());
+	settings->set(dcpp::SettingsManager::MINIMIZE_TRAY, true);
+	settings->set(dcpp::SettingsManager::AUTO_AWAY, true);
+	window->showMinimized();
+	report.check(QStringLiteral("tray: minimizing hides the window"), waitFor([&] { return !window->isVisible(); }, 5000));
+	report.check(QStringLiteral("tray: and shows the icon"), tray->isVisible());
+	report.check(QStringLiteral("tray: and the program is away (the setting for that is on)"), dcpp::Util::getAway());
+	Q_EMIT tray->clicked();
+	report.check(QStringLiteral("tray: a click on the icon shows the window again"), waitFor([&] { return window->isVisible() && !window->isMinimized(); }, 5000));
+	report.check(QStringLiteral("tray: the icon goes (\"always\" is off) and the program is back"), !tray->isVisible() && !dcpp::Util::getAway());
+	Q_EMIT tray->clicked();
+	report.check(QStringLiteral("tray: a click on it while the window is shown minimizes it"), waitFor([&] { return !window->isVisible(); }, 5000));
+	Q_EMIT tray->doubleClicked();
+	report.check(QStringLiteral("tray: a double click shows it"), waitFor([&] { return window->isVisible() && !window->isMinimized(); }, 5000));
+
+	settings->set(dcpp::SettingsManager::MINIMIZE_TRAY, false);
+	window->showMinimized();
+	settle();
+	report.check(QStringLiteral("tray: with \"minimize to tray\" off the window is not hidden"), window->isVisible() && window->isMinimized() && !tray->isVisible());
+	window->showNormal();
+	settle();
+
+	Tray::pretend(0);
+	settings->set(dcpp::SettingsManager::MINIMIZE_TRAY, true);
+	window->showMinimized();
+	settle();
+	waitFor([&] { return !window->isVisible(); }, 500);
+	report.check(QStringLiteral("tray: with no tray on the desktop the window is not hidden (it could not be brought back)"), window->isVisible() && !tray->isVisible());
+	window->showNormal();
+	settle();
+
+	// A private message that opens a window while the program is not looked at: the icon changes (when there is one).
+	Tray::pretend(1);
+	settings->set(dcpp::SettingsManager::ALWAYS_TRAY, true);
+	window->updateTrayVisibility();
+	report.check(QStringLiteral("tray: with \"always\" on the icon is there"), tray->isVisible());
+	tray->markPrivate();
+	report.check(QStringLiteral("tray: it can say that a private message came"), tray->hasPrivateMark());
+	tray->clearPrivate();
+	report.check(QStringLiteral("tray: and goes back to the normal icon"), !tray->hasPrivateMark());
+
+	settings->set(dcpp::SettingsManager::MINIMIZE_TRAY, minimizeSetting);
+	settings->set(dcpp::SettingsManager::ALWAYS_TRAY, alwaysSetting);
+	settings->set(dcpp::SettingsManager::AUTO_AWAY, awaySetting);
+	window->updateTrayVisibility();
+	Tray::pretend(-1);
+
+	// The limit menus: the speeds near the one now, off, custom; what is chosen is the setting.
+	{
+		const auto setting = dcpp::ThrottleManager::getCurSetting(dcpp::SettingsManager::MAX_DOWNLOAD_SPEED_MAIN);
+		const int before = settings->get(setting);
+		settings->set(setting, 1000);
+		QMenu menu;
+		fillLimiterMenu(&menu, false, window);
+		const auto texts = actionTexts(&menu);
+		report.check(QStringLiteral("limits: the menu has the speed now, Disabled, nearby speeds and Custom"),
+			texts.contains(QStringLiteral("Disabled")) && texts.contains(QStringLiteral("Custom...")) && texts.size() > 8, texts.join(QLatin1Char('|')));
+		QAction* now = nullptr;
+		QAction* other = nullptr;
+		for(auto* action : menu.actions()) {
+			if(action->isChecked()) {
+				now = action;
+			} else if(!other && action->isCheckable() && action->text() != QStringLiteral("Disabled")) {
+				other = action;
+			}
+		}
+		report.check(QStringLiteral("limits: the speed now is checked, and cannot be chosen again"), now && !now->isEnabled());
+		if(other) {
+			other->trigger();
+			report.check(QStringLiteral("limits: another speed sets the limit"), settings->get(setting) != 1000 && settings->get(setting) > 0, QString::number(settings->get(setting)));
+		}
+		itemNamed(&menu, QStringLiteral("Disabled"))->trigger();
+		report.check(QStringLiteral("limits: Disabled sets it to 0"), settings->get(setting) == 0);
+		ParamAnswer answer(QStringLiteral("777"));
+		itemNamed(&menu, QStringLiteral("Custom..."))->trigger();
+		report.check(QStringLiteral("limits: Custom asks for a number, with the name of the limit as the title, and sets it"),
+			answer.asked() && answer.title() == QStringLiteral("Download limit") && settings->get(setting) == 777, answer.title() + QLatin1Char(' ') + QString::number(settings->get(setting)));
+		settings->set(setting, before);
+	}
+}
+
+/** Runs `steps` on the dialog that customizes the toolbar when it comes up (it is modal: the steps run in its event loop). */
+void driveCustomize(const std::function<void (QDialog*)>& steps, const std::shared_ptr<int>& polls) {
+	QTimer::singleShot(50, [steps, polls] {
+		auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+		if(dialog && dialog->objectName() == QStringLiteral("customizeToolbar")) {
+			steps(dialog);
+			*polls = -1;
+			return;
+		}
+		if(++*polls < 200) {
+			driveCustomize(steps, polls);
+		}
+	});
+}
+
+/** Chooses the row of a list that has an id (the id of a button is in its data). */
+bool chooseRow(QListWidget* list, const QString& id) {
+	for(int i = 0; i < list->count(); ++i) {
+		if(list->item(i)->data(Qt::UserRole).toString() == id) {
+			list->setCurrentRow(i);
+			return true;
+		}
+	}
+	return false;
+}
+
+QMenu* viewMenuOf(MainWindow* window) {
+	for(auto* each : window->menuBar()->findChildren<QMenu*>()) {
+		if(each->title().remove(QLatin1Char('&')) == QStringLiteral("View")) {
+			return each;
+		}
+	}
+	return nullptr;
+}
+
+/** The toolbar, and the other things of the View menu that are shown or hidden: the menu bar, the transfers and the status bar. */
+void toolbarSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
+	Q_UNUSED(hub);
+	auto* settings = dcpp::SettingsManager::getInstance();
+	auto* toolbar = window->toolBar();
+	const auto joined = [](const QStringList& list) { return list.join(QLatin1Char(',')); };
+	const auto openFrames = [&](const QString& id) {
+		int count = 0;
+		for(auto* frame : window->frames()) {
+			count += frame->frameId() == id ? 1 : 0;
+		}
+		return count;
+	};
+
+	settle();
+	window->grab().save(QDir(folder).filePath(QStringLiteral("main-toolbar.png")));
+
+	// The layout is the one of the Windows program, with the buttons of the windows that exist.
+	report.check(QStringLiteral("toolbar: the layout is saved the way the Windows program does (with the buttons of windows that are not here yet: Recents and Experimental)"),
+		settings->get(dcpp::SettingsManager::TOOLBAR) == "PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Recents,,Settings,Experimental,Notepad,,Plugins,,CSHelp",
+		qs(settings->get(dcpp::SettingsManager::TOOLBAR)));
+	report.check(QStringLiteral("toolbar: it shows the buttons of the windows there are, with the separators between the groups"),
+		joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Settings,Notepad"), joined(toolbar->shown()));
+	report.check(QStringLiteral("toolbar: it is in view, with the icons of the size setting"),
+		toolbar->isVisible() && toolbar->iconSize().width() == settings->get(dcpp::SettingsManager::TOOLBAR_SIZE), QString::number(toolbar->iconSize().width()));
+	report.check(QStringLiteral("toolbar: the buttons have icons and say what they are"),
+		toolbar->buttonAction(QStringLiteral("Queue")) && !toolbar->buttonAction(QStringLiteral("Queue"))->icon().isNull() && toolbar->buttonAction(QStringLiteral("Queue"))->toolTip() == QStringLiteral("Download Queue")
+		&& toolbar->buttonAction(QStringLiteral("OpenOwnFL"))->toolTip() == QStringLiteral("Open own list"));
+
+	// A button of a window that exists once opens it, and is down while it is open.
+	for(auto* frame : window->frames()) {
+		if(frame->frameId() == QStringLiteral("Queue")) {
+			closeFrameTab(window, frame);
+		}
+	}
+	report.check(QStringLiteral("toolbar: the button of a window that is not open is up"), !toolbar->isButtonChecked(QStringLiteral("Queue")));
+	toolbar->buttonAction(QStringLiteral("Queue"))->trigger();
+	report.check(QStringLiteral("toolbar: a click opens the window, and the button is down"), openFrames(QStringLiteral("Queue")) == 1 && toolbar->isButtonChecked(QStringLiteral("Queue")));
+	toolbar->buttonAction(QStringLiteral("Queue"))->trigger();
+	report.check(QStringLiteral("toolbar: another click shows it, not another one, and the button stays down"), openFrames(QStringLiteral("Queue")) == 1 && toolbar->isButtonChecked(QStringLiteral("Queue")));
+	for(auto* frame : window->frames()) {
+		if(frame->frameId() == QStringLiteral("Queue")) {
+			closeFrameTab(window, frame);
+		}
+	}
+	report.check(QStringLiteral("toolbar: closing the window lifts the button"), openFrames(QStringLiteral("Queue")) == 0 && !toolbar->isButtonChecked(QStringLiteral("Queue")));
+	{
+		const int before = openFrames(QStringLiteral("Search"));
+		toolbar->buttonAction(QStringLiteral("Search"))->trigger();
+		toolbar->buttonAction(QStringLiteral("Search"))->trigger();
+		report.check(QStringLiteral("toolbar: Search opens a window each time, and is not a button that stays down"),
+			openFrames(QStringLiteral("Search")) == before + 2 && !toolbar->isButtonChecked(QStringLiteral("Search")), QString::number(openFrames(QStringLiteral("Search"))));
+		for(auto* frame : window->frames()) {
+			if(frame->frameId() == QStringLiteral("Search")) {
+				closeFrameTab(window, frame);
+			}
+		}
+	}
+
+	// The drop-down of the favorite hubs: the groups with their hubs, and the hubs of no group.
+	{
+		auto* favorites = dcpp::FavoriteManager::getInstance();
+		const auto earlierGroups = favorites->getFavHubGroups();
+		dcpp::FavHubGroups groups = earlierGroups;
+		groups.clear();
+		groups["Zeta & Co"] = dcpp::FavHubGroupSettings();
+		groups["alpha"] = dcpp::FavHubGroupSettings();
+		favorites->setFavHubGroups(groups);
+		dcpp::FavoriteHubEntry inGroup;
+		inGroup.setName(std::string("Toolbar grouped"));
+		inGroup.setServer(std::string("dchub://127.0.0.1:11"));
+		inGroup.setGroup(std::string("ALPHA"));
+		favorites->addFavorite(inGroup);
+		dcpp::FavoriteHubEntry loose;
+		loose.setName(std::string("Toolbar loose & free"));
+		loose.setServer(std::string("dchub://127.0.0.1:12"));
+		favorites->addFavorite(loose);
+
+		QMenu menu;
+		window->fillFavoriteHubsMenu(&menu);
+		const auto top = actionTexts(&menu);
+		auto* alpha = submenuNamed(&menu, QStringLiteral("alpha"));
+		// An "&" in a name is shown, not a shortcut: it is doubled in the text of the item.
+		QStringList raw;
+		for(const auto* action : menu.actions()) {
+			raw << action->text();
+		}
+		report.check(QStringLiteral("toolbar: the drop-down of the favorite hubs has a menu for each group, in order, and then the hubs of no group"),
+			alpha && raw.contains(QStringLiteral("Zeta && Co")) && raw.indexOf(QStringLiteral("alpha")) < raw.indexOf(QStringLiteral("Zeta && Co")) && raw.contains(QStringLiteral("Toolbar loose && free")), raw.join(QLatin1Char('|')));
+		report.check(QStringLiteral("toolbar: a group menu has the item for all of its hubs and the hubs of the group (the group name does not depend on the case)"),
+			alpha && itemNamed(alpha, QStringLiteral("Connect to all hubs in this group")) && itemNamed(alpha, QStringLiteral("Toolbar grouped")) && !itemNamed(&menu, QStringLiteral("Toolbar grouped")),
+			alpha ? actionTexts(alpha).join(QLatin1Char('|')) : QString());
+		QAction* item = nullptr;
+		for(auto* action : menu.actions()) {
+			if(action->text() == QStringLiteral("Toolbar loose && free")) {
+				item = action;
+			}
+		}
+		if(item) {
+			const int hubs = window->hubs().size();
+			item->trigger();
+			report.check(QStringLiteral("toolbar: a hub of the menu is opened"), window->hubs().size() == hubs + 1);
+			BoxAnswer yes(true);
+			for(auto* each : window->hubs()) {
+				if(each->url() == QStringLiteral("dchub://127.0.0.1:12")) {
+					closeFrameTab(window, each);
+				}
+			}
+		}
+		favorites->removeFavorite(favorites->getFavoriteHubEntry("dchub://127.0.0.1:11"));
+		favorites->removeFavorite(favorites->getFavoriteHubEntry("dchub://127.0.0.1:12"));
+		favorites->setFavHubGroups(earlierGroups);
+	}
+
+	// The menu of the right button: customize, the size, hide.
+	{
+		std::unique_ptr<QMenu> menu(window->createToolbarMenu());
+		const auto texts = actionTexts(menu.get());
+		auto* size = submenuNamed(menu.get(), QStringLiteral("Size"));
+		report.check(QStringLiteral("toolbar: its menu has Customize, Size and Hide"),
+			texts.size() >= 3 && texts.first().startsWith(QStringLiteral("Customize")) && size && texts.last().startsWith(QStringLiteral("Hide")), texts.join(QLatin1Char('|')));
+		report.check(QStringLiteral("toolbar: Size has the five sizes, and the one in use is checked"),
+			size && actionTexts(size) == QStringList({ "16", "20", "22", "24", "32" }) && size->actions().at(1)->isChecked() && !size->actions().at(3)->isChecked(), size ? actionTexts(size).join(QLatin1Char('|')) : QString());
+		if(size) {
+			size->actions().at(3)->trigger();
+			report.check(QStringLiteral("toolbar: a size changes the icons and is a setting"), toolbar->iconSize().width() == 24 && settings->get(dcpp::SettingsManager::TOOLBAR_SIZE) == 24, QString::number(toolbar->iconSize().width()));
+			size->actions().at(1)->trigger();
+			report.check(QStringLiteral("toolbar: and back"), toolbar->iconSize().width() == 20 && settings->get(dcpp::SettingsManager::TOOLBAR_SIZE) == 20);
+		}
+		for(auto* action : menu->actions()) {
+			if(action->text().startsWith(QStringLiteral("&Hide"))) {
+				action->trigger();
+			}
+		}
+		report.check(QStringLiteral("toolbar: Hide takes it away, and the setting is off"), !toolbar->isVisible() && !settings->get(dcpp::SettingsManager::SHOW_TOOLBAR));
+	}
+	auto* view = viewMenuOf(window);
+	report.check(QStringLiteral("toolbar: the View menu has the items of the Windows program for what is shown"),
+		view && itemNamed(view, QStringLiteral("Menu bar")) && itemNamed(view, QStringLiteral("Toolbar")) && itemNamed(view, QStringLiteral("Transfer view")) && itemNamed(view, QStringLiteral("Status bar")) && itemNamed(view, QStringLiteral("Search")),
+		view ? actionTexts(view).join(QLatin1Char('|')) : QString());
+	if(!view) {
+		return;
+	}
+	report.check(QStringLiteral("toolbar: their keys are Ctrl+0, Ctrl+1, Ctrl+2, Ctrl+3 (and Ctrl+S for Search)"),
+		itemNamed(view, QStringLiteral("Menu bar"))->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_0) && itemNamed(view, QStringLiteral("Toolbar"))->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_1)
+		&& itemNamed(view, QStringLiteral("Transfer view"))->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_2) && itemNamed(view, QStringLiteral("Status bar"))->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_3)
+		&& itemNamed(view, QStringLiteral("Search"))->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_S));
+	report.check(QStringLiteral("toolbar: the Toolbar item is not checked while it is hidden"), !itemNamed(view, QStringLiteral("Toolbar"))->isChecked());
+	itemNamed(view, QStringLiteral("Toolbar"))->trigger();
+	report.check(QStringLiteral("toolbar: the Toolbar item shows it again, checked"), toolbar->isVisible() && itemNamed(view, QStringLiteral("Toolbar"))->isChecked() && settings->get(dcpp::SettingsManager::SHOW_TOOLBAR));
+
+	// Customizing: take a button away, move one, put it back after another one; the buttons of windows that are not here yet stay in the layout.
+	{
+		const auto before = toolbar->layout();
+		auto polls = std::make_shared<int>(0);
+		driveCustomize([](QDialog* dialog) {
+			auto* chosen = dialog->findChild<QListWidget*>(QStringLiteral("chosen"));
+			auto* available = dialog->findChild<QListWidget*>(QStringLiteral("available"));
+			chooseRow(chosen, QStringLiteral("Refresh"));
+			dialog->findChild<QPushButton*>(QStringLiteral("removeButton"))->click();
+			chooseRow(chosen, QStringLiteral("Search"));
+			dialog->findChild<QPushButton*>(QStringLiteral("upButton"))->click();
+			chooseRow(chosen, QStringLiteral("Settings"));
+			chooseRow(available, QStringLiteral("Refresh"));
+			dialog->findChild<QPushButton*>(QStringLiteral("addButton"))->click();
+			dialog->accept();
+		}, polls);
+		toolbar->customize();
+		report.check(QStringLiteral("toolbar: the customizing dialog came up"), *polls == -1);
+		report.check(QStringLiteral("toolbar: what it does shows at once (a button moved, one taken and put back after another)"),
+			joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,Search,,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,,Settings,Refresh,Notepad"), joined(toolbar->shown()));
+		const auto saved = qs(settings->get(dcpp::SettingsManager::TOOLBAR)).split(QLatin1Char(','));
+		report.check(QStringLiteral("toolbar: and is saved, with the buttons of windows that are not here yet kept"),
+			saved.contains(QStringLiteral("Users")) && saved.contains(QStringLiteral("ADLSearch")) && saved.contains(QStringLiteral("Stats")) && saved.contains(QStringLiteral("CSHelp"))
+			&& saved.indexOf(QStringLiteral("Users")) == saved.indexOf(QStringLiteral("FavHubs")) + 1 && saved.indexOf(QStringLiteral("Refresh")) > saved.indexOf(QStringLiteral("Settings")), qs(settings->get(dcpp::SettingsManager::TOOLBAR)));
+		report.check(QStringLiteral("toolbar: the layout of the toolbar differs from before"), toolbar->layout() != before);
+
+		// Cancel changes nothing; Reset goes back to the layout of the Windows program.
+		const auto now = toolbar->layout();
+		auto cancelPolls = std::make_shared<int>(0);
+		driveCustomize([](QDialog* dialog) {
+			chooseRow(dialog->findChild<QListWidget*>(QStringLiteral("chosen")), QStringLiteral("Queue"));
+			dialog->findChild<QPushButton*>(QStringLiteral("removeButton"))->click();
+			dialog->reject();
+		}, cancelPolls);
+		toolbar->customize();
+		report.check(QStringLiteral("toolbar: Cancel changes nothing"), toolbar->layout() == now && joined(toolbar->shown()).contains(QStringLiteral("Queue")));
+		auto resetPolls = std::make_shared<int>(0);
+		driveCustomize([](QDialog* dialog) {
+			dialog->findChild<QPushButton*>(QStringLiteral("resetButton"))->click();
+			dialog->accept();
+		}, resetPolls);
+		toolbar->customize();
+		report.check(QStringLiteral("toolbar: Reset brings the layout of the Windows program back"),
+			joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Settings,Notepad"), joined(toolbar->shown()));
+		report.check(QStringLiteral("toolbar: the ids that no button has stay in the layout after it was changed"), qs(settings->get(dcpp::SettingsManager::TOOLBAR)).contains(QStringLiteral("Users")), qs(settings->get(dcpp::SettingsManager::TOOLBAR)));
+		const std::string windowsLayout = "PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Recents,,Settings,Experimental,Notepad,,Plugins,,CSHelp";
+		settings->set(dcpp::SettingsManager::TOOLBAR, windowsLayout);
+		toolbar->setLayout(qs(windowsLayout).split(QLatin1Char(','), Qt::KeepEmptyParts));
+	}
+	report.check(QStringLiteral("toolbar: an id that no button has is put after the one that was in front of it"),
+		MainToolBar::mergeUnknown({ "a", "", "x", "y", "b" }, { "b", "a" }, { "a", "b" }) == QStringList({ "b", "a", "x", "y" })
+		&& MainToolBar::mergeUnknown({ "x", "a" }, { "a" }, { "a" }) == QStringList({ "x", "a" }));
+
+	// The status bar and the transfers.
+	itemNamed(view, QStringLiteral("Status bar"))->trigger();
+	report.check(QStringLiteral("toolbar: the Status bar item hides the status bar, and the setting is off"), !window->statusBar()->isVisible() && !settings->get(dcpp::SettingsManager::SHOW_STATUSBAR) && !itemNamed(view, QStringLiteral("Status bar"))->isChecked());
+	itemNamed(view, QStringLiteral("Status bar"))->trigger();
+	report.check(QStringLiteral("toolbar: and shows it again"), window->statusBar()->isVisible() && settings->get(dcpp::SettingsManager::SHOW_STATUSBAR) && itemNamed(view, QStringLiteral("Status bar"))->isChecked());
+	report.check(QStringLiteral("toolbar: the transfers were still in view after the window went to the tray (that does not change the setting)"),
+		window->transfers()->isVisible() && settings->get(dcpp::SettingsManager::SHOW_TRANSFERVIEW));
+	itemNamed(view, QStringLiteral("Transfer view"))->trigger();
+	report.check(QStringLiteral("toolbar: the Transfer view item hides the transfers, and the setting is off"), !window->transfers()->isVisible() && !settings->get(dcpp::SettingsManager::SHOW_TRANSFERVIEW) && !itemNamed(view, QStringLiteral("Transfer view"))->isChecked());
+	itemNamed(view, QStringLiteral("Transfer view"))->trigger();
+	report.check(QStringLiteral("toolbar: and shows them again"), window->transfers()->isVisible() && settings->get(dcpp::SettingsManager::SHOW_TRANSFERVIEW) && itemNamed(view, QStringLiteral("Transfer view"))->isChecked());
+
+	// The menu bar: hidden by Ctrl+0, back for one use with Alt or F10, and its keys work while it is hidden.
+	{
+		report.check(QStringLiteral("menu bar: it is in view, and its item is checked"), window->menuBar()->isVisible() && itemNamed(view, QStringLiteral("Menu bar"))->isChecked());
+		{
+			BoxAnswer ok(true);
+			itemNamed(view, QStringLiteral("Menu bar"))->trigger();
+			report.check(QStringLiteral("menu bar: hiding it tells how to bring it back"), ok.asked() && ok.text().contains(QStringLiteral("Alt or F10")), ok.text());
+		}
+		report.check(QStringLiteral("menu bar: it is hidden, the setting is off and the item is not checked"),
+			!window->menuBar()->isVisible() && !settings->get(dcpp::SettingsManager::SHOW_MENU_BAR) && !itemNamed(view, QStringLiteral("Menu bar"))->isChecked());
+		report.check(QStringLiteral("menu bar: its keys still work (the window has the actions)"),
+			window->actions().contains(itemNamed(view, QStringLiteral("Menu bar"))) && window->actions().contains(itemNamed(view, QStringLiteral("Toolbar"))) && window->actions().contains(itemNamed(view, QStringLiteral("Search"))));
+
+		QKeyEvent f10(QEvent::KeyPress, Qt::Key_F10, Qt::NoModifier);
+		QApplication::sendEvent(window, &f10);
+		report.check(QStringLiteral("menu bar: F10 brings it into view for one use"), window->menuBar()->isVisible() && window->isMenuTemporary() && !settings->get(dcpp::SettingsManager::SHOW_MENU_BAR));
+		report.check(QStringLiteral("menu bar: with its first menu highlighted, not opened"),
+			QApplication::activePopupWidget() == nullptr && window->menuBar()->activeAction() == window->menuBar()->actions().first(),
+			window->menuBar()->activeAction() ? window->menuBar()->activeAction()->text() : QStringLiteral("none"));
+		window->menuBar()->clearFocus();
+		QEvent focusOut(QEvent::FocusOut);
+		QApplication::sendEvent(window->menuBar(), &focusOut);
+		report.check(QStringLiteral("menu bar: and it goes when it is left"), waitFor([&] { return !window->menuBar()->isVisible() && !window->isMenuTemporary(); }, 3000),
+			QStringLiteral("visible %1 temporary %2 focus %3 popup %4").arg(window->menuBar()->isVisible()).arg(window->isMenuTemporary()).arg(window->menuBar()->hasFocus()).arg(QApplication::activePopupWidget() != nullptr));
+
+		QKeyEvent altDown(QEvent::KeyPress, Qt::Key_Alt, Qt::AltModifier);
+		QKeyEvent altUp(QEvent::KeyRelease, Qt::Key_Alt, Qt::NoModifier);
+		QApplication::sendEvent(window, &altDown);
+		QApplication::sendEvent(window, &altUp);
+		report.check(QStringLiteral("menu bar: Alt pressed and let go brings it too"), window->menuBar()->isVisible() && window->isMenuTemporary());
+		window->menuBar()->clearFocus();
+		QApplication::sendEvent(window->menuBar(), &focusOut);
+		waitFor([&] { return !window->menuBar()->isVisible(); }, 3000);
+		QKeyEvent altKey(QEvent::KeyPress, Qt::Key_Alt, Qt::AltModifier);
+		QKeyEvent other(QEvent::KeyPress, Qt::Key_X, Qt::AltModifier);
+		QApplication::sendEvent(window, &altKey);
+		QApplication::sendEvent(window, &other);
+		QApplication::sendEvent(window, &altUp);
+		report.check(QStringLiteral("menu bar: Alt with another key (a shortcut) does not"), !window->menuBar()->isVisible());
+
+		itemNamed(view, QStringLiteral("Menu bar"))->trigger();
+		report.check(QStringLiteral("menu bar: the item brings it back for good, with the setting on"),
+			window->menuBar()->isVisible() && !window->isMenuTemporary() && settings->get(dcpp::SettingsManager::SHOW_MENU_BAR) && itemNamed(view, QStringLiteral("Menu bar"))->isChecked());
+	}
+}
+
+/** The links that the desktop hands to the program (the command line, and a copy that was started while this one runs). */
+void linkSection(MainWindow* window, Report& report) {
+	report.check(QStringLiteral("links: addresses of hubs and magnet links are links of the program"),
+		MainWindow::isLink(QStringLiteral("dchub://127.0.0.1:411")) && MainWindow::isLink(QStringLiteral("adc://hub.example.org:1511")) && MainWindow::isLink(QStringLiteral("adcs://hub.example.org:1511"))
+		&& MainWindow::isLink(QStringLiteral("nmdcs://hub.example.org:411")) && MainWindow::isLink(QStringLiteral("magnet:?xt=urn:tree:tiger:ABC&dn=x")) && MainWindow::isLink(QStringLiteral("MAGNET:?kt=word")));
+	report.check(QStringLiteral("links: nothing else is (a file or a page is not for this program to open)"),
+		!MainWindow::isLink(QStringLiteral("file:///etc/passwd")) && !MainWindow::isLink(QStringLiteral("https://example.org/")) && !MainWindow::isLink(QStringLiteral("hello")) && !MainWindow::isLink(QString()));
+	const int hubs = window->hubs().size();
+	window->openLinks({ QStringLiteral("dchub://127.0.0.1:13"), QStringLiteral("file:///etc/passwd"), QStringLiteral("https://example.org/") });
+	report.check(QStringLiteral("links: opening the links opens the hub, and only that"), window->hubs().size() == hubs + 1, QString::number(window->hubs().size()) + QStringLiteral(" hubs, there were ") + QString::number(hubs));
+	BoxAnswer yes(true);
+	for(auto* each : window->hubs()) {
+		if(each->url() == QStringLiteral("dchub://127.0.0.1:13")) {
+			closeFrameTab(window, each);
+		}
+	}
+}
+
+/** The Window menu: closing the windows of a kind, the question before closing hubs, reconnecting. */
+void windowMenuSection(MainWindow* window, HubWidget* hub, Report& report) {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	auto* favorites = dcpp::FavoriteManager::getInstance();
+	const bool confirm = settings->get(dcpp::SettingsManager::CONFIRM_HUB_CLOSING);
+	const int before = window->hubs().size();
+
+	QMenu* menu = nullptr;
+	for(auto* each : window->menuBar()->findChildren<QMenu*>()) {
+		if(each->title().remove(QLatin1Char('&')) == QStringLiteral("Window")) {
+			menu = each;
+		}
+	}
+	report.check(QStringLiteral("window menu: there is a Window menu"), menu != nullptr);
+	if(menu) {
+		const auto texts = actionTexts(menu);
+		bool all = true;
+		for(const auto* wanted : { "Reconnect disconnected hubs", "Close all hubs", "Close disconnected hubs", "Close all hubs of a favorite group",
+			"Close hubs not in a favorite group", "Close all PM windows", "Close all offline PM windows", "Close all file list windows", "Close all search windows" }) {
+			all = all && texts.contains(QString::fromLatin1(wanted));
+		}
+		report.check(QStringLiteral("window menu: it has the items of the Windows program"), all, texts.join(QStringLiteral(" | ")));
+	}
+
+	// Two hubs that do not connect: one is a favorite of a group.
+	dcpp::FavoriteHubEntry entry;
+	entry.setName(std::string("Window menu hub"));
+	entry.setServer(std::string("dchub://127.0.0.1:1"));
+	entry.setGroup(std::string("WindowGroup"));
+	favorites->addFavorite(entry);
+	auto* down = window->openHub(QStringLiteral("dchub://127.0.0.1:1"));
+	auto* other = window->openHub(QStringLiteral("dchub://127.0.0.1:3"));
+	report.check(QStringLiteral("window menu: hubs that do not connect end up disconnected"),
+		waitFor([&] { return down->session()->state() == HubSession::Disconnected && other->session()->state() == HubSession::Disconnected; }, 15000));
+
+	// Hubs of earlier tests may be down too: those count as well.
+	int notConnected = 0;
+	for(auto* each : window->hubs()) {
+		notConnected += each->session()->state() == HubSession::Connected ? 0 : 1;
+	}
+	const QString allOthers = QStringLiteral("%1 hub windows").arg(window->hubs().size() - 1);
+	settings->set(dcpp::SettingsManager::CONFIRM_HUB_CLOSING, true);
+	{
+		BoxAnswer no(false);
+		window->closeHubs(true);
+		report.check(QStringLiteral("window menu: closing the disconnected hubs asks once, for all of them"),
+			no.asked() && no.text().contains(QStringLiteral("%1 hub windows").arg(notConnected)), no.text());
+		report.check(QStringLiteral("window menu: and with No nothing is closed"), window->hubs().size() == before + 2);
+	}
+	{
+		BoxAnswer no(false);
+		window->closeHubGroup(QStringLiteral("WindowGroup"), false);
+		report.check(QStringLiteral("window menu: the hubs of a favorite group: only the one of the group is counted"),
+			no.asked() && no.text().contains(QStringLiteral("this hub window")), no.text());
+	}
+	{
+		BoxAnswer no(false);
+		window->closeHubGroup(QStringLiteral("WindowGroup"), true);
+		report.check(QStringLiteral("window menu: the hubs not in a group: the others are counted"),
+			no.asked() && no.text().contains(allOthers), no.text());
+		report.check(QStringLiteral("window menu: and with No nothing is closed, again"), window->hubs().size() == before + 2);
+	}
+	{
+		BoxAnswer yes(true);
+		window->closeHubGroup(QStringLiteral("WindowGroup"), false);
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		report.check(QStringLiteral("window menu: Yes closes the hubs of the group and no others"),
+			yes.asked() && window->hubs().size() == before + 1 && window->hubs().contains(other) && window->hubs().contains(hub));
+	}
+
+	// Reconnecting: the hub that is down tries again.
+	{
+		const auto connecting = [&] { return other->chatText().count(QStringLiteral("Connection refused")); };
+		const int tries = connecting();
+		window->reconnectDisconnected();
+		report.check(QStringLiteral("window menu: reconnecting tries the hubs that are down again"), waitFor([&] { return connecting() > tries; }, 10000),
+			other->chatText());
+		report.check(QStringLiteral("window menu: and leaves the connected hub alone"), hub->session()->state() == HubSession::Connected);
+		waitFor([&] { return other->session()->state() == HubSession::Disconnected; }, 15000);
+	}
+
+	// A single hub: the question has the name of the hub; with the setting off there is none.
+	{
+		BoxAnswer no(false);
+		auto* tabs = tabsOf(window);
+		Q_EMIT tabs->tabCloseRequested(tabs->indexOf(other));
+		report.check(QStringLiteral("window menu: closing one hub asks, with the name of the hub"),
+			no.asked() && no.text().contains(QStringLiteral("Really close?")), no.text());
+		report.check(QStringLiteral("window menu: and with No the hub stays"), window->hubs().contains(other));
+	}
+	settings->set(dcpp::SettingsManager::CONFIRM_HUB_CLOSING, false);
+	{
+		BoxAnswer none(false);
+		window->closeHubs(true);
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		bool onlyConnected = true;
+		for(auto* each : window->hubs()) {
+			onlyConnected = onlyConnected && each->session()->state() == HubSession::Connected;
+		}
+		report.check(QStringLiteral("window menu: with the setting off nothing is asked, and the hubs that are down are closed"),
+			!none.asked() && onlyConnected && !window->hubs().contains(other));
+	}
+	settings->set(dcpp::SettingsManager::CONFIRM_HUB_CLOSING, confirm);
+	favorites->removeFavorite(favorites->getFavoriteHubEntry("dchub://127.0.0.1:1"));
+
+	// Private chats: offline ones, then all; file lists and searches.
+	const auto* fake = hub->users()->findByNick(QStringLiteral("FakeBot"));
+	if(fake) {
+		auto* online = window->openPrivate(fake->cid, hub->url(), fake->nick);
+		window->openPrivate(QString(39, QLatin1Char('A')), hub->url(), QStringLiteral("Ghost"));
+		const int chats = window->privateChats().size();
+		window->closePrivateChats(true);
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		report.check(QStringLiteral("window menu: closing the offline chats keeps the one of a user who is online"),
+			window->privateChats().size() == chats - 1 && window->privateChats().contains(online));
+		window->closePrivateChats(false);
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		report.check(QStringLiteral("window menu: closing all chats closes that one too"), window->privateChats().isEmpty());
+	}
+	window->openOwnList();
+	window->openSearchFor(QString(), hub->url(), dcpp::SearchManager::TYPE_ANY);
+	const auto count = [&](bool lists) {
+		int found = 0;
+		for(auto* frame : window->frames()) {
+			found += (lists ? qobject_cast<FileListFrame*>(frame) != nullptr : qobject_cast<SearchFrame*>(frame) != nullptr) ? 1 : 0;
+		}
+		return found;
+	};
+	report.check(QStringLiteral("window menu: a list and a search are open"), count(true) >= 1 && count(false) >= 1);
+	window->closeFileLists();
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	report.check(QStringLiteral("window menu: closing the file lists leaves the searches"), count(true) == 0 && count(false) >= 1);
+	window->closeSearches();
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	report.check(QStringLiteral("window menu: and closing the searches closes them"), count(false) == 0);
+	window->showPage(hub);
+}
+
+/** Answers the dialog of the given name that is open and modal: `steps` fills it in and closes it. Polls until it is there. */
+void driveModal(const QString& name, const std::function<void (QDialog*)>& steps, const std::shared_ptr<int>& polls = std::make_shared<int>(0)) {
+	QTimer::singleShot(50, [name, steps, polls] {
+		auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+		if(dialog && dialog->objectName() == name) {
+			steps(dialog);
+			*polls = -1;
+			return;
+		}
+		if(++*polls < 200) {
+			driveModal(name, steps, polls);
+		}
+	});
+}
+
+/** Answers the next box that asks for a text (a QInputDialog) with `text`. */
+void driveInput(const QString& text, const std::shared_ptr<int>& polls = std::make_shared<int>(0)) {
+	QTimer::singleShot(50, [text, polls] {
+		if(auto* input = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+			input->setTextValue(text);
+			input->accept();
+			*polls = -1;
+			return;
+		}
+		if(++*polls < 200) {
+			driveInput(text, polls);
+		}
+	});
+}
+
+void clickOk(QDialog* dialog) {
+	if(auto* buttons = dialog->findChild<QDialogButtonBox*>()) {
+		buttons->button(QDialogButtonBox::Ok)->click();
+	}
+}
+
+int searchFrames(MainWindow* window) {
+	int found = 0;
+	for(auto* frame : window->frames()) {
+		found += qobject_cast<SearchFrame*>(frame) ? 1 : 0;
+	}
+	return found;
+}
+
+/** The View menu items of the windows that exist once, and the toolbar buttons: each opens its window, is checked while
+it is open, and the log is no dock any more. */
+void viewItemsSection(MainWindow* window, Report& report) {
+	auto* view = viewMenuOf(window);
+	report.check(QStringLiteral("view menu: there is one"), view != nullptr);
+	if(!view) {
+		return;
+	}
+	const auto texts = actionTexts(view);
+	bool all = true;
+	for(const auto* wanted : { "Public Hubs", "Favorite Hubs", "Users", "Download Queue", "Finished Downloads", "Finished Uploads", "Search", "ADL Search",
+		"Notepad", "System Log", "Network Statistics", "Indexing progress", "Menu bar", "Toolbar", "Transfer view", "Status bar" }) {
+		all = all && texts.contains(QString::fromLatin1(wanted));
+	}
+	report.check(QStringLiteral("view menu: it has the items of the Windows program"), all, texts.join(QStringLiteral(" | ")));
+	report.check(QStringLiteral("view menu: the log is no dock (the System Log is a window of its own)"),
+		!texts.contains(QStringLiteral("Log")) && !window->findChild<QDockWidget*>(QStringLiteral("logDock")));
+	struct Wanted {
+		const char* item;
+		const char* id;
+		QKeySequence keys;
+		const char* button;
+	};
+	const Wanted wanted[] = {
+		{ "Users", "Users", QKeySequence(Qt::CTRL | Qt::Key_U), "Users" },
+		{ "ADL Search", "ADLSearch", QKeySequence(), "ADLSearch" },
+		{ "Notepad", "Notepad", QKeySequence(Qt::CTRL | Qt::Key_N), "Notepad" },
+		{ "System Log", "SystemLog", QKeySequence(Qt::CTRL | Qt::Key_O), nullptr },
+		{ "Network Statistics", "Stats", QKeySequence(), "Stats" },
+	};
+	auto* toolbar = window->toolBar();
+	for(const auto& each : wanted) {
+		const QString item = QString::fromLatin1(each.item), id = QString::fromLatin1(each.id);
+		auto* action = itemNamed(view, item);
+		report.check(QStringLiteral("view menu: %1 has its shortcut").arg(item), action && action->shortcut() == each.keys, action ? action->shortcut().toString() : QString());
+		report.check(QStringLiteral("view menu: %1 is not checked while its window is closed").arg(item), action && !action->isChecked());
+		if(action) {
+			action->trigger();
+		}
+		Frame* frame = nullptr;
+		for(auto* open : window->frames()) {
+			if(open->frameId() == id) {
+				frame = open;
+			}
+		}
+		report.check(QStringLiteral("view menu: %1 opens its window").arg(item), frame != nullptr);
+		report.check(QStringLiteral("view menu: and is checked now"), action && action->isChecked());
+		if(each.button) {
+			auto* buttonAction = toolbar->buttonAction(id);
+			report.check(QStringLiteral("toolbar: the button of %1 is there, shown and checked").arg(item),
+				buttonAction && toolbar->shown().contains(id) && buttonAction->isChecked());
+		}
+		if(action) {
+			action->trigger();
+		}
+		int same = 0;
+		for(auto* open : window->frames()) {
+			same += open->frameId() == id ? 1 : 0;
+		}
+		report.check(QStringLiteral("view menu: %1 again shows the window it has, not a second one").arg(item), same == 1, QString::number(same));
+		if(frame) {
+			closeFrameTab(window, frame);
+		}
+		report.check(QStringLiteral("view menu: %1 is not checked when its window is closed").arg(item), action && !action->isChecked());
+		if(each.button) {
+			auto* buttonAction = toolbar->buttonAction(id);
+			report.check(QStringLiteral("toolbar: and neither is its button"), buttonAction && !buttonAction->isChecked());
+		}
+	}
+}
+
+/** The notepad: its text is the file of the profile (UTF-8), saved when the window closes or the program saves. */
+void notepadSection(MainWindow* window, Report& report) {
+	const auto path = qs(dcpp::Util::getNotepadFile());
+	QByteArray before;
+	bool existed = false;
+	{
+		QFile file(path);
+		if(file.open(QIODevice::ReadOnly)) {
+			before = file.readAll();
+			existed = true;
+		}
+	}
+	const auto write = [&path](const QByteArray& bytes) {
+		QFile file(path);
+		if(file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+			file.write(bytes);
+		}
+	};
+	const auto read = [&path] {
+		QFile file(path);
+		return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+	};
+
+	write(QStringLiteral("alpha\r\nbeta ünï\r\n").toUtf8());
+	auto* notepad = qobject_cast<NotepadFrame*>(window->openFrame(QStringLiteral("Notepad")));
+	report.check(QStringLiteral("notepad: it opens"), notepad != nullptr);
+	if(!notepad) {
+		return;
+	}
+	auto* pad = notepad->pad();
+	report.check(QStringLiteral("notepad: it shows the file of the profile, as UTF-8, with lines the way the editor keeps them"),
+		pad->toPlainText() == QStringLiteral("alpha\nbeta ünï\n"), pad->toPlainText());
+	report.check(QStringLiteral("notepad: nothing is said about a file that was read"), notepad->statusText().isEmpty(), notepad->statusText());
+
+	pad->appendPlainText(QStringLiteral("gamma €"));
+	notepad->save();
+	report.check(QStringLiteral("notepad: saving writes what was typed, in UTF-8"), read().contains("gamma \xE2\x82\xAC") && read().contains("\xC3\xBC"), QString::fromUtf8(read()));
+	write(QByteArray("other\n"));
+	notepad->save();
+	report.check(QStringLiteral("notepad: saving what was not changed leaves the file alone"), read() == QByteArray("other\n"), QString::fromUtf8(read()));
+
+	pad->appendPlainText(QStringLiteral("delta"));
+	closeFrameTab(window, notepad);
+	report.check(QStringLiteral("notepad: closing the window saves what was typed"), read().contains("delta"), QString::fromUtf8(read()));
+	notepad = qobject_cast<NotepadFrame*>(window->openFrame(QStringLiteral("Notepad")));
+	report.check(QStringLiteral("notepad: and the next window has it again"), notepad && notepad->pad()->toPlainText().contains(QStringLiteral("delta")));
+	if(!notepad) {
+		return;
+	}
+
+	// Searching for what is selected.
+	auto* found = new QStringList();
+	QObject::connect(notepad, &NotepadFrame::searchRequested, notepad, [found](const QString& text, int type, const QString& hub) {
+		*found << QStringLiteral("%1|%2|%3").arg(text).arg(type).arg(hub);
+	});
+	QTextCursor cursor = notepad->pad()->textCursor();
+	cursor.setPosition(0);
+	cursor.setPosition(5, QTextCursor::KeepAnchor);
+	notepad->pad()->setTextCursor(cursor);
+	std::unique_ptr<QMenu> menu(notepad->createMenu(QPoint(2, 2)));
+	QAction* searchAll = nullptr;
+	for(auto* action : menu->actions()) {
+		if(action->text().remove(QLatin1Char('&')).startsWith(QStringLiteral("Search Hubs for"))) {
+			searchAll = action;
+		}
+	}
+	report.check(QStringLiteral("notepad: the menu of the right button has the search of the text that is selected"), searchAll && searchAll->text().contains(QStringLiteral("alpha")),
+		actionTexts(menu.get()).join(QStringLiteral(" | ")));
+	const int searches = searchFrames(window);
+	if(searchAll) {
+		searchAll->trigger();
+	}
+	report.check(QStringLiteral("notepad: and the search is a search of all hubs for that text"), found->size() == 1 && found->first() == QStringLiteral("alpha|%1|").arg(dcpp::SearchManager::TYPE_ANY), found->join(QStringLiteral(",")));
+	report.check(QStringLiteral("notepad: the main window opens the search"), waitFor([&] { return searchFrames(window) == searches + 1; }, 5000));
+	window->closeSearches();
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+	// A hash is searched by its hash.
+	found->clear();
+	notepad->pad()->setPlainText(QStringLiteral("hash: ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFG here"));
+	cursor = notepad->pad()->textCursor();
+	cursor.setPosition(6);
+	cursor.setPosition(6 + 39, QTextCursor::KeepAnchor);
+	notepad->pad()->setTextCursor(cursor);
+	menu.reset(notepad->createMenu(QPoint(2, 2)));
+	QAction* byHash = nullptr;
+	for(auto* action : menu->actions()) {
+		if(action->text().remove(QLatin1Char('&')) == QStringLiteral("Search by TTH")) {
+			byHash = action;
+		}
+	}
+	report.check(QStringLiteral("notepad: a hash is offered a search by its TTH"), byHash != nullptr, actionTexts(menu.get()).join(QStringLiteral(" | ")));
+	if(byHash) {
+		byHash->trigger();
+		report.check(QStringLiteral("notepad: which searches for the hash by type"), found->size() == 1 && found->first().endsWith(QStringLiteral("|%1|").arg(dcpp::SearchManager::TYPE_TTH)), found->join(QStringLiteral(",")));
+		waitFor([&] { return searchFrames(window) > searches; }, 5000);
+		window->closeSearches();
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	}
+	menu.reset();
+	delete found;
+
+	notepad->pad()->document()->setModified(false);
+	closeFrameTab(window, notepad);
+	if(existed) {
+		write(before);
+	} else {
+		QFile::remove(path);
+	}
+}
+
+/** The system log: the messages of the core, as the Windows window shows them. */
+void systemLogSection(MainWindow* window, const QString& folder, Report& report) {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	auto* logs = dcpp::LogManager::getInstance();
+	const int limit = settings->get(dcpp::SettingsManager::MAX_SYSTEM_LOG_ITEMS);
+
+	auto* frame = qobject_cast<SystemLogFrame*>(window->openFrame(QStringLiteral("SystemLog")));
+	report.check(QStringLiteral("system log: it opens"), frame != nullptr);
+	if(!frame) {
+		return;
+	}
+	QObject::disconnect(frame, &SystemLogFrame::fileRequested, window, nullptr);
+	auto* dirtied = new QList<int>();
+	QObject::connect(frame, &Frame::dirty, frame, [dirtied](int setting) { *dirtied << setting; });
+
+	logs->message("Smoke info line", dcpp::LogMessage::SEV_INFO, "SmokeArea");
+	logs->message("Smoke warning line", dcpp::LogMessage::SEV_WARNING, "SmokeArea");
+	report.check(QStringLiteral("system log: messages of the core come in"),
+		waitFor([&] { return frame->text().contains(QStringLiteral("Smoke warning line")); }, 5000), frame->text());
+	const auto text = frame->text();
+	report.check(QStringLiteral("system log: a line has the severity, the time and the area"),
+		text.contains(QStringLiteral("[Info]")) && text.contains(QStringLiteral("[Warning]")) && text.contains(QStringLiteral("[SmokeArea]")), text);
+	const auto html = frame->view()->document()->toHtml();
+	const auto warning = QColor(settings->get(dcpp::SettingsManager::SYSTEM_LOG_WARNING_COLOR) & 0xFF, (settings->get(dcpp::SettingsManager::SYSTEM_LOG_WARNING_COLOR) >> 8) & 0xFF,
+		(settings->get(dcpp::SettingsManager::SYSTEM_LOG_WARNING_COLOR) >> 16) & 0xFF);
+	const auto info = QColor(settings->get(dcpp::SettingsManager::SYSTEM_LOG_INFO_COLOR) & 0xFF, (settings->get(dcpp::SettingsManager::SYSTEM_LOG_INFO_COLOR) >> 8) & 0xFF,
+		(settings->get(dcpp::SettingsManager::SYSTEM_LOG_INFO_COLOR) >> 16) & 0xFF);
+	report.check(QStringLiteral("system log: the lines are in the colors of their severity"),
+		html.contains(warning.name(), Qt::CaseInsensitive) && html.contains(info.name(), Qt::CaseInsensitive) && warning != info && warning != QColor(Qt::black),
+		warning.name() + QLatin1Char(' ') + info.name());
+	report.check(QStringLiteral("system log: a message marks the tab of a window that is not in front"), !dirtied->isEmpty() && dirtied->first() == dcpp::SettingsManager::BOLD_SYSTEM_LOG,
+		QString::number(dirtied->size()));
+	shoot(frame, folder, QStringLiteral("frames-system-log.png"));
+
+	// A file named in a message: a menu for the file, and a double click opens it.
+	const auto filePath = QDir(folder).filePath(QStringLiteral("smoke-log-file.txt"));
+	{
+		QFile file(filePath);
+		if(file.open(QIODevice::WriteOnly)) {
+			file.write("log file\n");
+		}
+	}
+	logs->message(ss(QStringLiteral("Saved to %1 now").arg(filePath)), dcpp::LogMessage::SEV_INFO, "SmokeArea");
+	report.check(QStringLiteral("system log: a message with a path comes in"), waitFor([&] { return frame->text().contains(filePath); }, 5000));
+	const auto plain = frame->text();
+	const auto at = static_cast<int>(plain.indexOf(filePath));
+	if(at >= 0) {
+		QTextCursor c(frame->view()->document());
+		c.setPosition(at + 4);
+		const auto where = frame->view()->cursorRect(c).center();
+		std::unique_ptr<QMenu> menu(frame->createMenu(where));
+		const auto items = actionTexts(menu.get());
+		report.check(QStringLiteral("system log: the menu of a path has Open and Open folder"), items.contains(QStringLiteral("Open")) && items.contains(QStringLiteral("Open folder")), items.join(QStringLiteral(" | ")));
+		report.check(QStringLiteral("system log: a file that is not shared has no search for alternates"), !items.contains(QStringLiteral("Search for alternates")));
+		QString opened;
+		QObject::connect(frame, &SystemLogFrame::fileRequested, frame, [&opened](const QString& file) { opened = file; });
+		if(auto* open = itemNamed(menu.get(), QStringLiteral("Open"))) {
+			open->trigger();
+		}
+		report.check(QStringLiteral("system log: Open asks to open that file"), opened == filePath, opened);
+		opened.clear();
+		QMouseEvent press(QEvent::MouseButtonDblClick, QPointF(where), QPointF(frame->view()->viewport()->mapToGlobal(where)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+		QApplication::sendEvent(frame->view()->viewport(), &press);
+		report.check(QStringLiteral("system log: and so does a double click on it"), opened == filePath, opened);
+	}
+	QFile::remove(filePath);
+
+	// Other text: the menu of a text, with the search of what is selected.
+	{
+		QTextCursor c(frame->view()->document());
+		const auto first = static_cast<int>(frame->text().indexOf(QStringLiteral("Smoke info line")));
+		c.setPosition(first);
+		c.setPosition(first + 15, QTextCursor::KeepAnchor);
+		frame->view()->setTextCursor(c);
+		std::unique_ptr<QMenu> menu(frame->createMenu(frame->view()->cursorRect(c).center()));
+		bool search = false;
+		for(auto* action : menu->actions()) {
+			search = search || action->text().remove(QLatin1Char('&')).startsWith(QStringLiteral("Search Hubs for \"Smoke info line\""));
+		}
+		report.check(QStringLiteral("system log: the menu of a text has the search of it"), search, actionTexts(menu.get()).join(QStringLiteral(" | ")));
+	}
+
+	// The history limit.
+	closeFrameTab(window, frame);
+	settings->set(dcpp::SettingsManager::MAX_SYSTEM_LOG_ITEMS, 2);
+	logs->message("Smoke third line", dcpp::LogMessage::SEV_INFO, "SmokeArea");
+	frame = qobject_cast<SystemLogFrame*>(window->openFrame(QStringLiteral("SystemLog")));
+	QObject::disconnect(frame, &SystemLogFrame::fileRequested, window, nullptr);
+	report.check(QStringLiteral("system log: a window opened again shows the last messages, as many as the setting says"),
+		frame && frame->text().contains(QStringLiteral("Smoke third line")) && frame->view()->document()->blockCount() <= 2, frame ? frame->text() : QString());
+	settings->set(dcpp::SettingsManager::MAX_SYSTEM_LOG_ITEMS, limit);
+	delete dirtied;
+	if(frame) {
+		closeFrameTab(window, frame);
+	}
+}
+
+/** The list of searches of the directory listings (ADL search). */
+void adlSearchSection(MainWindow* window, const QString& folder, Report& report) {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	auto* manager = dcpp::ADLSearchManager::getInstance();
+	const auto saved = manager->collection;
+	const bool confirm = settings->get(dcpp::SettingsManager::CONFIRM_ADLS_REMOVAL);
+	manager->collection.clear();
+
+	auto* frame = qobject_cast<ADLSearchFrame*>(window->openFrame(QStringLiteral("ADLSearch")));
+	report.check(QStringLiteral("adl search: it opens"), frame != nullptr);
+	if(!frame) {
+		manager->collection = saved;
+		return;
+	}
+	auto* tree = frame->findChild<QTreeWidget*>(QStringLiteral("adlSearches"));
+	report.check(QStringLiteral("adl search: it has the list and the buttons of the Windows window"),
+		tree && frame->button(QStringLiteral("new")) && frame->button(QStringLiteral("properties")) && frame->button(QStringLiteral("up"))
+		&& frame->button(QStringLiteral("down")) && frame->button(QStringLiteral("remove")) && frame->button(QStringLiteral("help")));
+	if(!tree) {
+		manager->collection = saved;
+		return;
+	}
+
+	// New: the dialog asks for the search.
+	driveModal(QStringLiteral("adlsProperties"), [](QDialog* dialog) {
+		dialog->findChild<QLineEdit*>(QStringLiteral("searchString"))->setText(QStringLiteral("*.exe"));
+		dialog->findChild<QComboBox*>(QStringLiteral("sourceType"))->setCurrentIndex(2);
+		dialog->findChild<QLineEdit*>(QStringLiteral("minSize"))->setText(QStringLiteral("1"));
+		dialog->findChild<QComboBox*>(QStringLiteral("sizeType"))->setCurrentIndex(2);
+		dialog->findChild<QLineEdit*>(QStringLiteral("destDir"))->setText(QStringLiteral("Found"));
+		dialog->findChild<QCheckBox*>(QStringLiteral("autoQueue"))->setChecked(true);
+		clickOk(dialog);
+	});
+	frame->button(QStringLiteral("new"))->click();
+	report.check(QStringLiteral("adl search: New adds the search that the dialog made"),
+		manager->collection.size() == 1 && manager->collection[0].searchString == "*.exe" && manager->collection[0].sourceType == dcpp::ADLSearch::FullPath
+		&& manager->collection[0].minFileSize == 1 && manager->collection[0].typeFileSize == dcpp::ADLSearch::SizeMebiBytes
+		&& manager->collection[0].destDir == "Found" && manager->collection[0].isAutoQueue && manager->collection[0].isActive,
+		QString::number(manager->collection.size()));
+	report.check(QStringLiteral("adl search: and the list shows it, checked"),
+		tree->topLevelItemCount() == 1 && tree->topLevelItem(0)->text(0) == QStringLiteral("*.exe") && tree->topLevelItem(0)->checkState(0) == Qt::Checked);
+
+	// A second one goes before the one that is selected.
+	driveModal(QStringLiteral("adlsProperties"), [](QDialog* dialog) {
+		dialog->findChild<QLineEdit*>(QStringLiteral("searchString"))->setText(QStringLiteral("alpha"));
+		dialog->findChild<QCheckBox*>(QStringLiteral("regex"))->setChecked(true);
+		clickOk(dialog);
+	});
+	frame->button(QStringLiteral("new"))->click();
+	report.check(QStringLiteral("adl search: a new search goes before the one that is selected"),
+		manager->collection.size() == 2 && manager->collection[0].searchString == "alpha" && manager->collection[0].isRegEx() && manager->collection[1].searchString == "*.exe");
+
+	// Moving.
+	tree->setCurrentItem(tree->topLevelItem(0));
+	tree->topLevelItem(0)->setSelected(true);
+	frame->button(QStringLiteral("down"))->click();
+	report.check(QStringLiteral("adl search: Move Down moves the search down"), manager->collection[0].searchString == "*.exe" && manager->collection[1].searchString == "alpha"
+		&& tree->topLevelItem(1)->text(0) == QStringLiteral("alpha") && tree->topLevelItem(1)->isSelected());
+	frame->button(QStringLiteral("up"))->click();
+	report.check(QStringLiteral("adl search: Move Up moves it back"), manager->collection[0].searchString == "alpha" && manager->collection[1].searchString == "*.exe");
+
+	// The check box is the active flag.
+	tree->topLevelItem(0)->setCheckState(0, Qt::Unchecked);
+	report.check(QStringLiteral("adl search: a check box switches a search off"), !manager->collection[0].isActive && manager->collection[1].isActive);
+	tree->topLevelItem(0)->setCheckState(0, Qt::Checked);
+	report.check(QStringLiteral("adl search: and on"), manager->collection[0].isActive);
+
+	// Properties.
+	tree->clearSelection();
+	tree->topLevelItem(1)->setSelected(true);
+	tree->setCurrentItem(tree->topLevelItem(1));
+	driveModal(QStringLiteral("adlsProperties"), [](QDialog* dialog) {
+		const bool right = dialog->findChild<QLineEdit*>(QStringLiteral("searchString"))->text() == QStringLiteral("*.exe")
+			&& dialog->findChild<QComboBox*>(QStringLiteral("sourceType"))->currentIndex() == 2
+			&& dialog->findChild<QLineEdit*>(QStringLiteral("minSize"))->text() == QStringLiteral("1")
+			&& dialog->findChild<QComboBox*>(QStringLiteral("sizeType"))->currentIndex() == 2
+			&& dialog->findChild<QCheckBox*>(QStringLiteral("autoQueue"))->isChecked();
+		dialog->findChild<QLineEdit*>(QStringLiteral("searchString"))->setText(right ? QStringLiteral("changed*") : QStringLiteral("wrong"));
+		clickOk(dialog);
+	});
+	frame->button(QStringLiteral("properties"))->click();
+	report.check(QStringLiteral("adl search: Properties shows the search and writes the change back"),
+		manager->collection[1].searchString == "changed*" && tree->topLevelItem(1)->text(0) == QStringLiteral("changed*"), QString::fromStdString(manager->collection[1].searchString));
+
+	shoot(frame, folder, QStringLiteral("frames-adl-search.png"));
+
+	// Cancel changes nothing.
+	driveModal(QStringLiteral("adlsProperties"), [](QDialog* dialog) {
+		dialog->findChild<QLineEdit*>(QStringLiteral("searchString"))->setText(QStringLiteral("never"));
+		dialog->reject();
+	});
+	frame->button(QStringLiteral("properties"))->click();
+	report.check(QStringLiteral("adl search: Cancel leaves the search as it was"), manager->collection[1].searchString == "changed*");
+
+	// Removing asks first.
+	settings->set(dcpp::SettingsManager::CONFIRM_ADLS_REMOVAL, true);
+	{
+		BoxAnswer no(false);
+		frame->button(QStringLiteral("remove"))->click();
+		report.check(QStringLiteral("adl search: Remove asks, and No keeps the search"), no.asked() && manager->collection.size() == 2);
+	}
+	{
+		BoxAnswer yes(true);
+		frame->button(QStringLiteral("remove"))->click();
+		report.check(QStringLiteral("adl search: and Yes removes it"), yes.asked() && manager->collection.size() == 1 && tree->topLevelItemCount() == 1);
+	}
+	settings->set(dcpp::SettingsManager::CONFIRM_ADLS_REMOVAL, false);
+	tree->setCurrentItem(tree->topLevelItem(0));
+	tree->topLevelItem(0)->setSelected(true);
+	{
+		BoxAnswer none(true);
+		frame->button(QStringLiteral("remove"))->click();
+		report.check(QStringLiteral("adl search: with the setting off it does not ask"), !none.asked() && manager->collection.empty() && tree->topLevelItemCount() == 0);
+	}
+	settings->set(dcpp::SettingsManager::CONFIRM_ADLS_REMOVAL, confirm);
+	closeFrameTab(window, frame);
+	manager->collection = saved;
+	manager->save();
+}
+
+/** The network statistics: the cards and the graph of the traffic. */
+void statsSection(MainWindow* window, const QString& folder, Report& report) {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	auto* frame = qobject_cast<StatsFrame*>(window->openFrame(QStringLiteral("Stats")));
+	report.check(QStringLiteral("statistics: it opens"), frame != nullptr);
+	if(!frame) {
+		return;
+	}
+	QStringList titles;
+	QStringList labels;
+	for(const auto& section : frame->sections()) {
+		titles << section.title;
+		for(const auto& row : section.rows) {
+			labels << row.first;
+		}
+	}
+	report.check(QStringLiteral("statistics: three cards: traffic, connectivity, transfers"),
+		titles == QStringList({ QStringLiteral("Traffic"), QStringLiteral("Connectivity"), QStringLiteral("Transfers") }), titles.join(QStringLiteral(",")));
+	report.check(QStringLiteral("statistics: with the rows of the Windows window"),
+		labels.contains(QStringLiteral("Download (all sockets)")) && labels.contains(QStringLiteral("Session total")) && labels.contains(QStringLiteral("Hubs (normal/reg/op)"))
+		&& labels.contains(QStringLiteral("Listening ports")) && labels.contains(QStringLiteral("Upload slots")) && labels.contains(QStringLiteral("Bandwidth limits")), labels.join(QStringLiteral(",")));
+
+	// A second of traffic: 100000 bytes down, 20000 up.
+	const auto tick = dcpp::GET_TICK();
+	const auto totalDown = dcpp::Socket::getTotalDown();
+	const auto totalUp = dcpp::Socket::getTotalUp();
+	frame->sample(tick + 1000, totalDown + 100000, totalUp + 20000);
+	const auto down = frame->downloadSpeeds();
+	const auto up = frame->uploadSpeeds();
+	report.check(QStringLiteral("statistics: a second of traffic is a sample of the speed"),
+		down.size() == 1 && up.size() == 1 && down.front() > 70000 && down.front() <= 100000 && up.front() > 14000 && up.front() <= 20000,
+		QString::number(down.empty() ? -1 : down.front()) + QStringLiteral("/") + QString::number(up.empty() ? -1 : up.front()));
+	report.check(QStringLiteral("statistics: the scale of the graph is above the speed, as a 1, 2 or 5 and zeros"),
+		frame->scale() == 200000 || frame->scale() == 100000 || frame->scale() == 500000, QString::number(frame->scale()));
+	QString value;
+	for(const auto& section : frame->sections()) {
+		for(const auto& row : section.rows) {
+			if(row.first == QStringLiteral("Download (all sockets)")) {
+				value = row.second;
+			}
+		}
+	}
+	report.check(QStringLiteral("statistics: the card says the speed"), value.contains(QStringLiteral("/s")) && !value.startsWith(QStringLiteral("0 ")), value);
+	frame->sample(tick + 2000, totalDown + 100000, totalUp + 20000);
+	report.check(QStringLiteral("statistics: the next second of silence is a sample too, with the average of the last few"),
+		frame->downloadSpeeds().size() == 2 && frame->downloadSpeeds().front() > 0 && frame->downloadSpeeds().front() < frame->downloadSpeeds().back(), QString::number(frame->downloadSpeeds().front()));
+
+	// The graph is painted: the color of the download line is in it.
+	const auto image = frame->grab().toImage();
+	const auto downColor = settings->get(dcpp::SettingsManager::DOWNLOAD_BG_COLOR);
+	const QColor line(downColor & 0xFF, (downColor >> 8) & 0xFF, (downColor >> 16) & 0xFF);
+	int lineLike = 0;
+	for(int y = 0; y < image.height(); ++y) {
+		for(int x = frame->splitterPosition(); x < image.width(); ++x) {
+			lineLike += image.pixelColor(x, y) == line ? 1 : 0;
+		}
+	}
+	report.check(QStringLiteral("statistics: the graph shows the line of the download"), lineLike > 5, QString::number(lineLike));
+	shoot(frame, folder, QStringLiteral("frames-stats.png"));
+
+	// The splitter.
+	const double before = frame->splitRatio();
+	const int wide = frame->width();
+	frame->moveSplitter(wide / 3);
+	report.check(QStringLiteral("statistics: the splitter moves where it is put, and keeps both sides usable"),
+		std::abs(frame->splitterPosition() - std::max(200, std::min(wide - 200, wide / 3))) <= 2 && frame->splitRatio() != before, QString::number(frame->splitterPosition()) + QStringLiteral(" of ") + QString::number(wide));
+	frame->moveSplitter(5);
+	report.check(QStringLiteral("statistics: the left side is not smaller than its minimum"), frame->splitterPosition() >= std::min(200, wide / 2));
+	frame->moveSplitter(wide / 2 + 17);
+	const double ratio = frame->splitRatio();
+	closeFrameTab(window, frame);
+	report.check(QStringLiteral("statistics: closing the window keeps the place of the splitter"), std::abs(settings->get(dcpp::SettingsManager::STATS_PANED_POS) - ratio) < 0.01,
+		QString::number(settings->get(dcpp::SettingsManager::STATS_PANED_POS)) + QStringLiteral(" != ") + QString::number(ratio));
+}
+
+/** The users window: the users the program knows, the filter, the favorites, the menu and the details of a user. */
+void usersSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	auto* favorites = dcpp::FavoriteManager::getInstance();
+	const bool favoriteOnly = settings->get(dcpp::SettingsManager::USERS_FILTER_FAVORITE);
+	const bool confirmRemoval = settings->get(dcpp::SettingsManager::CONFIRM_USER_REMOVAL);
+	settings->set(dcpp::SettingsManager::USERS_FILTER_ONLINE, false);
+	settings->set(dcpp::SettingsManager::USERS_FILTER_FAVORITE, true);
+	settings->set(dcpp::SettingsManager::USERS_FILTER_QUEUE, false);
+	settings->set(dcpp::SettingsManager::USERS_FILTER_WAITING, false);
+
+	auto* frame = qobject_cast<UsersFrame*>(window->openFrame(QStringLiteral("Users")));
+	report.check(QStringLiteral("users: it opens"), frame != nullptr);
+	if(!frame) {
+		return;
+	}
+	auto* view = frame->view();
+	report.check(QStringLiteral("users: it has the columns of the Windows window"),
+		view->model()->columnCount() == 10 && view->model()->headerData(0, Qt::Horizontal).toString() == QStringLiteral("Favorite")
+		&& view->model()->headerData(1, Qt::Horizontal).toString() == QStringLiteral("Auto grant slot") && view->model()->headerData(7, Qt::Horizontal).toString() == QStringLiteral("Status / Time last seen")
+		&& view->model()->headerData(9, Qt::Horizontal).toString() == QStringLiteral("CID"));
+	report.check(QStringLiteral("users: the filter has the check boxes of the Windows window"),
+		frame->filterBox(QStringLiteral("online")) && frame->filterBox(QStringLiteral("favorite")) && frame->filterBox(QStringLiteral("queue")) && frame->filterBox(QStringLiteral("waiting"))
+		&& frame->filterBox(QStringLiteral("favorite"))->isChecked() && !frame->filterBox(QStringLiteral("online"))->isChecked());
+	report.check(QStringLiteral("users: nothing is selected, so the details say so"), frame->details()->topLevelItemCount() == 0 && frame->detailsEmptyText() == QStringLiteral("Select a user to see their details"));
+
+	// With the favorite check box off the users of the hub are in the list.
+	frame->filterBox(QStringLiteral("favorite"))->click();
+	report.check(QStringLiteral("users: without the favorite check box the users that are online are listed"),
+		waitFor([&] { return frame->userCount() >= 1; }, 5000) && !settings->get(dcpp::SettingsManager::USERS_FILTER_FAVORITE), QString::number(frame->userCount()));
+	int row = -1;
+	for(int i = 0; i < frame->userCount(); ++i) {
+		if(frame->cellText(i, 2) == QStringLiteral("FakeBot")) {
+			row = i;
+		}
+	}
+	report.check(QStringLiteral("users: FakeBot of the hub is one of them"), row >= 0);
+	if(row < 0) {
+		return;
+	}
+	const auto cid = frame->cidAt(row);
+	report.check(QStringLiteral("users: with the CID, the status and the hub in its row"),
+		frame->cellText(row, 9) == cid && cid.size() >= 30 && frame->cellText(row, 7) == QStringLiteral("Online") && !frame->cellText(row, 6).isEmpty()
+		&& (frame->cellText(row, 5) == QStringLiteral("NMDC") || frame->cellText(row, 5) == QStringLiteral("ADC")),
+		frame->cellText(row, 9) + QStringLiteral("|") + frame->cellText(row, 7) + QStringLiteral("|") + frame->cellText(row, 6) + QStringLiteral("|") + frame->cellText(row, 5));
+	shoot(frame, folder, QStringLiteral("frames-users.png"));
+
+	// The details of the user that is selected.
+	report.check(QStringLiteral("users: the user is selected by the list"), frame->selectUser(cid));
+	frame->refreshDetails();
+	const auto text = frame->detailsText();
+	report.check(QStringLiteral("users: the details say who the user is"),
+		text.contains(QStringLiteral("--- User ---")) && text.contains(QStringLiteral("Nick: FakeBot")) && text.contains(QStringLiteral("CID: ") + cid)
+		&& text.contains(QStringLiteral("Status: Online in 1 hub")), text.left(400));
+	report.check(QStringLiteral("users: what the hub says, and what the client told when it connected"),
+		text.contains(QStringLiteral("--- Hub: ")) && text.contains(QStringLiteral("--- Client connections ---")), text);
+	report.check(QStringLiteral("users: and the list of details shows the rows"), waitFor([&] { return frame->details()->topLevelItemCount() >= 6; }, 3000), QString::number(frame->details()->topLevelItemCount()));
+	// A heading spans the row, a field has a label and a value.
+	bool heading = false, field = false;
+	for(int i = 0; i < frame->details()->topLevelItemCount(); ++i) {
+		auto* item = frame->details()->topLevelItem(i);
+		heading = heading || (item->text(0) == QStringLiteral("User") && item->text(1).isEmpty() && item->isFirstColumnSpanned());
+		field = field || (item->text(0) == QStringLiteral("Nick") && item->text(1) == QStringLiteral("FakeBot"));
+	}
+	report.check(QStringLiteral("users: the headings span the row and the fields have a label and a value"), heading && field);
+	shoot(frame, folder, QStringLiteral("frames-users-details.png"));
+
+	// A filter that nobody passes, then the filter cleared.
+	frame->listFilter()->textBox()->setText(QStringLiteral("zzzzqqqq"));
+	report.check(QStringLiteral("users: a text nobody has leaves the list empty"), frame->userCount() == 0, QString::number(frame->userCount()));
+	frame->refreshDetails();
+	report.check(QStringLiteral("users: and the details go with the selection"), frame->details()->topLevelItemCount() == 0 && frame->detailsText().isEmpty());
+	frame->listFilter()->textBox()->setText(QStringLiteral("fakebo"));
+	report.check(QStringLiteral("users: a part of a nick finds the user"), frame->userCount() >= 1 && frame->cellText(0, 2) == QStringLiteral("FakeBot"), QString::number(frame->userCount()));
+	frame->listFilter()->textBox()->clear();
+	row = -1;
+	for(int i = 0; i < frame->userCount(); ++i) {
+		row = frame->cellText(i, 2) == QStringLiteral("FakeBot") ? i : row;
+	}
+	report.check(QStringLiteral("users: clearing the filter brings the users back"), row >= 0);
+	if(row < 0) {
+		return;
+	}
+	frame->selectUser(cid);
+
+	// The favorite icon and the slot icon are switches.
+	const auto user = dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(cid)));
+	report.check(QStringLiteral("users: the core knows the user"), user != nullptr);
+	if(!user) {
+		return;
+	}
+	const auto cell = [&](int column) {
+		for(int i = 0; i < view->model()->rowCount(); ++i) {
+			if(frame->cidAt(i) == cid) {
+				return view->model()->index(i, column);
+			}
+		}
+		return QModelIndex();
+	};
+	report.check(QStringLiteral("users: the user is not a favorite"), !favorites->isFavoriteUser(user));
+	Q_EMIT view->clicked(cell(0));
+	report.check(QStringLiteral("users: a click on the favorite column makes the user a favorite"), waitFor([&] { return favorites->isFavoriteUser(user); }, 3000));
+	report.check(QStringLiteral("users: and the row follows (the list hears of it from the core)"),
+		waitFor([&] { return view->model()->data(cell(0), Qt::AccessibleTextRole).toString() == QStringLiteral("Favorite"); }, 3000), view->model()->data(cell(0), Qt::AccessibleTextRole).toString());
+	report.check(QStringLiteral("users: the slot is not granted"), favorites->getFavoriteUser(user) && !favorites->getFavoriteUser(user)->isSet(dcpp::FavoriteUser::FLAG_GRANTSLOT));
+	Q_EMIT view->clicked(cell(1));
+	report.check(QStringLiteral("users: a click on the slot column grants a slot"), waitFor([&] { return favorites->getFavoriteUser(user) && favorites->getFavoriteUser(user)->isSet(dcpp::FavoriteUser::FLAG_GRANTSLOT); }, 3000));
+	frame->selectUser(cid);
+	frame->refreshDetails();
+	report.check(QStringLiteral("users: and the details know it"), waitFor([&] { frame->refreshDetails(); return frame->detailsText().contains(QStringLiteral("Automatically grant a slot: Yes")); }, 3000), frame->detailsText().left(300));
+
+	// The menu.
+	frame->selectUser(cid);
+	std::unique_ptr<QMenu> menu(frame->createMenu());
+	report.check(QStringLiteral("users: the right button has a menu"), menu != nullptr);
+	if(menu) {
+		const auto items = actionTexts(menu.get());
+		bool all = true;
+		for(const auto* wanted : { "Get file list", "Browse file list", "Match queue", "Send private message", "Copy user information", "Connect to hub", "Description", "Remove", "Copy" }) {
+			all = all && items.contains(QString::fromLatin1(wanted));
+		}
+		report.check(QStringLiteral("users: it has the items of the Windows window"), all, items.join(QStringLiteral(" | ")));
+		report.check(QStringLiteral("users: and starts with the nick of the user"), !items.isEmpty() && items.first() == QStringLiteral("FakeBot"), items.join(QStringLiteral(" | ")));
+
+		QStringList asked;
+		QObject::connect(frame, &UsersFrame::privateChatRequested, frame, [&asked](const QString& who, const QString& where, const QString& nick) { asked << who << where << nick; });
+		if(auto* pm = itemNamed(menu.get(), QStringLiteral("Send private message"))) {
+			pm->trigger();
+		}
+		report.check(QStringLiteral("users: Send private message asks for the chat with the user in their hub"),
+			asked.size() == 3 && asked[0] == cid && asked[1] == hub->url() && asked[2] == QStringLiteral("FakeBot"), asked.join(QStringLiteral(" | ")));
+		window->closePrivateChats(false);
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	}
+	menu.reset();
+
+	// The description (Enter).
+	driveInput(QStringLiteral("a remembered bot"));
+	frame->editDescription();
+	report.check(QStringLiteral("users: Enter asks for a description and keeps it"),
+		favorites->getFavoriteUser(user) && favorites->getFavoriteUser(user)->getDescription() == "a remembered bot" && frame->cellText(row, 8) == QStringLiteral("a remembered bot"),
+		frame->cellText(row, 8));
+
+	// Removing (Delete).
+	settings->set(dcpp::SettingsManager::CONFIRM_USER_REMOVAL, true);
+	frame->selectUser(cid);
+	{
+		BoxAnswer no(false);
+		frame->removeSelected();
+		report.check(QStringLiteral("users: removing asks, and No keeps the favorite"), no.asked() && favorites->isFavoriteUser(user));
+	}
+	{
+		BoxAnswer yes(true);
+		frame->removeSelected();
+		report.check(QStringLiteral("users: and Yes removes the favorite"), yes.asked() && waitFor([&] { return !favorites->isFavoriteUser(user); }, 3000));
+	}
+	settings->set(dcpp::SettingsManager::CONFIRM_USER_REMOVAL, confirmRemoval);
+
+	// The check boxes are settings; with the favorite one on, the user that is no favorite is gone from the list.
+	frame->filterBox(QStringLiteral("favorite"))->click();
+	report.check(QStringLiteral("users: the favorite check box brings the filter back (and keeps it)"),
+		settings->get(dcpp::SettingsManager::USERS_FILTER_FAVORITE) && waitFor([&] {
+			for(int i = 0; i < frame->userCount(); ++i) {
+				if(frame->cidAt(i) == cid) {
+					return false;
+				}
+			}
+			return true;
+		}, 3000));
+	closeFrameTab(window, frame);
+	settings->set(dcpp::SettingsManager::USERS_FILTER_FAVORITE, favoriteOnly);
+}
+
+/** The menu of the chat of a hub: the search of the selected text, in that hub. */
+void chatSearchSection(MainWindow* window, HubWidget* hub, Report& report) {
+	auto* chat = hub->findChild<ChatView*>();
+	report.check(QStringLiteral("chat menu: the hub has a chat"), chat != nullptr);
+	if(!chat) {
+		return;
+	}
+	QObject::disconnect(hub, &HubWidget::searchTextRequested, window, nullptr);
+	QString what;
+	QString where;
+	int kind = -1;
+	QObject::connect(hub, &HubWidget::searchTextRequested, hub, [&](const QString& text, int type, const QString& url) {
+		what = text;
+		kind = type;
+		where = url;
+	});
+	chat->addNote(ChatLine::Status, QStringLiteral("look for chattext please"));
+	const auto at = static_cast<int>(chat->toPlainText().indexOf(QStringLiteral("chattext")));
+	QTextCursor c(chat->document());
+	c.setPosition(at);
+	c.setPosition(at + 8, QTextCursor::KeepAnchor);
+	chat->setTextCursor(c);
+	std::unique_ptr<QMenu> menu(chat->createMenu(chat->cursorRect(c).center()));
+	const auto items = actionTexts(menu.get());
+	report.check(QStringLiteral("chat menu: the selected text can be searched for in this hub"), items.contains(QStringLiteral("Search this hub for \"chattext\"")), items.join(QStringLiteral(" | ")));
+	if(auto* search = itemNamed(menu.get(), QStringLiteral("Search this hub for \"chattext\""))) {
+		search->trigger();
+	}
+	report.check(QStringLiteral("chat menu: and it asks for a search of that text in this hub"),
+		what == QStringLiteral("chattext") && where == hub->url() && kind == dcpp::SearchManager::TYPE_ANY, what + QLatin1Char('|') + where);
+	c.clearSelection();
+	chat->setTextCursor(c);
+	QObject::disconnect(hub, &HubWidget::searchTextRequested, hub, nullptr);
+	QObject::connect(hub, &HubWidget::searchTextRequested, window, [window](const QString& text, int type, const QString& url) { window->openSearchFor(text, url, type); });
+}
+
+/** The windows that exist once and were not in the program yet: the View menu and the toolbar, the notepad, the system log, the ADL
+search, the statistics and the users. */
+void toolFramesSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
+	viewItemsSection(window, report);
+	chatSearchSection(window, hub, report);
+	notepadSection(window, report);
+	systemLogSection(window, folder, report);
+	adlSearchSection(window, folder, report);
+	statsSection(window, folder, report);
+	usersSection(window, hub, folder, report);
+	window->showPage(hub);
+}
+
+void hubSection(MainWindow* window, const QString& folder, const QString& url, Report& report) {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	settings->set(dcpp::SettingsManager::AUTO_FOLLOW, false);
+	settings->set(dcpp::SettingsManager::JOIN_OPEN_NEW_WINDOW, true);
+	settings->set(dcpp::SettingsManager::SEND_UNKNOWN_COMMANDS, false);
+
+	auto* hub = window->openHub(url);
+	const bool up = waitFor([&] { return hub->session()->state() == HubSession::Connected && hub->users()->userCount() >= 1; }, 20000);
+	report.check(QStringLiteral("hub window: the hub connects and its users are listed"), up, hub->summary());
+	if(!up) {
+		return;
+	}
+	const auto commandIds = addTestCommands();
+	auto events = std::make_shared<HubEvents>();
+	QObject::connect(hub, &HubWidget::searchRequested, hub, [events](const QString& text, const QString& where) {
+		events->search = text;
+		events->searchHub = where;
+		++events->searches;
+	});
+	QObject::connect(hub, &HubWidget::fileListRequested, hub, [events](const UserRow& user, const QString&) { events->listNick = user.nick; });
+
+	auto say = [&](const QString& line) {
+		hub->submit(line);
+		settle();
+	};
+	auto chat = [&] { return hub->chatText(); };
+	auto has = [&](const QString& text) { return chat().contains(text); };
+	auto waitChat = [&](const QString& text) { return waitFor([&] { return has(text); }, 10000); };
+	auto waitUser = [&](const QString& nick, bool present) { return waitFor([&] { return (hub->users()->findByNick(nick) != nullptr) == present; }, 10000); };
+
+	// The commands that tell something.
+	say(QStringLiteral("/info"));
+	report.check(QStringLiteral("hub commands: /info tells the address, the users, and who we are"),
+		has(QStringLiteral("Hub address: ")) && has(QStringLiteral("Online users: 2")) && has(QStringLiteral("Nick: ")), chat());
+	say(QStringLiteral("/topic"));
+	report.check(QStringLiteral("hub commands: /topic tells the topic"), has(QStringLiteral("Current hub topic:")), chat());
+	say(QStringLiteral("/help brief"));
+	report.check(QStringLiteral("hub commands: /help lists the commands of the window as well as the common ones"),
+		has(QStringLiteral("/join <hub-ip>")) && has(QStringLiteral("/favshowjoins")) && has(QStringLiteral("/me")), chat());
+	say(QStringLiteral("/nosuchcommand"));
+	report.check(QStringLiteral("hub commands: a command that is not known is said so"), has(QStringLiteral("Unknown command: nosuchcommand")), chat());
+
+	// A tab that is not in front is marked when something new comes to it (the "Tabs" settings), and the mark goes when
+	// the tab is shown.
+	{
+		auto* settings = dcpp::SettingsManager::getInstance();
+		const bool bold = settings->get(dcpp::SettingsManager::BOLD_HUB);
+		auto* other = window->openFrame(QStringLiteral("FavHubs"));
+		settings->set(dcpp::SettingsManager::BOLD_HUB, true);
+		window->showPage(hub);
+		hub->note(ChatLine::Status, QStringLiteral("something, with the window in front"));
+		report.check(QStringLiteral("tabs: a tab that is in front is not marked"), !window->isTabMarked(hub));
+		window->showPage(other);
+		hub->note(ChatLine::Status, QStringLiteral("something, with the window behind"));
+		report.check(QStringLiteral("tabs: new text in a hub that is behind marks its tab"), window->isTabMarked(hub));
+		report.check(QStringLiteral("tabs: and not the tab in front"), !window->isTabMarked(other));
+		settle();
+		window->grab().save(QDir(folder).filePath(QStringLiteral("frames-tabs.png")));
+		window->showPage(hub);
+		report.check(QStringLiteral("tabs: showing the tab takes the mark away"), !window->isTabMarked(hub));
+		settings->set(dcpp::SettingsManager::BOLD_HUB, false);
+		window->showPage(other);
+		hub->note(ChatLine::Status, QStringLiteral("something, with the setting off"));
+		report.check(QStringLiteral("tabs: with the setting off nothing is marked"), !window->isTabMarked(hub));
+		window->showPage(hub);
+		settings->set(dcpp::SettingsManager::BOLD_HUB, bold);
+		window->showPage(other);
+		Q_EMIT other->dirty(dcpp::SettingsManager::BOLD_SEARCH);
+		report.check(QStringLiteral("tabs: a window of the frames kind in front is not marked either"), !window->isTabMarked(other));
+		window->showPage(hub);
+		Q_EMIT other->dirty(dcpp::SettingsManager::BOLD_SEARCH);
+		const bool searchBold = settings->get(dcpp::SettingsManager::BOLD_SEARCH);
+		report.check(QStringLiteral("tabs: news of a frame behind marks it when its setting is on"), window->isTabMarked(other) == searchBold);
+		window->showPage(other);
+		window->showPage(hub);
+	}
+
+	// Users that join and leave: said in the chat when the window is set to, not otherwise.
+	const bool before = hub->session()->showJoins();
+	if(before) {
+		say(QStringLiteral("/showjoins"));
+	}
+	say(QStringLiteral("/showjoins"));
+	report.check(QStringLiteral("join/part: /showjoins turns the reports on"), hub->session()->showJoins() && has(QStringLiteral("Join/part showing on")), chat());
+	say(QStringLiteral("!join Joiner"));
+	report.check(QStringLiteral("join/part: a user who logs in is listed"), waitUser(QStringLiteral("Joiner"), true),
+		QStringLiteral("showJoins=%1 users=%2").arg(hub->session()->showJoins()).arg(hub->users()->userCount()));
+	report.check(QStringLiteral("join/part: a user who logs in is said to have joined"), waitChat(QStringLiteral("Joins: Joiner")) && count(chat(), QStringLiteral("Joins: Joiner")) == 1, chat());
+	say(QStringLiteral("!part Joiner"));
+	report.check(QStringLiteral("join/part: and one who leaves to have left"), waitChat(QStringLiteral("Parts: Joiner")), chat());
+	report.check(QStringLiteral("join/part: the users the hub listed when we logged in are not said to have joined"), !has(QStringLiteral("Joins: FakeBot")), chat());
+	say(QStringLiteral("/showjoins"));
+	report.check(QStringLiteral("join/part: /showjoins again turns them off"), !hub->session()->showJoins() && has(QStringLiteral("Join/part showing off")), chat());
+	say(QStringLiteral("!join Quiet"));
+	waitUser(QStringLiteral("Quiet"), true);
+	say(QStringLiteral("!part Quiet"));
+	const bool gone = waitUser(QStringLiteral("Quiet"), false);
+	report.check(QStringLiteral("join/part: with them off nothing is said of a user who joins and leaves"),
+		gone && !has(QStringLiteral("Joins: Quiet")) && !has(QStringLiteral("Parts: Quiet")), chat());
+	say(QStringLiteral("/favshowjoins"));
+	report.check(QStringLiteral("join/part: /favshowjoins turns the reports on for favorite users"),
+		hub->session()->favShowJoins() == has(QStringLiteral("Join/part of favorite users showing on")), chat());
+	say(QStringLiteral("/favshowjoins"));
+
+	// The list of users as the Windows window makes it: the operators come first (when it is sorted by nick), the users
+	// a hub hides are not in it, the favorites follow the operators when the setting says so, each user has an icon
+	// for what they are, and the rules of the user matching give the operators and the favorites their look.
+	{
+		auto listed = [&] {
+			QStringList nicks;
+			auto* list = hub->listedUsers();
+			for(int i = 0; i < list->rowCount(); ++i) {
+				nicks << list->index(i, UserModel::Nick).data().toString();
+			}
+			return nicks;
+		};
+		auto sorted = [&](const QStringList& nicks) {
+			auto copy = nicks;
+			std::sort(copy.begin(), copy.end(), [](const QString& a, const QString& b) { return a.compare(b, Qt::CaseInsensitive) < 0; });
+			return copy;
+		};
+		const auto rowOf = [&](const QString& nick) { return listed().indexOf(nick); };
+		const auto opOf = [&](const QString& nick) { const auto* user = hub->users()->findByNick(nick); return user && user->op; };
+		const auto favoriteOf = [&](const QString& nick) { const auto* user = hub->users()->findByNick(nick); return user && user->favorite; };
+
+		say(QStringLiteral("!join zed"));
+		say(QStringLiteral("!join aaa"));
+		waitUser(QStringLiteral("zed"), true);
+		waitUser(QStringLiteral("aaa"), true);
+		say(QStringLiteral("!op zed"));
+		report.check(QStringLiteral("user list: a user the hub names an operator is one"), waitFor([&] { return opOf(QStringLiteral("zed")); }, 10000));
+
+		hub->listedUsers()->sort(UserModel::Nick, Qt::AscendingOrder);
+		auto nicks = listed();
+		report.check(QStringLiteral("user list: sorted by nick the operators come first, in order, then the others"),
+			nicks.size() >= 4 && nicks.mid(0, 2) == QStringList({ QStringLiteral("FakeBot"), QStringLiteral("zed") }) && nicks.mid(2) == sorted(nicks.mid(2)),
+			nicks.join(QLatin1Char(',')));
+		hub->listedUsers()->sort(UserModel::Nick, Qt::DescendingOrder);
+		nicks = listed();
+		report.check(QStringLiteral("user list: sorted the other way the whole order turns over, operators last"),
+			nicks.size() >= 4 && nicks.mid(nicks.size() - 2) == QStringList({ QStringLiteral("zed"), QStringLiteral("FakeBot") }),
+			nicks.join(QLatin1Char(',')));
+		hub->listedUsers()->sort(UserModel::Nick, Qt::AscendingOrder);
+
+		const int before = hub->users()->userCount();
+		const auto listedBefore = listed();
+		say(QStringLiteral("!as GhostBot boo from the hidden one"));
+		report.check(QStringLiteral("user list: a user the hub hides is known (the window can find the nick)"),
+			waitUser(QStringLiteral("GhostBot"), true) && hub->users()->findByNick(QStringLiteral("GhostBot"))->hidden, chat());
+		report.check(QStringLiteral("user list: but not in the list"), listed() == listedBefore, listed().join(QLatin1Char(',')));
+		report.check(QStringLiteral("user list: nor counted"), hub->users()->userCount() == before, QString::number(hub->users()->userCount()) + QStringLiteral(" users, before ") + QString::number(before));
+		say(QStringLiteral("/info"));
+		report.check(QStringLiteral("user list: /info does not count it either"), has(QStringLiteral("Online users: %1").arg(before)), chat());
+
+		// Icons: one for each kind of user, the operator's different from the plain one; the flags are the program's.
+		const auto iconKey = [&](const QString& nick) {
+			const auto row = rowOf(nick);
+			return row < 0 ? qint64(0) : hub->listedUsers()->index(row, UserModel::Nick).data(Qt::DecorationRole).value<QIcon>().cacheKey();
+		};
+		report.check(QStringLiteral("user list: every user has an icon, and the operator's and the bot's are not the plain one"),
+			iconKey(QStringLiteral("aaa")) != 0 && iconKey(QStringLiteral("zed")) != 0 && iconKey(QStringLiteral("zed")) != iconKey(QStringLiteral("aaa")) &&
+			iconKey(QStringLiteral("FakeBot")) != 0 && iconKey(QStringLiteral("FakeBot")) != iconKey(QStringLiteral("aaa")) &&
+			iconKey(QStringLiteral("FakeBot")) != iconKey(QStringLiteral("zed")));
+		report.check(QStringLiteral("user list: the program has the flags of the countries"),
+			!flagIcon(QStringLiteral("SE")).isNull() && !flagIcon(QStringLiteral("US")).isNull() && flagIcon(QStringLiteral("ZZ")).isNull());
+
+		// The look the rules give: the operators' color, the favorites' bold (the rules are made at start when the
+		// profile has none).
+		const auto matches = dcpp::UserMatchManager::getInstance()->checkPredef();
+		report.check(QStringLiteral("user list: the rules for the favorites and the operators exist"), matches.first && matches.second);
+		const auto opRow = rowOf(QStringLiteral("zed"));
+		report.check(QStringLiteral("user list: an operator is shown in the color of the rule"),
+			opRow >= 0 && hub->listedUsers()->index(opRow, UserModel::Nick).data(Qt::ForegroundRole).isValid());
+
+		// Favorites first, when the setting says so.
+		auto* settings = dcpp::SettingsManager::getInstance();
+		const bool favoritesFirst = settings->get(dcpp::SettingsManager::SORT_FAVUSERS_FIRST);
+		settings->set(dcpp::SettingsManager::SORT_FAVUSERS_FIRST, true);
+		const auto cid = hub->users()->findByNick(QStringLiteral("aaa")) ? hub->users()->findByNick(QStringLiteral("aaa"))->cid : QString();
+		report.check(QStringLiteral("user list: there is a user to make a favorite"), !cid.isEmpty());
+		if(!cid.isEmpty()) {
+			useractions::setFavorite(cid, true);
+			report.check(QStringLiteral("user list: a favorite user is told to the list at once"), waitFor([&] { return favoriteOf(QStringLiteral("aaa")); }, 10000));
+			hub->listedUsers()->sort(UserModel::Nick, Qt::AscendingOrder);
+			nicks = listed();
+			report.check(QStringLiteral("user list: the favorite comes right after the operators"),
+				nicks.size() >= 4 && nicks.mid(0, 3) == QStringList({ QStringLiteral("FakeBot"), QStringLiteral("zed"), QStringLiteral("aaa") }), nicks.join(QLatin1Char(',')));
+			const auto favoriteRow = rowOf(QStringLiteral("aaa"));
+			report.check(QStringLiteral("user list: and is in bold, as the rule says"),
+				favoriteRow >= 0 && hub->listedUsers()->index(favoriteRow, UserModel::Nick).data(Qt::FontRole).value<QFont>().bold());
+			shoot(hub, folder, QStringLiteral("frames-userlist.png"));
+			settings->set(dcpp::SettingsManager::SORT_FAVUSERS_FIRST, false);
+			hub->listedUsers()->sort(UserModel::Nick, Qt::AscendingOrder);
+			hub->listedUsers()->invalidate();
+			nicks = listed();
+			report.check(QStringLiteral("user list: with the setting off the favorite is among the others again"),
+				nicks.mid(0, 2) == QStringList({ QStringLiteral("FakeBot"), QStringLiteral("zed") }) && nicks.mid(2) == sorted(nicks.mid(2)), nicks.join(QLatin1Char(',')));
+			useractions::setFavorite(cid, false);
+			waitFor([&] { return !favoriteOf(QStringLiteral("aaa")); }, 10000);
+		}
+		settings->set(dcpp::SettingsManager::SORT_FAVUSERS_FIRST, favoritesFirst);
+		say(QStringLiteral("!part zed"));
+		say(QStringLiteral("!part aaa"));
+		waitUser(QStringLiteral("zed"), false);
+		waitUser(QStringLiteral("aaa"), false);
+	}
+
+	// The list of users, and the users in it.
+	const bool shown = hub->usersShown();
+	say(QStringLiteral("/userlist"));
+	report.check(QStringLiteral("hub commands: /userlist shows or hides the list of users"), hub->usersShown() != shown);
+	say(QStringLiteral("/userlist"));
+	report.check(QStringLiteral("hub commands: and again"), hub->usersShown() == shown);
+
+	say(QStringLiteral("/getlist FakeBot"));
+	report.check(QStringLiteral("hub commands: /getlist asks for the file list of the user"), events->listNick == QStringLiteral("FakeBot"), events->listNick);
+	{
+		bool viewed = false;
+		const auto lists = queuedLists(&viewed);
+		report.check(QStringLiteral("hub commands: and the list is queued, to be shown"), lists.size() == 1 && lists.front().contains(QStringLiteral("FakeBot.")) && viewed, lists.join(QLatin1Char(';')));
+		removeQueuedLists();
+	}
+	const auto* bot = hub->users()->findByNick(QStringLiteral("FakeBot"));
+	const QString botCid = bot ? bot->cid : QString();
+	say(QStringLiteral("/ignore FakeBot"));
+	report.check(QStringLiteral("hub commands: /ignore puts the user on the ignore list"), !botCid.isEmpty() && useractions::state(botCid, hub->url()).ignored);
+	say(QStringLiteral("/unignore FakeBot"));
+	report.check(QStringLiteral("hub commands: /unignore takes them off"), !botCid.isEmpty() && !useractions::state(botCid, hub->url()).ignored);
+
+	// The core lets a program search five seconds after it started, and then one search in five seconds.
+	waitFor([] { return dcpp::SearchManager::getInstance()->okToSearch(); }, 12000);
+	say(QStringLiteral("/search needle"));
+	report.check(QStringLiteral("hub commands: /search asks for a search of this hub"), events->search == QStringLiteral("needle") && events->searchHub == hub->url(),
+		events->search + " @ " + events->searchHub);
+	{
+		// ...and the window opens, searches the hub, and shows what the hub answers.
+		SearchFrame* opened = nullptr;
+		for(auto* frame : window->frames()) {
+			opened = qobject_cast<SearchFrame*>(frame) ? qobject_cast<SearchFrame*>(frame) : opened;
+		}
+		report.check(QStringLiteral("hub commands: and a search window opens for the hub"), opened && opened->hubScope() == hub->url());
+		report.check(QStringLiteral("hub commands: with the results of the hub in it"), opened && waitFor([&] { return opened->resultCount() == 5; }, 10000),
+			opened ? opened->statusText() : QString());
+	}
+
+	say(QStringLiteral("/pm FakeBot a word in private"));
+	report.check(QStringLiteral("hub commands: /pm opens the chat with the user and sends the text"),
+		waitFor([&] { return window->privateChats().size() == 1 && window->privateChats().front()->chatText().contains(QStringLiteral("a word in private")); }, 10000),
+		window->privateChats().isEmpty() ? QStringLiteral("no chat") : window->privateChats().front()->chatText());
+	say(QStringLiteral("/pm Nobody hello"));
+	report.check(QStringLiteral("hub commands: /pm to a user who is not in the hub is said so"), has(QStringLiteral("There is no user named Nobody")), chat());
+
+	// Favorites: the tab menu, the tab text, and /fav and /removefav.
+	auto* favorites = dcpp::FavoriteManager::getInstance();
+	const auto menuBefore = menuTexts(hub);
+	report.check(QStringLiteral("tab menu: it offers what the Windows tab menu does"),
+		menuBefore.contains(QStringLiteral("Add To Favorites")) && menuBefore.contains(QStringLiteral("Set tab text...")) && menuBefore.contains(QStringLiteral("Reconnect"))
+		&& menuBefore.contains(QStringLiteral("Copy address to clipboard")) && menuBefore.contains(QStringLiteral("Search hub")) && menuBefore.contains(QStringLiteral("Disconnect")),
+		menuBefore.join(QLatin1Char('|')));
+	report.check(QStringLiteral("favorites: the hub is not one at first"), !hub->isFavorite());
+	say(QStringLiteral("/fav"));
+	report.check(QStringLiteral("favorites: /fav adds the hub, with its name"),
+		hub->isFavorite() && has(QStringLiteral("Favorite hub added")) && favorites->getFavoriteHubEntry(ss(hub->url())) && qs(favorites->getFavoriteHubEntry(ss(hub->url()))->getName()) == QStringLiteral("FakeHub"), chat());
+	say(QStringLiteral("/fav"));
+	report.check(QStringLiteral("favorites: and does not add it twice"), has(QStringLiteral("Hub already exists as a favorite")), chat());
+	report.check(QStringLiteral("tab menu: a favorite hub is not offered to be added"), !menuTexts(hub).contains(QStringLiteral("Add To Favorites")));
+	favorites->editFavorite(favorites->getFavoriteHubEntry(ss(hub->url())), [](dcpp::FavoriteHubEntry& entry) { entry.setTabText("Tabby"); });
+	report.check(QStringLiteral("favorites: the tab says the tab text of the favorite"), hub->tabTitle() == QStringLiteral("Tabby"), hub->tabTitle());
+	report.check(QStringLiteral("favorites: the main window's tab does too"),
+		waitFor([&] { return tabsOf(window)->tabText(tabsOf(window)->indexOf(hub)) == QStringLiteral("Tabby"); }, 5000), tabsOf(window)->tabText(tabsOf(window)->indexOf(hub)));
+	say(QStringLiteral("/removefav"));
+	report.check(QStringLiteral("favorites: /removefav takes the hub out"), !hub->isFavorite() && has(QStringLiteral("Favorite hub removed")), chat());
+	report.check(QStringLiteral("favorites: and the tab says the name of the hub again"), hub->tabTitle() == hub->title(), hub->tabTitle());
+
+	// Searching the hub from the tab menu.
+	events->searches = 0;
+	QMenu menu;
+	hub->fillTabMenu(&menu);
+	for(auto* action : menu.actions()) {
+		if(action->text().remove(QLatin1Char('&')) == QStringLiteral("Search hub")) {
+			action->trigger();
+		}
+	}
+	report.check(QStringLiteral("tab menu: Search hub asks for a search of this hub"), events->searches == 1 && events->search.isEmpty() && events->searchHub == hub->url(), events->searchHub);
+
+	userCommandSection(window, hub, report);
+	traySection(window, hub, report);
+	toolbarSection(window, hub, folder, report);
+	linkSection(window, report);
+	toolFramesSection(window, hub, folder, report);
+	windowMenuSection(window, hub, report);
+	searchSection(window, hub, folder, report);
+	queueSection(window, hub, folder, report);
+	transfersSection(window, hub, folder, report);
+	textSection(window, hub, folder, report);
+	finishedSection(window, hub, folder, report);
+	fileListSection(window, hub, folder, report);
+
+	// The chat and what is typed: /clear, and completing a nick.
+	say(QStringLiteral("/clear 2"));
+	report.check(QStringLiteral("hub commands: /clear 2 keeps the last two lines"), chat().trimmed().split(QLatin1Char('\n')).size() == 2, chat());
+	say(QStringLiteral("/clear"));
+	report.check(QStringLiteral("hub commands: /clear empties the chat"), chat().trimmed().isEmpty(), chat());
+
+	hub->inputBox()->setText(QStringLiteral("hello Fak"));
+	hub->completeNick(false);
+	report.check(QStringLiteral("completion: Tab completes a nick"), hub->inputBox()->text() == QStringLiteral("hello FakeBot"), hub->inputBox()->text());
+	say(QString());
+	say(QStringLiteral("!join Jolly"));
+	say(QStringLiteral("!join Joker"));
+	waitUser(QStringLiteral("Jolly"), true);
+	waitUser(QStringLiteral("Joker"), true);
+	hub->inputBox()->clear();
+	Q_EMIT hub->inputBox()->textEdited(QString());
+	hub->inputBox()->setText(QStringLiteral("J"));
+	hub->completeNick(false);
+	report.check(QStringLiteral("completion: with several nicks it goes as far as they are alike"), hub->inputBox()->text() == QStringLiteral("Jo"), hub->inputBox()->text());
+	hub->completeNick(false);
+	report.check(QStringLiteral("completion: Tab again lists the nicks"), has(QStringLiteral("Jolly")) && has(QStringLiteral("Joker")) && count(chat(), QStringLiteral("Jolly")) >= 1, chat());
+	hub->inputBox()->clear();
+	Q_EMIT hub->inputBox()->textEdited(QString());
+	hub->inputBox()->setText(QStringLiteral("Jol"));
+	hub->completeNick(true);
+	report.check(QStringLiteral("completion: and Jol is Jolly"), hub->inputBox()->text() == QStringLiteral("Jolly"), hub->inputBox()->text());
+	hub->inputBox()->clear();
+	Q_EMIT hub->inputBox()->textEdited(QString());
+
+	shoot(hub, folder, QStringLiteral("frames-hub.png"));
+
+	// A hub that sends us elsewhere: the window says so and lets us follow it (it does not, with the setting off).
+	say(QStringLiteral("!redirect dchub://127.0.0.1:1"));
+	report.check(QStringLiteral("redirect: a hub that sends us away is said so, with the address"),
+		waitChat(QStringLiteral("Received a redirect request to [dchub://127.0.0.1:1], click here to follow it")), chat());
+	report.check(QStringLiteral("redirect: and the window stays on the hub until it is followed"), hub->url() == url, hub->url());
+
+	// /join: in a window of its own, or in this one.
+	const int windows = window->hubs().size();
+	say(QStringLiteral("/join dchub://127.0.0.1:1"));
+	report.check(QStringLiteral("hub commands: /join opens the hub in a window of its own"), window->hubs().size() == windows + 1);
+	HubWidget* other = nullptr;
+	for(auto* each : window->hubs()) {
+		if(each != hub) {
+			other = each;
+		}
+	}
+	if(other) {
+		other->submit(QStringLiteral("/close"));
+		report.check(QStringLiteral("hub commands: /close closes the window"), waitFor([&] { return window->hubs().size() == windows; }, 5000));
+	}
+	settings->set(dcpp::SettingsManager::JOIN_OPEN_NEW_WINDOW, false);
+	say(QStringLiteral("/join dchub://127.0.0.1:2"));
+	report.check(QStringLiteral("hub commands: with the setting off /join goes to the other hub in this window"),
+		hub->url() == QStringLiteral("dchub://127.0.0.1:2") && window->hubs().size() == windows, hub->url());
+	for(const int id : commandIds) {
+		dcpp::FavoriteManager::getInstance()->removeUserCommand(id);
+	}
+}
+
+} // namespace
+
+int runFramesSmoke(MainWindow* window, const QString& folder, const FramesSmokeOptions& options) {
+	QDir().mkpath(folder);
+	Report report;
+	favoritesSection(window, folder, report);
+	publicHubsSection(window, folder, options, report);
+	if(!options.hub.isEmpty()) {
+		hubSection(window, folder, options.hub, report);
+	}
+
+	QJsonObject root;
+	root[QStringLiteral("checks")] = report.checks;
+	root[QStringLiteral("failed")] = report.failed;
+	QFile file(QDir(folder).filePath(QStringLiteral("frames.json")));
+	if(file.open(QIODevice::WriteOnly)) {
+		file.write(QJsonDocument(root).toJson());
+	}
+	return report.failed ? 1 : 0;
+}
+
+} // namespace nox

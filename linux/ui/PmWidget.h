@@ -1,0 +1,102 @@
+/*
+ * Copyright (C) 2026 iceman50
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
+// The window of a private chat with one user: what was said, and what you type.
+
+#pragma once
+
+#include "HubTypes.h"
+
+#include <QUrl>
+#include <QWidget>
+
+class QLabel;
+class QMenu;
+class QPushButton;
+class QTimer;
+
+namespace nox {
+
+class ChatInput;
+class ChatView;
+
+class PmWidget : public QWidget {
+	Q_OBJECT
+
+public:
+	/** `hub` is the address of the hub the chat starts in; `nick` is what the user was called there. */
+	PmWidget(const QString& cid, const QString& hub, const QString& nick, QWidget* parent = nullptr);
+	~PmWidget() override;
+
+	QString cid() const { return userCid; }
+	QString hub() const { return hubUrl; }
+	QString nick() const { return userNick; }
+	/** What the user is known by (a tab's name). */
+	QString title() const { return userNick; }
+	/** What is known of the user now: online or not, in which hubs, whether a direct channel is open. */
+	PeerInfo peer() const { return info; }
+	/** What the header says. */
+	QString summary() const;
+	QString chatText() const;
+	/** The number of messages from the other party that have not been looked at (the window was not shown). */
+	int unread() const { return unreadCount; }
+	/** The window is being looked at: nothing is unread. */
+	void markRead();
+	/** How many of the messages came over a direct channel. */
+	int directMessages() const { return directCount; }
+
+	/** A message of this chat came in, or went out. */
+	void add(const PmEvent& event);
+	void note(ChatLine::Kind kind, const QString& text);
+	/** Types a line as the user would. */
+	void submit(const QString& line);
+	/** Asks for a direct encrypted channel to the user; what happens is told in the chat. */
+	void openDirect();
+	/** Adds the items of the tab's menu: the menu of the user, and the user commands of the hub. */
+	void fillTabMenu(QMenu* menu);
+
+Q_SIGNALS:
+	/** Something was added to the chat: the tab is marked when the window is not in front. */
+	void activity();
+	/** The nick, the state or the number of unread messages changed: the tab shows them. */
+	void changed();
+	/** A link in the chat was clicked. */
+	void linkActivated(const QUrl& url);
+	/** The user asked to search the hub the chat goes through (/search). */
+	void searchRequested(const QString& text, const QString& hub);
+	/** "Search this hub for ..." in the menu of the chat (`type` is a SearchManager::TypeModes). */
+	void searchTextRequested(const QString& text, int type, const QString& hub);
+	/** /close */
+	void closeRequested();
+	/** /log: the log of the chat is to be opened. */
+	void logRequested();
+
+private Q_SLOTS:
+	void onReturn();
+	void refresh();
+
+private:
+	/** The user commands of the hub for users, added to a menu. */
+	void addCommands(QMenu* menu);
+	QString userCid;
+	QString hubUrl;
+	QString userNick;
+	PeerInfo info;
+	int unreadCount = 0;
+	int directCount = 0;
+	qint64 directAttemptStarted = 0;
+	bool wasDirect = false;
+	QLabel* header;
+	QPushButton* directButton;
+	ChatView* chat;
+	ChatInput* input;
+	QTimer* timer;
+};
+
+} // namespace nox

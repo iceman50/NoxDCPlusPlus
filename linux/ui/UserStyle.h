@@ -1,0 +1,33 @@
+/*
+ * Copyright (C) 2026 iceman50
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
+// How the rules of the user matching (favorite users, operators, the user's own) show a user: their fonts, which are
+// kept in the profile in the form of the Windows program's font settings, and the two rules every profile has.
+
+#pragma once
+
+#include <QFont>
+#include <QString>
+
+namespace nox {
+
+/** The font a font setting of the Windows program says ("Face,height,weight,italic,charset", then the effects such as
+underline and strike-out). A face this system lacks falls back to the default one. Remembered, so that a list may ask
+for it once per row. */
+QFont fontOfSetting(const QString& text);
+
+/** The font as a setting, in the same form. */
+QString settingOfFont(const QFont& font);
+
+/** Makes the rules for the favorite users and the operators when the profile has not got them, as the Windows program
+does at start (the favorites in bold and redder than the text, the operators bluer). Needs the core to be loaded and
+the application to exist (for the colors and the font). */
+void ensureUserMatching();
+
+} // namespace nox

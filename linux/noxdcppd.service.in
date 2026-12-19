@@ -1,0 +1,19 @@
+# Copyright (C) 2026 iceman50
+#
+# NoxDC++ without windows, for one user. Before the first start create the web account:
+#   noxdcppd --add-admin NAME
+# then: systemctl --user enable --now noxdcppd   (loginctl enable-linger keeps it running after logout)
+[Unit]
+Description=NoxDC++ daemon
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/noxdcppd
+Restart=on-failure
+# Stopping saves the queue and the settings and closes the connections; give it time.
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target

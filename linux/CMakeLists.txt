@@ -1,0 +1,228 @@
+# Copyright (C) 2026 iceman50
+#
+# Linux build of the NoxDC++ core, kept apart from the Windows builds (SCons and cmake/).
+#
+#   cmake -S linux -B ~/nox-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+#   cmake --build ~/nox-build
+#
+# The build directory has to be outside the source tree: this folder must stay free of build output.
+cmake_minimum_required(VERSION 3.25)
+
+get_filename_component(NOX_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+cmake_path(IS_PREFIX NOX_ROOT "${CMAKE_BINARY_DIR}" NORMALIZE in_source_tree)
+if(in_source_tree)
+    message(FATAL_ERROR "Use a build directory outside the source tree, e.g. -B ~/nox-build")
+endif()
+
+project(NoxDCPlusPlusLinux LANGUAGES C CXX)
+if(NOT UNIX OR APPLE)
+    message(FATAL_ERROR "This build is for Linux; the Windows builds are SCons and cmake/")
+endif()
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+
+option(NOX_TESTS "Build the core's GoogleTest suite (target nox_core_tests)" OFF)
+set(NOX_BUILD_NUMBER "0" CACHE STRING "Build label shown in the version; the counter of the Windows build is not used")
+if(NOT NOX_BUILD_NUMBER MATCHES "^[0-9]+$")
+    message(FATAL_ERROR "NOX_BUILD_NUMBER must be a nonnegative integer")
+endif()
+
+find_package(Threads REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+find_package(OpenSSL 3.0 REQUIRED)
+
+# --- the bundled C libraries (the same sources the Windows build uses) ---------------------------
+
+add_library(nox_c_options INTERFACE)
+target_compile_options(nox_c_options INTERFACE -w -fPIC)
+
+function(nox_c_library name directory)
+    cmake_parse_arguments(PARSE_ARGV 2 arg "RECURSE" "" "EXCLUDE")
+    if(arg_RECURSE)
+        file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${NOX_ROOT}/${directory}/*.c")
+    else()
+        file(GLOB sources CONFIGURE_DEPENDS "${NOX_ROOT}/${directory}/*.c")
+    endif()
+    foreach(excluded IN LISTS arg_EXCLUDE)
+        list(REMOVE_ITEM sources "${NOX_ROOT}/${directory}/${excluded}")
+    endforeach()
+    add_library(${name} STATIC ${sources})
+    target_link_libraries(${name} PRIVATE nox_c_options)
+    target_include_directories(${name} PUBLIC "${NOX_ROOT}/${directory}")
+endfunction()
+
+nox_c_library(nox_zlib zlib EXCLUDE iowin32.c)
+# The shipped zconf.h is the unconfigured one; ./configure would have set these two. Public, so that
+# the headers mean the same to the core as they do to the library.
+target_compile_definitions(nox_zlib PUBLIC HAVE_UNISTD_H=1 HAVE_STDARG_H=1)
+target_compile_definitions(nox_zlib PRIVATE NOUNCRYPT)
+
+nox_c_library(nox_zstd zstd RECURSE)
+target_include_directories(nox_zstd PUBLIC "${NOX_ROOT}/zstd/lib" PRIVATE "${NOX_ROOT}/zstd/lib/common")
+target_compile_definitions(nox_zstd PRIVATE ZSTD_DISABLE_ASM ZSTD_LEGACY_SUPPORT=0)
+
+nox_c_library(nox_sqlite sqlite)
+target_compile_definitions(nox_sqlite PRIVATE SQLITE_DQS=0 SQLITE_DEFAULT_FOREIGN_KEYS=1
+    SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_DEFAULT_WAL_SYNCHRONOUS=1 SQLITE_ENABLE_API_ARMOR=1
+    SQLITE_LIKE_DOESNT_MATCH_BLOBS=1 SQLITE_MAX_ALLOCATION_SIZE=67108864
+    SQLITE_OMIT_DEPRECATED=1 SQLITE_OMIT_LOAD_EXTENSION=1 SQLITE_OMIT_SHARED_CACHE=1
+    SQLITE_PRINTF_PRECISION_LIMIT=100000 SQLITE_THREADSAFE=1 SQLITE_TRUSTED_SCHEMA=0 SQLITE_USE_URI=0)
+target_link_libraries(nox_sqlite PUBLIC Threads::Threads m)
+
+nox_c_library(nox_bzip2 bzip2)
+nox_c_library(nox_maxminddb maxminddb)
+target_compile_definitions(nox_maxminddb PRIVATE PACKAGE_VERSION="1.14.1")
+nox_c_library(nox_md4c md4c)
+
+# The core includes <miniupnpc/...> and <natpmp/...> through the repository root. Exporting these
+# directories would let miniupnpc's text file named "version" shadow C++'s <version>.
+nox_c_library(nox_miniupnpc miniupnpc)
+target_compile_definitions(nox_miniupnpc PRIVATE MINIUPNP_STATICLIB MINIUPNPC_SET_SOCKET_TIMEOUT _DEFAULT_SOURCE)
+set_property(TARGET nox_miniupnpc PROPERTY INTERFACE_INCLUDE_DIRECTORIES "")
+nox_c_library(nox_natpmp natpmp EXCLUDE wingettimeofday.c)
+target_compile_definitions(nox_natpmp PRIVATE STATICLIB NATPMP_STATICLIB)
+set_property(TARGET nox_natpmp PROPERTY INTERFACE_INCLUDE_DIRECTORIES "")
+
+# --- the core -------------------------------------------------------------------------------------
+
+set(generated "${CMAKE_BINARY_DIR}/generated/dcpp")
+file(MAKE_DIRECTORY "${generated}")
+# Only this translation unit sees the generated metadata, so a new build number rebuilds one file.
+configure_file("${NOX_ROOT}/dcpp/core/version.cpp" "${generated}/version.cpp" COPYONLY)
+set(version_header "${NOX_ROOT}/dcpp/core/version-number.h")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${version_header}")
+file(READ "${version_header}" version_numbers)
+string(REGEX MATCH "#define VERSION_MAJOR ([0-9]+)" version_line "${version_numbers}")
+set(version_major "${CMAKE_MATCH_1}")
+string(REGEX MATCH "#define VERSION_MINOR ([0-9]+)" version_line "${version_numbers}")
+set(version_minor "${CMAKE_MATCH_1}")
+file(CONFIGURE OUTPUT "${generated}/version-build.inc"
+    CONTENT "#define DCPP_BUILD_NUMBER @NOX_BUILD_NUMBER@\n#define DCPP_VERSION \"@version_major@.@version_minor@.@NOX_BUILD_NUMBER@\"\n" @ONLY)
+add_custom_target(nox_revision
+    COMMAND "${Python3_EXECUTABLE}" -B "${NOX_ROOT}/cmake/generate.py" revision
+        "${NOX_ROOT}" "${generated}/version-rev-id.inc"
+    BYPRODUCTS "${generated}/version-rev-id.inc"
+    VERBATIM)
+
+file(GLOB_RECURSE core_sources CONFIGURE_DEPENDS "${NOX_ROOT}/dcpp/*.cpp")
+list(REMOVE_ITEM core_sources "${NOX_ROOT}/dcpp/core/version.cpp")
+add_library(nox_core STATIC ${core_sources} "${generated}/version.cpp")
+add_dependencies(nox_core nox_revision)
+target_compile_definitions(nox_core PRIVATE BUILDING_DCPP=1 NO_VIZ)
+target_compile_definitions(nox_core PUBLIC _REENTRANT)
+target_compile_options(nox_core PRIVATE -Wall -Wextra -Wno-missing-field-initializers
+    -Wno-unknown-pragmas -Wno-unused-parameter)
+target_include_directories(nox_core PUBLIC "${NOX_ROOT}")
+target_include_directories(nox_core PRIVATE "${NOX_ROOT}/dcpp")
+# stdinc.h is the precompiled header. Without HAS_PCH it includes nothing, and files that rely on it for
+# <cstring> and the like (Socket.cpp) get those headers only through windows.h on Windows.
+option(NOX_PCH "Precompile the core's standard headers" ON)
+if(NOX_PCH)
+    target_compile_definitions(nox_core PRIVATE HAS_PCH)
+    target_precompile_headers(nox_core PRIVATE "${NOX_ROOT}/dcpp/stdinc.h")
+endif()
+target_link_libraries(nox_core PUBLIC nox_zlib nox_zstd nox_sqlite nox_bzip2 nox_maxminddb nox_md4c
+    nox_miniupnpc nox_natpmp OpenSSL::SSL OpenSSL::Crypto Threads::Threads ${CMAKE_DL_LIBS})
+
+# Private Send accepts a file name only in Unicode normalization form C, which takes ICU to check (Windows has
+# IsNormalizedString). Without ICU, the build still works and Private Send takes ASCII names only.
+find_package(ICU COMPONENTS uc QUIET)
+if(ICU_FOUND)
+    target_link_libraries(nox_core PUBLIC ICU::uc)
+    target_compile_definitions(nox_core PUBLIC DCPP_HAVE_ICU=1)
+    message(STATUS "ICU ${ICU_VERSION} found: Private Send accepts Unicode file names")
+else()
+    message(STATUS "ICU not found (libicu-dev): Private Send accepts only ASCII file names")
+endif()
+
+# --- programs -------------------------------------------------------------------------------------
+
+# Starts the core on a scratch profile, loads it and shuts it down: proof that it links and runs.
+add_executable(nox-core-probe probe.cpp)
+target_link_libraries(nox-core-probe PRIVATE nox_core)
+
+# The core without windows; the web server and its browser UI are how it is used.
+add_executable(noxdcppd noxdcppd.cpp)
+target_link_libraries(noxdcppd PRIVATE nox_core)
+# The browser UI sits where an installation puts it (<prefix>/share/noxdcpp/web-resources), and the program
+# looks for it relative to itself, so it runs from the build directory as it does when installed.
+add_custom_target(nox_web_resources ALL
+    COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/share/noxdcpp/web-resources"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${NOX_ROOT}/web-resources" "${CMAKE_BINARY_DIR}/share/noxdcpp/web-resources"
+    COMMENT "Copying the browser UI")
+add_dependencies(noxdcppd nox_web_resources)
+
+include(GNUInstallDirs)
+# The desktop interface, when Qt 6 is installed.
+option(NOX_QT "Build the Qt 6 desktop interface (nox-qt) when Qt 6 Widgets is installed" ON)
+if(NOX_QT)
+    add_subdirectory(ui)
+endif()
+
+# A systemd unit for a user's own daemon: systemctl --user enable --now noxdcppd
+configure_file(noxdcppd.service.in "${CMAKE_BINARY_DIR}/noxdcppd.service" @ONLY)
+install(TARGETS noxdcppd RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(DIRECTORY "${NOX_ROOT}/web-resources" DESTINATION "${CMAKE_INSTALL_DATADIR}/noxdcpp")
+install(FILES "${CMAKE_BINARY_DIR}/noxdcppd.service" DESTINATION "${CMAKE_INSTALL_LIBDIR}/systemd/user")
+
+# --- tests ----------------------------------------------------------------------------------------
+
+# The core-critical GoogleTest suite, the same files the Windows build runs (test/dcpp/opt-in.txt names the
+# ones left out of the default run). Run it with: ctest --test-dir ~/nox-build --output-on-failure
+if(NOX_TESTS)
+    enable_testing()
+    set(tests_dir "${NOX_ROOT}/test")
+
+    add_library(nox_gtest STATIC "${tests_dir}/googletest/gtest-all.cpp" gtest_main.cpp)
+    target_compile_options(nox_gtest PRIVATE -w)
+    target_include_directories(nox_gtest PUBLIC "${tests_dir}/googletest/include" "${tests_dir}/support"
+        PRIVATE "${tests_dir}/googletest")
+    target_link_libraries(nox_gtest PUBLIC Threads::Threads)
+
+    set(opt_in_list "${tests_dir}/dcpp/opt-in.txt")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${opt_in_list}")
+    file(STRINGS "${opt_in_list}" opt_in_names REGEX "^[ \t]*[A-Za-z0-9_]+[ \t]*$")
+    list(TRANSFORM opt_in_names STRIP)
+    file(GLOB test_sources CONFIGURE_DEPENDS "${tests_dir}/dcpp/test*.cpp")
+    foreach(name IN LISTS opt_in_names)
+        list(REMOVE_ITEM test_sources "${tests_dir}/dcpp/${name}.cpp")
+    endforeach()
+    add_executable(nox_core_tests ${test_sources})
+    target_link_libraries(nox_core_tests PRIVATE nox_core nox_gtest)
+
+    # The tests find their input files relative to the repository root. Mirror only the inputs, so that
+    # what the tests write never lands in the source tree.
+    set(workspace "${CMAKE_BINARY_DIR}/test/runtime")
+    file(GLOB_RECURSE fixture_files CONFIGURE_DEPENDS "${tests_dir}/dcpp/data/*"
+        "${NOX_ROOT}/Themes/*.xml" "${NOX_ROOT}/Emoticons/*.dcemo")
+    list(FILTER fixture_files EXCLUDE REGEX "/data/out/")
+    file(MAKE_DIRECTORY "${workspace}/test/dcpp/data/out" "${workspace}/build")
+    foreach(fixture IN LISTS fixture_files)
+        file(RELATIVE_PATH relative "${NOX_ROOT}" "${fixture}")
+        configure_file("${fixture}" "${workspace}/${relative}" COPYONLY)
+    endforeach()
+    add_test(NAME core COMMAND nox_core_tests --gtest_fail_if_no_test_linked WORKING_DIRECTORY "${workspace}")
+    set_tests_properties(core PROPERTIES TIMEOUT 900)
+    # The daemon on a scratch profile against a fake NMDC hub: accounts, web UI, hub chat, restart, shutdown.
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME daemon COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/daemon_smoke.py"
+            --daemon "$<TARGET_FILE:noxdcppd>")
+        set_tests_properties(daemon PROPERTIES TIMEOUT 600)
+        # The Qt interface without a display (Qt's offscreen platform), against the same fake hub.
+        if(TARGET nox-qt)
+            add_test(NAME ui COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/ui_smoke.py"
+                --ui "$<TARGET_FILE:nox-qt>")
+            set_tests_properties(ui PROPERTIES TIMEOUT 300)
+        endif()
+    endif()
+endif()
