@@ -157,6 +157,7 @@ int main(int argc, char** argv) {
 	const QCommandLineOption smokeDirect(QStringLiteral("smoke-direct"));
 	const QCommandLineOption smokeExpect(QStringLiteral("smoke-expect"), QString(), QStringLiteral("text"));
 	const QCommandLineOption smokeReply(QStringLiteral("smoke-reply"), QString(), QStringLiteral("text"));
+	const QCommandLineOption smokeType(QStringLiteral("smoke-type"), QString(), QStringLiteral("text"));
 	const QCommandLineOption smokeLinger(QStringLiteral("smoke-linger"), QString(), QStringLiteral("seconds"), QStringLiteral("0"));
 	const QCommandLineOption smokeUsers(QStringLiteral("smoke-users"), QString(), QStringLiteral("n"), QStringLiteral("1"));
 	const QCommandLineOption smokeList(QStringLiteral("smoke-list"), QString(), QStringLiteral("nick"));
@@ -174,7 +175,7 @@ int main(int argc, char** argv) {
 	const QCommandLineOption smokeHubList(QStringLiteral("smoke-hublist"), QString(), QStringLiteral("url"));
 	const QCommandLineOption smokeWindows(QStringLiteral("smoke-windows"), QString(), QStringLiteral("windows"));
 	const QCommandLineOption smokeFramesHub(QStringLiteral("smoke-frames-hub"), QString(), QStringLiteral("address"));
-	for(const auto* option: { &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
+	for(const auto* option: { &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
 		parser.addOption(*option);
 	}
 	parser.process(app);
@@ -293,6 +294,7 @@ int main(int argc, char** argv) {
 		options.direct = parser.isSet(smokeDirect);
 		options.expect = parser.value(smokeExpect);
 		options.reply = parser.value(smokeReply);
+		options.type = parser.value(smokeType);
 		options.listNick = parser.value(smokeList);
 		options.listBrowse = parser.isSet(smokeListBrowse);
 		options.listPick = parser.value(smokeListPick);

@@ -82,6 +82,12 @@ public:
 	void setAutoReconnect(bool on);
 	/** Where the chat or the status messages of the hub are logged, for the "open the log" commands. */
 	QString logPath(bool status) const;
+	/** Whether the main chat of this hub is logged (the hub's setting, with the favorite's and the program's defaults). */
+	bool logsMainChat() const;
+	void setLogMainChat(bool on);
+	/** Writes a line to the log of the chat or, with `status`, of the status messages (the log adds the time itself).
+	`text` is the line as the chat shows it: "<nick> text", "* nick text" or "*** text". */
+	void log(bool status, const QString& text) const;
 
 Q_SIGNALS:
 	void stateChanged(nox::HubSession::State state, const QString& text);

@@ -339,11 +339,23 @@ def main():
             path = os.path.join(shots, "frames.json")
             report = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
             if not report:
-                checks.check(False, "the windows that are tabs ran their self-test", "exit %s: %s" % (done.returncode, done.stderr[-400:]))
+                # A sanitizer report starts at its first line; the end of it is only the legend of the shadow bytes.
+                found = [i for i in (done.stderr.find("runtime error"), done.stderr.find("ERROR: AddressSanitizer")) if i >= 0]
+                detail = done.stderr[min(found):min(found) + 2500] if found else done.stderr[-400:]
+                checks.check(False, "the windows that are tabs ran their self-test", "exit %s: %s" % (done.returncode, detail))
             for entry in report.get("checks", []):
                 checks.check(entry["ok"], entry["name"], entry.get("detail", ""))
             checks.check(any(p.endswith("> a word in private") and p.startswith("$To: FakeBot From: " + NICK) for p in hub.pms),
                          "hub commands: the hub got the text of /pm, addressed to the user", str(hub.pms))
+            away = [p for p in hub.pms if p.startswith("$To: Alice From: " + NICK) and "> smokeaway" in p]
+            checks.check(len(away) == 1, "away: the hub got the away message once, addressed to the user who wrote", str(hub.pms))
+            # The message outbox: what was queued while the user was away goes out once he is back, in order; what was
+            # canceled, or refused, never does.
+            sent = [p for p in hub.pms if p.startswith("$To: Bob From: " + NICK)]
+            words = [next((w for w in ("outboxfirst", "outboxlater", "outboxsecond", "outboxcancel", "outboxthird", "outboxfourth")
+                           if p.endswith("> " + w)), None) for p in sent]
+            checks.check(words == ["outboxfirst", "outboxsecond", "outboxthird", "outboxfourth"],
+                         "outbox: the hub got the messages in the order they were written, and none of those that were refused or canceled", str(sent))
             if options.keep and os.path.isdir(shots):
                 shutil.copytree(shots, options.keep, dirs_exist_ok=True)
         finally:

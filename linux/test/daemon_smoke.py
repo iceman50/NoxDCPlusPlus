@@ -132,6 +132,7 @@ class FakeNmdcHub:
                             except OSError:
                                 pass
                         # What a test can ask of the hub: "!join Nick" (a user logs in), "!part Nick" (leaves),
+                        # "!pm Nick text" (a private message from that user to the one who said this),
                         # "!redirect address" (the hub sends the client elsewhere), "!op Nick" (a user becomes an
                         # operator), "!as Nick text" (a line of chat from a nick that is not in the list, as a hub's
                         # own bot writes it: the client knows the sender as a hidden user).
@@ -144,6 +145,10 @@ class FakeNmdcHub:
                         elif said.startswith("!as "):
                             who, _, what = said[4:].partition(" ")
                             conn.sendall(("<%s> %s|" % (who, what)).encode("latin-1"))
+                        elif said.startswith("!pm "):
+                            # A private message from a user (who must be in the hub) to the one who said this.
+                            who, _, what = said[4:].partition(" ")
+                            conn.sendall(("$To: %s From: %s $<%s> %s|" % (nick, who, who, what)).encode("latin-1"))
                         elif said.startswith("!part "):
                             conn.sendall(("$Quit %s|" % said[6:]).encode("latin-1"))
                         elif said.startswith("!redirect "):

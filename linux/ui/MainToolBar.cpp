@@ -220,8 +220,11 @@ void MainToolBar::addButton(const QString& id, const QIcon& icon, const QString&
 	button.action->setToolTip(text);
 	button.action->setCheckable(checkable);
 	button.dropDown = static_cast<bool>(fillMenu);
+	button.menuOnly = fillMenu && !action;
 	connect(button.action, &QAction::triggered, this, [this, action, id](bool) {
-		action();
+		if(action) {
+			action();
+		}
 		// A click turned the button over; what the window says (setButtonChecked) is what counts.
 		if(auto* self = buttonAction(id); self && self->isCheckable()) {
 			self->setChecked(self->property("open").toBool());
@@ -231,6 +234,8 @@ void MainToolBar::addButton(const QString& id, const QIcon& icon, const QString&
 		auto* menu = new QMenu(this);
 		connect(menu, &QMenu::aboutToShow, menu, [menu, fillMenu] {
 			menu->clear();
+			// The submenus that the last filling made are children of the menu: they go with what they were made for.
+			qDeleteAll(menu->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly));
 			fillMenu(menu);
 		});
 		button.action->setMenu(menu);
@@ -290,7 +295,7 @@ void MainToolBar::setLayout(const QStringList& list) {
 		addAction(action);
 		if(find(token)->dropDown) {
 			if(auto* widget = qobject_cast<QToolButton*>(widgetForAction(action))) {
-				widget->setPopupMode(QToolButton::MenuButtonPopup);
+				widget->setPopupMode(find(token)->menuOnly ? QToolButton::InstantPopup : QToolButton::MenuButtonPopup);
 			}
 		}
 	}

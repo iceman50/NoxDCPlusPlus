@@ -29,6 +29,7 @@
 #include "settings/HashProgressDialog.h"
 #include "frames/Frame.h"
 #include "frames/MagnetDialog.h"
+#include "frames/MessageOutboxDialog.h"
 #include "frames/PublicHubsFrame.h"
 #include "frames/QueueFrame.h"
 #include "frames/SearchFrame.h"
@@ -62,6 +63,7 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMouseEvent>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPixmap>
@@ -174,6 +176,11 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 
 	chats = std::make_unique<PrivateChats>();
 	connect(chats.get(), &PrivateChats::direct, this, &MainWindow::onDirectMessage);
+	connect(chats.get(), &PrivateChats::peerEvent, this, [this](const QString& cid, PrivateChats::PeerEvent event) {
+		if(auto* chat = privateTab(cid)) {
+			chat->peerEvent(event);
+		}
+	});
 
 	// The transfers, under the tabs and above the log.
 	transferView = new TransferView(this);
@@ -226,6 +233,7 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 		action->setCheckable(true);
 		viewActions.insert(id, action);
 	};
+	view->addAction(resIcon("TrayPM"), tr("Message outbox..."), this, &MainWindow::showOutbox);
 	addFrameAction(tr("&Public Hubs"), "PublicHubs", QString::fromLatin1(PublicHubsFrame::id), QKeySequence(Qt::CTRL | Qt::Key_P));
 	addFrameAction(tr("&Favorite Hubs"), "FavoriteHubs", QString::fromLatin1(FavHubsFrame::id), QKeySequence(Qt::CTRL | Qt::Key_H));
 	addFrameAction(tr("&Users"), "Users", QString::fromLatin1(UsersFrame::id), QKeySequence(Qt::CTRL | Qt::Key_U));
@@ -286,6 +294,15 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	auto* help = menuBar()->addMenu(tr("&Help"));
 	help->addAction(tr("&About NoxDC++"), this, &MainWindow::about);
 
+	awayLabel = new ClickLabel(this);
+	awayLabel->setCursor(Qt::ArrowCursor);
+	awayLabel->setObjectName(QStringLiteral("awayLabel"));
+	connect(awayLabel, &ClickLabel::doubleClicked, this, [this] {
+		dcpp::Util::switchAway();
+		refreshTotals();
+	});
+	// A double click on the message of the status bar opens the system log file, as in the Windows program.
+	statusBar()->installEventFilter(this);
 	hubsLabel = new QLabel(this);
 	shareLabel = new QLabel(this);
 	downLabel = new ClickLabel(this);
@@ -300,6 +317,7 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 			menu.exec(at);
 		});
 	}
+	statusBar()->addPermanentWidget(awayLabel);
 	statusBar()->addPermanentWidget(hubsLabel);
 	statusBar()->addPermanentWidget(shareLabel);
 	statusBar()->addPermanentWidget(downLabel);
@@ -457,6 +475,7 @@ HubWidget* MainWindow::openHub(const QString& address) {
 	const int tab = tabs->addTab(hub, dot(Qt::darkYellow), hub->title());
 	tabs->setCurrentIndex(tab);
 	updateTab(hub);
+	addRecent(hub);
 	return hub;
 }
 
@@ -474,12 +493,14 @@ PmWidget* MainWindow::openPrivate(const QString& cid, const QString& hub, const 
 	connect(chat, &PmWidget::searchRequested, this, &MainWindow::openSearch);
 	connect(chat, &PmWidget::searchTextRequested, this, [this](const QString& text, int type, const QString& where) { openSearchFor(text, where, type); });
 	connect(chat, &PmWidget::closeRequested, this, [this, chat] { closeTab(tabs->indexOf(chat)); });
+	connect(chat, &PmWidget::outboxRequested, this, &MainWindow::showOutbox);
 	connect(chat, &PmWidget::logRequested, this, [this, chat] {
 		QDesktopServices::openUrl(QUrl::fromLocalFile(PrivateChats::logPath(chat->cid(), chat->nick(), chat->hub())));
 	});
 	chats->setOpen(cid, true);
 	tabs->addTab(chat, dot(QColor(0xb3, 0x6b, 0xd6)), chat->title());
 	updateTab(chat);
+	addRecent(chat);
 	return chat;
 }
 
@@ -508,6 +529,7 @@ void MainWindow::updateTab(QWidget* page) {
 		tabs->tabBar()->setTabTextColor(tab, unread > 0 ? QColor(0xb3, 0x6b, 0xd6) : QColor());
 		tabs->setTabToolTip(tab, chat->title() + QLatin1Char('\n') + chat->summary());
 	}
+	updateRecent(page);
 	if(tabs->currentWidget() == page) {
 		onCurrentChanged();
 	}
@@ -704,6 +726,13 @@ void MainWindow::showPrivate(HubWidget* source, const PmEvent& event) {
 		opened = true;
 	}
 	chat->add(event);
+	// A window opened by a message that came through a hub answers once with the away message.
+	if(opened && !event.line.mine && !event.direct && dcpp::Util::getAway() && !(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::NO_AWAYMSG_TO_BOTS) && event.fromBot)) {
+		const auto message = qs(dcpp::Util::getAwayMessage());
+		if(!message.isEmpty()) {
+			chat->sendText(message);
+		}
+	}
 	if(!event.line.mine) {
 		const QPointer<PmWidget> window(chat);
 		const auto show = [this, window] {
@@ -863,6 +892,11 @@ void MainWindow::connectFileList(FileListFrame* frame) {
 	connect(frame, &FileListFrame::searchRequested, this, [this](const QString& what, int kind, const QString& where) { openSearchFor(what, where, kind); });
 	connect(frame, &FileListFrame::privateChatRequested, this, [this](const QString& cid, const QString& hub, const QString& nick) { openPrivate(cid, hub, nick); });
 	connect(frame, &FileListFrame::textRequested, this, [this](const QString& file) { openText(file, false); });
+	connect(frame, &FileListFrame::finishedLoading, this, [this, frame] {
+		if(frame->isLoaded()) {
+			addRecent(frame);
+		}
+	});
 }
 
 FileListFrame* MainWindow::openFileList(const QString& file, const QString& directory, const QString& cid, const QString& hub, const QString& nick, qint64 speed, bool activate) {
@@ -903,7 +937,7 @@ void MainWindow::openLocalFile(const QString& path) {
 		openFileList(path, QString(), qs(user->getCID().toBase32()), QString(), QString(), 0, true);
 		return;
 	}
-	QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+	urlOpener(QUrl::fromLocalFile(path));
 }
 
 FileListFrame* MainWindow::openPartialList(const QString& cid, const QString& hub, const QString& xml) {
@@ -974,6 +1008,20 @@ void MainWindow::openDownloads() {
 	}
 	dcpp::File::ensureDirectory(directory);
 	QDesktopServices::openUrl(QUrl::fromLocalFile(qs(directory)));
+}
+
+MessageOutboxDialog* MainWindow::showOutbox() {
+	// One window: asking again brings it forward.
+	auto* dialog = findChild<MessageOutboxDialog*>(QStringLiteral("messageOutboxDialog"));
+	if(!dialog) {
+		dialog = new MessageOutboxDialog(this);
+		dialog->setAttribute(Qt::WA_DeleteOnClose);
+		dialog->setWindowModality(Qt::WindowModal);
+	}
+	dialog->show();
+	dialog->raise();
+	dialog->activateWindow();
+	return dialog;
 }
 
 void MainWindow::showIndexing() {
@@ -1192,7 +1240,16 @@ void MainWindow::showPage(QWidget* page) {
 	tabs->setCurrentWidget(page);
 }
 
+void MainWindow::updateAwayStatus() {
+	awayLabel->setPixmap(resIcon(away ? "UserAway" : "User").pixmap(16, 16));
+	awayLabel->setToolTip(away ? tr("Status: Away - Double-click to switch to Available") : tr("Status: Available - Double-click to switch to Away"));
+}
+
 void MainWindow::refreshTotals() {
+	if(dcpp::Util::getAway() != away || awayLabel->toolTip().isEmpty()) {
+		away = dcpp::Util::getAway();
+		updateAwayStatus();
+	}
 	int connected = 0;
 	for(auto* hub: hubs()) {
 		if(hub->session()->state() == HubSession::Connected) {
@@ -1244,57 +1301,120 @@ void MainWindow::about() {
 			.arg(qs(dcpp::fullVersionString), QString::fromLatin1(qVersion())));
 }
 
+namespace {
+
+/** What the core remembers of a window that comes back after a restart, and that is listed in the recent windows when it
+is a hub, a private chat or a file list: its id and the parameters that name it (the ones the Windows program saves). False
+for the windows that are not remembered. */
+bool windowParamsOf(QWidget* page, std::string& id, dcpp::WindowParams& params) {
+	params.clear();
+	if(auto* hub = qobject_cast<HubWidget*>(page)) {
+		id = dcpp::WindowManager::hub();
+		params["Title"] = dcpp::WindowParam(ss(hub->tabTitle()));
+		params["Address"] = dcpp::WindowParam(ss(hub->url()), dcpp::WindowParam::FLAG_IDENTIFIES);
+	} else if(auto* chat = qobject_cast<PmWidget*>(page)) {
+		id = "PM";
+		params["Title"] = dcpp::WindowParam(ss(chat->title()));
+		params["CID"] = dcpp::WindowParam(ss(chat->cid()), dcpp::WindowParam::FLAG_IDENTIFIES | dcpp::WindowParam::FLAG_CID);
+		params["Hub"] = dcpp::WindowParam(ss(chat->hub()));
+		params["LogPath"] = dcpp::WindowParam(ss(PrivateChats::logPath(chat->cid(), chat->nick(), chat->hub())));
+	} else if(auto* list = qobject_cast<FileListFrame*>(page)) {
+		if(!list->isOwn() && list->listPath().isEmpty()) {
+			return false;
+		}
+		id = FileListFrame::id;
+		params["Title"] = dcpp::WindowParam(ss(list->title()));
+		params["CID"] = dcpp::WindowParam(ss(list->cid()), dcpp::WindowParam::FLAG_CID);
+		params["FileList"] = dcpp::WindowParam(list->isOwn() ? std::string() : ss(list->listPath()),
+			dcpp::WindowParam::FLAG_IDENTIFIES | dcpp::WindowParam::FLAG_FILELIST);
+		if(!list->currentDir().isEmpty()) {
+			params["Directory"] = dcpp::WindowParam(ss(list->currentDir()));
+		}
+		params["Hub"] = dcpp::WindowParam(ss(list->hub()));
+		params["Speed"] = dcpp::WindowParam(std::to_string(list->listSpeed()));
+	} else {
+		return false;
+	}
+	return true;
+}
+
+/** Opens the window that a saved id and its parameters name (null when it cannot be opened: the file of a list is gone). */
+QWidget* openFromParams(MainWindow* window, const std::string& id, const dcpp::WindowParams& params) {
+	const auto param = [&params](const char* name) {
+		const auto found = params.find(name);
+		return found == params.end() ? QString() : qs(found->second.content);
+	};
+	if(id == dcpp::WindowManager::hub()) {
+		if(!param("Address").isEmpty()) {
+			return window->openHub(param("Address"));
+		}
+	} else if(id == "PM") {
+		const auto cid = param("CID");
+		const auto hub = param("Hub");
+		if(!cid.isEmpty() && params.find("Hub") != params.end()) {
+			return window->openPrivate(cid, hub, PrivateChats::peer(cid, hub).nick);
+		}
+	} else if(id == FileListFrame::id) {
+		// An own list has no file; the list of a user is read from the file the core saved, when that is still there.
+		if(params.find("FileList") != params.end() && params.find("Speed") != params.end()) {
+			const auto file = param("FileList");
+			const auto speed = param("Speed").toLongLong();
+			if(file.isEmpty()) {
+				return window->openOwnList(param("Directory"));
+			} else if(QFileInfo::exists(file)) {
+				auto cid = param("CID");
+				if(cid.isEmpty()) {
+					if(const auto user = dcpp::DirectoryListing::getUserFromFilename(ss(file))) {
+						cid = qs(user->getCID().toBase32());
+					}
+				}
+				if(!cid.isEmpty()) {
+					const auto hub = param("Hub");
+					return window->openFileList(file, param("Directory"), cid, hub, PrivateChats::peer(cid, hub).nick, speed, false);
+				}
+			}
+		}
+	} else if(id == TextFrame::id) {
+		if(QFileInfo::exists(param("Path"))) {
+			return window->openText(param("Path"), false);
+		}
+	} else if(id == FavHubsFrame::id || id == PublicHubsFrame::id || id == QueueFrame::id ||
+		id == FinishedFrame::idOf(false) || id == FinishedFrame::idOf(true) || id == ADLSearchFrame::id ||
+		id == NotepadFrame::id || id == SystemLogFrame::id || id == StatsFrame::id || id == UsersFrame::id)
+	{
+		return window->openFrame(QString::fromStdString(id));
+	}
+	return nullptr;
+}
+
+/** Whether the hub, or the user of a chat or a list, is a favorite (the recent window then has the icon of one). */
+bool isFavoriteWindow(const std::string& id, const dcpp::WindowParams& params) {
+	const auto find = [&params](const char* name) {
+		const auto found = params.find(name);
+		return found == params.end() ? std::string() : found->second.content;
+	};
+	auto* favorites = dcpp::FavoriteManager::getInstance();
+	if(id == dcpp::WindowManager::hub()) {
+		return favorites->isFavoriteHub(find("Address"));
+	}
+	dcpp::UserPtr user;
+	if(id == "PM") {
+		user = dcpp::ClientManager::getInstance()->getUser(dcpp::CID(find("CID")));
+	} else if(id == FileListFrame::id && !find("FileList").empty() && QFileInfo::exists(qs(find("FileList")))) {
+		user = dcpp::DirectoryListing::getUserFromFilename(find("FileList"));
+	}
+	return user && favorites->isFavoriteUser(user);
+}
+
+} // namespace
+
 void MainWindow::restoreWindows() {
 	QWidget* inFront = nullptr;
 	for(const auto& window: dcpp::WindowManager::getInstance()->getList()) {
-		const auto& id = window.getId();
 		const auto& params = window.getParams();
-		const auto param = [&params](const char* name) {
-			const auto found = params.find(name);
-			return found == params.end() ? QString() : qs(found->second.content);
-		};
-		QWidget* page = nullptr;
-		if(id == dcpp::WindowManager::hub()) {
-			if(!param("Address").isEmpty()) {
-				page = openHub(param("Address"));
-			}
-		} else if(id == "PM") {
-			const auto cid = param("CID");
-			const auto hub = param("Hub");
-			if(!cid.isEmpty() && params.find("Hub") != params.end()) {
-				page = openPrivate(cid, hub, PrivateChats::peer(cid, hub).nick);
-			}
-		} else if(id == FileListFrame::id) {
-			// An own list has no file; the list of a user is read from the file the core saved, when that is still there.
-			if(params.find("FileList") != params.end() && params.find("Speed") != params.end()) {
-				const auto file = param("FileList");
-				const auto speed = param("Speed").toLongLong();
-				if(file.isEmpty()) {
-					page = openOwnList(param("Directory"));
-				} else if(QFileInfo::exists(file)) {
-					auto cid = param("CID");
-					if(cid.isEmpty()) {
-						if(const auto user = dcpp::DirectoryListing::getUserFromFilename(ss(file))) {
-							cid = qs(user->getCID().toBase32());
-						}
-					}
-					if(!cid.isEmpty()) {
-						const auto hub = param("Hub");
-						page = openFileList(file, param("Directory"), cid, hub, PrivateChats::peer(cid, hub).nick, speed, false);
-					}
-				}
-			}
-		} else if(id == TextFrame::id) {
-			if(QFileInfo::exists(param("Path"))) {
-				page = openText(param("Path"), false);
-			}
-		} else if(id == FavHubsFrame::id || id == PublicHubsFrame::id || id == QueueFrame::id ||
-			id == FinishedFrame::idOf(false) || id == FinishedFrame::idOf(true) || id == ADLSearchFrame::id ||
-			id == NotepadFrame::id || id == SystemLogFrame::id || id == StatsFrame::id || id == UsersFrame::id)
-		{
-			page = openFrame(QString::fromStdString(id));
-		}
-		if(page && param("Active") == QLatin1String("1")) {
+		auto* page = openFromParams(this, window.getId(), params);
+		const auto active = params.find("Active");
+		if(page && active != params.end() && active->second.content == "1") {
 			inFront = page;
 		}
 	}
@@ -1335,48 +1455,104 @@ void MainWindow::rememberWindows() {
 			windows->add(id, params);
 		};
 		auto* page = tabs->widget(i);
-		if(auto* hub = qobject_cast<HubWidget*>(page)) {
-			dcpp::WindowParams params;
-			params["Address"] = dcpp::WindowParam(ss(hub->url()), dcpp::WindowParam::FLAG_IDENTIFIES);
-			add(dcpp::WindowManager::hub(), params);
-		} else if(auto* chat = qobject_cast<PmWidget*>(page)) {
-			dcpp::WindowParams params;
-			params["CID"] = dcpp::WindowParam(ss(chat->cid()), dcpp::WindowParam::FLAG_IDENTIFIES | dcpp::WindowParam::FLAG_CID);
-			params["Hub"] = dcpp::WindowParam(ss(chat->hub()));
-			params["LogPath"] = dcpp::WindowParam(ss(PrivateChats::logPath(chat->cid(), chat->nick(), chat->hub())));
-			add("PM", params);
-		} else if(auto* list = qobject_cast<FileListFrame*>(page)) {
-			if(!list->isOwn() && list->listPath().isEmpty()) {
-				continue;
-			}
-			dcpp::WindowParams params;
-			params["CID"] = dcpp::WindowParam(ss(list->cid()), dcpp::WindowParam::FLAG_CID);
-			params["FileList"] = dcpp::WindowParam(list->isOwn() ? std::string() : ss(list->listPath()),
-				dcpp::WindowParam::FLAG_IDENTIFIES | dcpp::WindowParam::FLAG_FILELIST);
-			if(!list->currentDir().isEmpty()) {
-				params["Directory"] = dcpp::WindowParam(ss(list->currentDir()));
-			}
-			params["Hub"] = dcpp::WindowParam(ss(list->hub()));
-			params["Speed"] = dcpp::WindowParam(std::to_string(list->listSpeed()));
-			add(FileListFrame::id, params);
+		std::string id;
+		dcpp::WindowParams params;
+		if(windowParamsOf(page, id, params)) {
+			add(id, params);
 		} else if(auto* text = qobject_cast<TextFrame*>(page)) {
 			if(text->isTemporary()) {
 				continue;
 			}
-			dcpp::WindowParams params;
 			params["Path"] = dcpp::WindowParam(ss(text->path()), dcpp::WindowParam::FLAG_IDENTIFIES);
 			add(TextFrame::id, params);
 		} else if(auto* frame = qobject_cast<Frame*>(page)) {
-			const auto id = frame->frameId();
-			if(id == QLatin1String(FavHubsFrame::id) || id == QLatin1String(PublicHubsFrame::id) || id == QLatin1String(QueueFrame::id) ||
-				id == QLatin1String(FinishedFrame::idOf(false)) || id == QLatin1String(FinishedFrame::idOf(true)) ||
-				id == QLatin1String(ADLSearchFrame::id) || id == QLatin1String(NotepadFrame::id) || id == QLatin1String(SystemLogFrame::id) ||
-				id == QLatin1String(StatsFrame::id) || id == QLatin1String(UsersFrame::id))
+			const auto frameId = frame->frameId();
+			if(frameId == QLatin1String(FavHubsFrame::id) || frameId == QLatin1String(PublicHubsFrame::id) || frameId == QLatin1String(QueueFrame::id) ||
+				frameId == QLatin1String(FinishedFrame::idOf(false)) || frameId == QLatin1String(FinishedFrame::idOf(true)) ||
+				frameId == QLatin1String(ADLSearchFrame::id) || frameId == QLatin1String(NotepadFrame::id) || frameId == QLatin1String(SystemLogFrame::id) ||
+				frameId == QLatin1String(StatsFrame::id) || frameId == QLatin1String(UsersFrame::id))
 			{
-				add(ss(id), dcpp::WindowParams());
+				add(ss(frameId), dcpp::WindowParams());
 			}
 		}
 	}
+}
+
+void MainWindow::addRecent(QWidget* page) {
+	std::string id;
+	dcpp::WindowParams params;
+	if(windowParamsOf(page, id, params)) {
+		dcpp::WindowManager::getInstance()->addRecent(id, params);
+	}
+}
+
+void MainWindow::updateRecent(QWidget* page) {
+	std::string id;
+	dcpp::WindowParams params;
+	if(windowParamsOf(page, id, params)) {
+		dcpp::WindowManager::getInstance()->updateRecent(id, params);
+	}
+}
+
+void MainWindow::fillRecentsMenu(QMenu* menu) {
+	struct Kind {
+		std::string id;
+		QString text;
+		const char* icon;
+		const char* favoriteIcon;
+	};
+	const Kind kinds[] = {
+		{ dcpp::WindowManager::hub(), tr("Recent hubs"), "HubOn", "FavoriteHubs" },
+		{ "PM", tr("Recent PMs"), "UserOn", "FavoriteUserOn" },
+		{ FileListFrame::id, tr("Recent file lists"), "Directory", "FavoriteUserOn" },
+	};
+	auto* windows = dcpp::WindowManager::getInstance();
+	for(const auto& kind: kinds) {
+		auto* popup = menu->addMenu(resIcon(kind.icon), kind.text);
+		popup->setObjectName(qs(kind.id));
+		popup->addAction(resIcon("Settings"), tr("&Configure..."), this, [this, kind] { configureRecent(qs(kind.id), kind.text); });
+		popup->addSeparator();
+		const auto found = windows->getRecent().find(kind.id);
+		bool any = false;
+		if(found != windows->getRecent().end()) {
+			for(const auto& info: found->second) {
+				auto params = info.getParams();
+				const auto title = params.find("Title");
+				if(title == params.end() || title->second.content.empty()) {
+					continue;
+				}
+				any = true;
+				const auto id = kind.id;
+				const bool favorite = isFavoriteWindow(id, params);
+				params["Active"] = dcpp::WindowParam("1");
+				// A "&" in a title is not a shortcut.
+				auto* item = popup->addAction(qs(title->second.content).replace(QLatin1Char('&'), QStringLiteral("&&")));
+				if(favorite) {
+					item->setIcon(resIcon(kind.favoriteIcon));
+				}
+				connect(item, &QAction::triggered, this, [this, id, params] {
+					if(auto* page = openFromParams(this, id, params)) {
+						showPage(page);
+					}
+				});
+			}
+		}
+		if(!any) {
+			popup->addAction(tr("(No recent item found)"))->setEnabled(false);
+		}
+	}
+}
+
+void MainWindow::configureRecent(const QString& id, const QString& title) {
+	auto* windows = dcpp::WindowManager::getInstance();
+	bool ok = false;
+	const int max = QInputDialog::getInt(this, title, tr("Maximum number of recent items to save"),
+		static_cast<int>(windows->getMaxRecentItems(ss(id))), 0, 1000, 1, &ok);
+	if(!ok) {
+		return;
+	}
+	QMessageBox::information(this, title, tr("%1 recent items will be saved from now on.").arg(max));
+	windows->setMaxRecentItems(ss(id), static_cast<unsigned>(max));
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
@@ -1433,6 +1609,7 @@ void MainWindow::initToolbar() {
 	toolbar->addButton(QStringLiteral("OpenFL"), resIcon("OpenFileList"), tr("Open file list..."), [this] { chooseFileList(); });
 	toolbar->addButton(QStringLiteral("OpenOwnFL"), resIcon("OpenOwnFileList"), tr("Open own list"), [this] { openOwnList(); });
 	toolbar->addButton(QStringLiteral("Refresh"), resIcon("Refresh"), tr("Refresh file list"), [this] { refreshShare(); });
+	toolbar->addButton(QStringLiteral("Recents"), resIcon("Recents"), tr("Recent windows"), nullptr, false, [this](QMenu* menu) { fillRecentsMenu(menu); });
 	toolbar->addButton(QStringLiteral("Settings"), resIcon("Settings"), tr("Settings"), [this] { openSettings(); });
 	frameButton(NotepadFrame::id, "Notepad", tr("Notepad"));
 	frameButton(StatsFrame::id, "NetStats", tr("Network Statistics"));
@@ -1614,6 +1791,12 @@ void MainWindow::keyReleaseEvent(QKeyEvent* event) {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+	if(watched == statusBar() && event->type() == QEvent::MouseButtonDblClick &&
+		!statusBar()->childAt(static_cast<QMouseEvent*>(event)->position().toPoint()))
+	{
+		openLocalFile(qs(dcpp::Util::validateFileName(dcpp::LogManager::getInstance()->getPath(dcpp::LogManager::SYSTEM))));
+		return true;
+	}
 	if(watched == menuBar() && menuTemporary && event->type() == QEvent::FocusOut) {
 		QTimer::singleShot(0, this, &MainWindow::hideTemporaryMenu);
 	}

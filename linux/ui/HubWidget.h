@@ -120,6 +120,7 @@ private Q_SLOTS:
 	void onState(nox::HubSession::State state, const QString& text);
 	void onInfo(const QString& name, const QString& description);
 	void onChat(const nox::ChatLine& line);
+	void addLine(const ChatLine& line);
 	void onUsers(const QVector<nox::UserOp>& operations);
 	void onPassword();
 	void onReturn();

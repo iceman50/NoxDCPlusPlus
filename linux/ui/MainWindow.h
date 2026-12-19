@@ -7,8 +7,7 @@
  * (at your option) any later version.
  */
 
-// The main window: a tab for each hub and each private chat, the log of the core below, and the totals in the status
-// bar.
+// The main window: a tab for each hub, private chat and window of the program, and the totals in the status bar.
 
 #pragma once
 
@@ -19,6 +18,7 @@
 #include <thread>
 #include <vector>
 
+#include <QDesktopServices>
 #include <QHash>
 #include <QMainWindow>
 #include <QString>
@@ -42,6 +42,7 @@ class FileListFrame;
 class Frame;
 class HubWidget;
 class MainToolBar;
+class MessageOutboxDialog;
 class PmWidget;
 class PrivateChats;
 class SearchFrame;
@@ -66,6 +67,8 @@ public:
 	/** Opens a search window for a kind of search (a SearchManager::TypeModes: a file hash for TYPE_TTH); `hub` is the hub
 	it is limited to (all the hubs for none). */
 	SearchFrame* openSearchFor(const QString& text, const QString& hub, int type);
+	/** View > Message outbox...: shows the window of the messages that wait to be sent (the one that is open, if any). */
+	MessageOutboxDialog* showOutbox();
 	/** Asks for the file list of a user (the folder `directory` is shown first when that is not empty); the window
 	opens when the list is there. For ourselves it opens at once. */
 	void requestFileList(const QString& cid, const QString& hub, const QString& nick, const QString& directory);
@@ -93,6 +96,8 @@ public:
 	/** Opens a file the way a double click in the Windows program does: the own file list and the file lists of users in
 	their window, anything else with the program the system has for it. */
 	void openLocalFile(const QString& path);
+	/** What opens a file that no window of the program takes (the desktop's program for it); the self-test puts its own. */
+	void setUrlOpener(std::function<void (const QUrl&)> opener) { urlOpener = std::move(opener); }
 	QVector<Frame*> frames() const;
 	/** The windows that were open when the program ended last time, in their order (the Windows program's start): hubs,
 	private chats, file lists, the windows of the View menu and text windows; the one that was in front is in front. */
@@ -212,6 +217,12 @@ private:
 	through (none for a direct channel). */
 	void showPrivate(HubWidget* source, const PmEvent& event);
 	void rememberWindows();
+	/** The button "Recent windows": the hubs, private chats and file lists that were open before. */
+	void fillRecentsMenu(QMenu* menu);
+	void configureRecent(const QString& id, const QString& title);
+	/** A window of a kind that is listed in the recent ones was opened (or changed its name). */
+	void addRecent(QWidget* page);
+	void updateRecent(QWidget* page);
 	void initTray();
 	void fillTrayMenu();
 	void windowMinimized();
@@ -241,6 +252,11 @@ private:
 	QStringList logLines;
 	/** The items of the View menu that open a window, by the id of the window (checked while it is open). */
 	QHash<QString, QAction*> viewActions;
+	/** The status of the user, as the Windows status bar has it: available or away (a double click switches). */
+	std::function<void (const QUrl&)> urlOpener = [](const QUrl& url) { QDesktopServices::openUrl(url); };
+	ClickLabel* awayLabel;
+	bool away = false;
+	void updateAwayStatus();
 	QLabel* hubsLabel;
 	QLabel* shareLabel;
 	ClickLabel* downLabel;

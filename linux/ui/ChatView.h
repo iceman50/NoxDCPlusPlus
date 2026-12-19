@@ -34,6 +34,8 @@ public:
 
 	/** A block of HTML (a line a window made itself) after the others; the view stays at the end when it was there. */
 	void addHtml(const QString& html);
+	/** The last `lines` lines of a log file, as the chat of a window starts (the file may not be there). */
+	void addLogTail(const QString& path, int lines);
 	/** The most lines the view keeps (the older ones go). */
 	void setMaxLines(int lines);
 	/** The text as HTML, with the addresses that the program can open made into links (and line breaks made `<br>`). */

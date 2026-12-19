@@ -11,10 +11,12 @@
 
 #include "LinkActions.h"
 
+#include <algorithm>
 #include <memory>
 
 #include <QContextMenuEvent>
 #include <QDateTime>
+#include <QFile>
 #include <QMenu>
 #include <QRegularExpression>
 #include <QScrollBar>
@@ -144,6 +146,30 @@ void ChatView::addHtml(const QString& html) {
 	append(html);
 	if(atEnd) {
 		bar->setValue(bar->maximum());
+	}
+}
+
+void ChatView::addLogTail(const QString& path, int lines) {
+	if(lines <= 0 || path.isEmpty()) {
+		return;
+	}
+	QFile file(path);
+	if(!file.open(QIODevice::ReadOnly)) {
+		return;
+	}
+	// Only the end of a big log is read, as in the Windows program (32 KB).
+	constexpr qint64 maxBytes = 32 * 1024;
+	if(file.size() > maxBytes) {
+		file.seek(file.size() - maxBytes + 1);
+	}
+	auto text = QString::fromUtf8(file.read(maxBytes));
+	auto all = text.split(QRegularExpression(QStringLiteral("\\r?\\n")));
+	// The file ends with a line break: the last item is empty.
+	if(!all.isEmpty() && all.last().isEmpty()) {
+		all.removeLast();
+	}
+	for(int i = std::max<int>(0, static_cast<int>(all.size()) - lines); i < all.size(); ++i) {
+		addHtml(QStringLiteral("<span style=\"white-space:pre-wrap\">") + all.at(i).toHtmlEscaped() + QStringLiteral("</span>"));
 	}
 }
 

@@ -17,6 +17,7 @@
 #include "PrivateChats.h"
 #include "UserCommands.h"
 #include "UserMenu.h"
+#include "settings/Icons.h"
 
 #include <QDateTime>
 #include <QHBoxLayout>
@@ -40,6 +41,8 @@ PmWidget::PmWidget(const QString& cid, const QString& hub, const QString& nick, 
 	header->setTextFormat(Qt::PlainText);
 	header->setWordWrap(true);
 	chat = new ChatView(this);
+	// The window starts with the last lines of the log of the chat.
+	chat->addLogTail(PrivateChats::logPath(cid, nick, hub), dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::PM_LAST_LOG_LINES));
 	chat->setMenuFiller([this](QMenu* menu) {
 		addSearchMenu(menu, chat->searchText(), info.hub.isEmpty() ? hubUrl : info.hub,
 			[this](const QString& what, int type, const QString& where) { Q_EMIT searchTextRequested(what, type, where); });
@@ -60,6 +63,11 @@ PmWidget::PmWidget(const QString& cid, const QString& hub, const QString& nick, 
 	layout->addWidget(input);
 
 	connect(input, &QLineEdit::returnPressed, this, &PmWidget::onReturn);
+	typingTimer = new QTimer(this);
+	typingTimer->setSingleShot(true);
+	connect(typingTimer, &QTimer::timeout, this, [this] { updateTyping(false); });
+	connect(input, &QLineEdit::textEdited, this, [this] { updateTyping(); });
+	input->installEventFilter(this);
 	connect(chat, &QTextBrowser::anchorClicked, this, &PmWidget::linkActivated);
 	connect(directButton, &QPushButton::clicked, this, &PmWidget::openDirect);
 
@@ -74,6 +82,9 @@ PmWidget::~PmWidget() = default;
 
 QString PmWidget::summary() const {
 	QStringList parts;
+	if(remoteTyping) {
+		parts << tr("User is typing...");
+	}
 	if(!info.online) {
 		parts << tr("Offline: messages cannot be sent until the user is back in one of your hubs");
 	} else if(info.direct) {
@@ -99,6 +110,10 @@ void PmWidget::refresh() {
 	}
 	// A chat goes on in the hub the user is in now.
 	if(info.online && !info.hub.isEmpty()) {
+		// Messages that wait for a direct channel wait for the one with the hub they were typed for.
+		if(hubUrl.compare(info.hub, Qt::CaseInsensitive) != 0) {
+			requireDirect = false;
+		}
 		hubUrl = info.hub;
 	}
 
@@ -106,8 +121,16 @@ void PmWidget::refresh() {
 	if(info.direct && !wasDirect) {
 		note(ChatLine::Status, tr("A direct encrypted channel is open: the messages do not go through a hub."));
 		directAttemptStarted = 0;
+		// From now on a message to the user, when offline, waits for the channel instead of going through a hub.
+		requireDirect = true;
+		localTyping = false;
+		remoteTyping = false;
+		updateTyping();
+		sendSeenIfActive();
 	} else if(!info.direct && wasDirect) {
 		note(ChatLine::Status, tr("The direct channel is closed: the messages go through the hub again."));
+		localTyping = false;
+		remoteTyping = false;
 	} else if(directAttemptStarted != 0 && !info.direct && QDateTime::currentMSecsSinceEpoch() - directAttemptStarted > 30000) {
 		note(ChatLine::Error, tr("The direct channel could not be opened: no answer in 30 seconds."));
 		directAttemptStarted = 0;
@@ -123,6 +146,7 @@ void PmWidget::refresh() {
 }
 
 void PmWidget::fillTabMenu(QMenu* menu) {
+	menu->addAction(resIcon("TrayPM"), tr("Message outbox..."), this, &PmWidget::outboxRequested);
 	UserRow row;
 	row.cid = userCid;
 	row.nick = userNick;
@@ -156,6 +180,75 @@ void PmWidget::markRead() {
 		unreadCount = 0;
 		Q_EMIT changed();
 	}
+	sendSeenIfActive();
+}
+
+void PmWidget::peerEvent(PrivateChats::PeerEvent event) {
+	switch(event) {
+	case PrivateChats::PeerEvent::Seen:
+		++seens;
+		note(ChatLine::Status, tr("Message seen"));
+		break;
+	case PrivateChats::PeerEvent::TypingOn:
+		++typings;
+		remoteTyping = true;
+		break;
+	case PrivateChats::PeerEvent::TypingOff:
+		remoteTyping = false;
+		break;
+	case PrivateChats::PeerEvent::NoAutoConnect:
+		break;
+	case PrivateChats::PeerEvent::Quit:
+		remoteTyping = false;
+		note(ChatLine::Status, tr("User closed the private message window"));
+		break;
+	}
+	header->setText(userNick + QLatin1Char('\n') + summary());
+}
+
+void PmWidget::typeText(const QString& text) {
+	input->setFocus();
+	input->setText(text);
+	updateTyping();
+}
+
+void PmWidget::updateTyping(bool refreshTimeout) {
+	const bool ready = info.direct && PrivateChats::canSendInfo(userCid, info.hub.isEmpty() ? hubUrl : info.hub);
+	const bool typing = ready && refreshTimeout && !input->text().isEmpty() && input->hasFocus() && isVisible() && window()->isActiveWindow();
+	if(typing != localTyping) {
+		localTyping = typing;
+		PrivateChats::sendInfo(userCid, info.hub.isEmpty() ? hubUrl : info.hub, "TP", typing ? QStringLiteral("1") : QStringLiteral("0"));
+	}
+	if(typing) {
+		typingTimer->start(5000);
+	} else {
+		typingTimer->stop();
+	}
+}
+
+void PmWidget::sendSeenIfActive() {
+	if(seenPending && isVisible() && window()->isActiveWindow()) {
+		if(PrivateChats::sendInfo(userCid, info.hub.isEmpty() ? hubUrl : info.hub, "SN", QStringLiteral("1"))) {
+			seenPending = false;
+		}
+	}
+}
+
+bool PmWidget::eventFilter(QObject* watched, QEvent* event) {
+	if(watched == input) {
+		if(event->type() == QEvent::FocusOut) {
+			updateTyping(false);
+		} else if(event->type() == QEvent::FocusIn) {
+			sendSeenIfActive();
+			updateTyping();
+		}
+	}
+	return QWidget::eventFilter(watched, event);
+}
+
+void PmWidget::hideEvent(QHideEvent* event) {
+	updateTyping(false);
+	QWidget::hideEvent(event);
 }
 
 void PmWidget::add(const PmEvent& event) {
@@ -170,6 +263,11 @@ void PmWidget::add(const PmEvent& event) {
 	PrivateChats::log(event);
 	if(!event.line.mine) {
 		++unreadCount;
+		// The other client is told, over the direct channel, that the message was looked at.
+		if(event.direct) {
+			seenPending = true;
+			sendSeenIfActive();
+		}
 	}
 	if(event.direct) {
 		++directCount;
@@ -184,6 +282,15 @@ void PmWidget::note(ChatLine::Kind kind, const QString& text) {
 	Q_EMIT activity();
 }
 
+bool PmWidget::sendText(const QString& text) {
+	QString reason;
+	if(!PrivateChats::send(userCid, hubUrl, text, false, reason)) {
+		note(ChatLine::Error, reason);
+		return false;
+	}
+	return true;
+}
+
 void PmWidget::submit(const QString& text) {
 	input->setText(text);
 	onReturn();
@@ -191,10 +298,14 @@ void PmWidget::submit(const QString& text) {
 
 void PmWidget::onReturn() {
 	const QString line = input->take();
+	// The box is empty: the other client is told that the typing stopped.
+	updateTyping();
 	if(line.isEmpty()) {
 		return;
 	}
 	bool thirdPerson = false;
+	// The text is the output of a command (/me, /stats ...), not what was typed: no "user offline" question for it.
+	bool fromCommand = false;
 	QString text = line;
 	if(line.startsWith(QLatin1Char('/'))) {
 		QString cmd, param;
@@ -213,6 +324,7 @@ void PmWidget::onReturn() {
 			}
 			text = result.message;
 			thirdPerson = result.thirdPerson;
+			fromCommand = true;
 		} else if(is("clear")) {
 			const int keep = param.toInt();
 			if(keep <= 0) {
@@ -239,9 +351,16 @@ void PmWidget::onReturn() {
 		} else if(is("log")) {
 			Q_EMIT logRequested();
 			return;
+		} else if(is("outbox")) {
+			Q_EMIT outboxRequested();
+			return;
+		} else if(is("direct") || is("encrypted")) {
+			openDirect();
+			return;
 		} else if(is("help")) {
 			note(ChatLine::Status, tr("Keyboard commands:") + QLatin1Char('\n') + (param.compare(QLatin1String("brief"), Qt::CaseInsensitive) == 0
-				? ChatCommands::briefCommands() : ChatCommands::descriptiveCommands()));
+				? ChatCommands::briefCommands() + tr(", /direct, /encrypted, /outbox")
+				: ChatCommands::descriptiveCommands() + QLatin1Char('\n') + tr("/direct\n/encrypted\n\tStarts a direct encrypted communication channel to avoid spying on your private messages.\n/outbox\n\tShows the messages that are saved to be sent when the user is back, or the direct channel is open.")));
 			return;
 		} else if(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::SEND_UNKNOWN_COMMANDS)) {
 			text = line;
@@ -251,11 +370,42 @@ void PmWidget::onReturn() {
 		}
 	}
 
-	QString reason;
-	if(!PrivateChats::send(userCid, hubUrl, text, thirdPerson, reason)) {
-		note(ChatLine::Error, reason);
+	// What was sent comes back as any message of the chat does, and is shown then. What could not be sent stays in the
+	// box, to be sent when the way to the user is back.
+	if(!deliverText(text, thirdPerson, fromCommand)) {
+		input->setText(line);
 	}
-	// What was sent comes back as any message of the chat does, and is shown then.
+}
+
+bool PmWidget::deliverText(const QString& text, bool thirdPerson, bool fromCommand) {
+	const auto now = PrivateChats::peer(userCid, hubUrl);
+	// Having asked for a direct channel with an NMDC user, nothing goes through the hub until that succeeds or fails.
+	if(now.nmdc && directAttemptStarted != 0 && !now.direct) {
+		note(ChatLine::Status, tr("Waiting for the direct encrypted channel; the message was not sent"));
+		return false;
+	}
+	if(!fromCommand && !now.online && !now.direct && !PrivateChats::outboxEnabled()) {
+		note(ChatLine::Error, tr("User offline: Enable offline messages in View > Message outbox to save this message for later."));
+		return false;
+	}
+	const auto delivery = PrivateChats::deliver(userCid, hubUrl, text, thirdPerson, requireDirect);
+	switch(delivery.kind) {
+	case PrivateChats::Delivery::Kind::Sent:
+		return true;
+	case PrivateChats::Delivery::Kind::Queued:
+		note(ChatLine::Status, (delivery.direct
+			? tr("Message queued locally (#%1). Waiting for a direct encrypted channel; manage it in View > Message outbox.")
+			: tr("Message queued locally (#%1). Waiting for the original hub route; manage it in View > Message outbox.")).arg(delivery.id));
+		return true;
+	case PrivateChats::Delivery::Kind::Failed:
+		break;
+	}
+	if(!delivery.reason.isEmpty()) {
+		note(ChatLine::Error, delivery.reason);
+	}
+	note(ChatLine::Error, fromCommand ? tr("The message could not be sent because the active route changed.")
+		: tr("The message could not be sent or queued. It is still in the input box."));
+	return false;
 }
 
 } // namespace nox

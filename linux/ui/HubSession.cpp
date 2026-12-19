@@ -401,6 +401,24 @@ QString HubSession::logPath(bool status) const {
 	return qs(Util::validateFileName(LogManager::getInstance()->getPath(status ? LogManager::STATUS : LogManager::CHAT, params)));
 }
 
+bool HubSession::logsMainChat() const {
+	return static_cast<bool>(client->get(HubSettings::LogMainChat));
+}
+
+void HubSession::setLogMainChat(bool on) {
+	client->get(HubSettings::LogMainChat) = on;
+}
+
+void HubSession::log(bool status, const QString& text) const {
+	const auto message = ss(text);
+	ParamMap params;
+	params["message"] = [&message, status] { return status ? message : Text::toDOS(message); };
+	client->getHubIdentity().getParams(params, "hub", false);
+	params["hubURL"] = [this] { return client->getHubUrl(); };
+	client->getMyIdentity().getParams(params, "my", true);
+	LogManager::getInstance()->log(status ? LogManager::STATUS : LogManager::CHAT, params);
+}
+
 void HubSession::post(std::function<void ()> work) {
 	QMetaObject::invokeMethod(this, std::move(work), Qt::QueuedConnection);
 }

@@ -86,9 +86,14 @@ void Smoke::poll() {
 			chat = window->openPrivate(user->cid, hub->url(), user->nick);
 		}
 		const bool wantsChat = !options.peer.isEmpty() || !options.menuNick.isEmpty() || options.direct || !options.pm.isEmpty()
-			|| !options.expect.isEmpty() || !options.reply.isEmpty();
+			|| !options.expect.isEmpty() || !options.reply.isEmpty() || !options.type.isEmpty();
 		if(wantsChat && !chat) {
 			return;
+		}
+		// A chat that is to be answered or typed in is looked at, as a user would: that is when the other client is
+		// told that its messages were seen and that this user is typing.
+		if(chat && (options.direct || !options.reply.isEmpty() || !options.type.isEmpty())) {
+			window->showPage(chat);
 		}
 		step = 1;
 	}
@@ -145,6 +150,12 @@ void Smoke::poll() {
 		step = 6;
 	}
 	if(step == 6) {
+		// Typing, without sending: the other client is told over a direct channel.
+		if(!options.type.isEmpty() && !typed) {
+			typed = true;
+			chat->typeText(options.type);
+			return;
+		}
 		if(!options.listNick.isEmpty() && !pollList()) {
 			return;
 		}
@@ -356,6 +367,8 @@ void Smoke::finish(bool ok, const QString& why) {
 			chat[QStringLiteral("unread")] = each->unread();
 			chat[QStringLiteral("direct")] = each->peer().direct;
 			chat[QStringLiteral("directMessages")] = each->directMessages();
+			chat[QStringLiteral("typingEvents")] = each->typingEvents();
+			chat[QStringLiteral("seenEvents")] = each->seenEvents();
 			chat[QStringLiteral("summary")] = each->summary();
 			chat[QStringLiteral("chat")] = QJsonArray::fromStringList(each->chatText().split(QLatin1Char('\n')));
 			chats.append(chat);

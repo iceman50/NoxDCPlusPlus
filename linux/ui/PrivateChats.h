@@ -57,10 +57,41 @@ public:
 	window shows nothing before it does. False, with the reason, when it could not be sent. */
 	static bool send(const QString& cid, const QString& hub, const QString& text, bool thirdPerson, QString& reason);
 
+	/** What became of a message that was typed in a chat. */
+	struct Delivery {
+		enum class Kind {
+			/** It could not be sent or saved: `reason` says why. */
+			Failed,
+			/** It went to the user, over a direct channel or through a hub. */
+			Sent,
+			/** It was saved in the message outbox, to be sent when the route is ready: `id` is its number. */
+			Queued
+		};
+		Kind kind = Kind::Failed;
+		qint64 id = 0;
+		/** Queued: it waits for a direct encrypted channel, not for the hub. */
+		bool direct = false;
+		QString reason;
+	};
+	/** Sends what was typed, or saves it in the message outbox (when that is switched on) while the user is offline, or
+	while the direct channel that the chat had is not open: the same decisions as the Windows program. `requireDirect`:
+	the chat has had a direct channel, so a message to the user while offline waits for one. */
+	static Delivery deliver(const QString& cid, const QString& hub, const QString& text, bool thirdPerson, bool requireDirect);
+	/** Whether offline messages are switched on (View > Message outbox). */
+	static bool outboxEnabled();
+
 	/** Asks for a direct encrypted channel to the user (CCPM), so that the messages do not go through a hub. This only
 	starts it: it is open when peer().direct says so. False, with the reason, when it cannot be tried (the user is
 	offline or does not support it, or it is switched off in the settings). */
 	static bool openDirect(const QString& cid, const QString& hub, QString& reason);
+
+	/** What the other client tells over a direct channel besides messages (private message information, CPMI). */
+	enum class PeerEvent { Seen, TypingOn, TypingOff, NoAutoConnect, Quit };
+	/** Whether the direct channel to the user in this hub can carry private message information. */
+	static bool canSendInfo(const QString& cid, const QString& hub);
+	/** Tells the other client something: "TP" "1"/"0" (typing), "SN" "1" (the messages were seen). False when there is no
+	channel that does it. */
+	static bool sendInfo(const QString& cid, const QString& hub, const char* name, const QString& value);
 
 	/** Tells that the window of this user was opened or closed. Closing it also closes the direct channel to the user. */
 	void setOpen(const QString& cid, bool open);
@@ -73,6 +104,8 @@ public:
 Q_SIGNALS:
 	/** A message over a direct channel, from any user (or the user's own, sent that way). */
 	void direct(const nox::PmEvent& event);
+	/** The other client told something over a direct channel (the window of that user is open). */
+	void peerEvent(const QString& cid, nox::PrivateChats::PeerEvent event);
 
 private:
 	class Listener;

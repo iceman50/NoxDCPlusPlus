@@ -95,6 +95,8 @@ struct PeerInfo {
 	bool online = false;
 	/** A direct channel to the user is open, so that a message does not go through a hub. */
 	bool direct = false;
+	/** An NMDC user (no direct channel is queued for these, and one that was asked for is waited for). */
+	bool nmdc = false;
 };
 
 /** What a user's menu needs to know. */

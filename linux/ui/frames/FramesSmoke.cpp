@@ -20,6 +20,7 @@
 #include "ADLSearchFrame.h"
 #include "ChatInput.h"
 #include "ChatView.h"
+#include "ClickLabel.h"
 #include "Convert.h"
 #include "Core.h"
 #include "FavHubProperties.h"
@@ -30,7 +31,9 @@
 #include "HubWidget.h"
 #include "ListFilter.h"
 #include "MainWindow.h"
+#include "MessageOutboxDialog.h"
 #include "PmWidget.h"
+#include "PrivateChats.h"
 #include "PublicHubsFrame.h"
 #include "QueueFrame.h"
 #include "SearchFrame.h"
@@ -58,6 +61,8 @@
 #include <QInputDialog>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QGuiApplication>
 #include <QElapsedTimer>
@@ -90,6 +95,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 
 #include <dcpp/connection/ThrottleManager.h>
 #include <dcpp/connection/socket/Socket.h>
@@ -101,6 +107,8 @@
 #include <dcpp/modules/ADLSearch.h>
 #include <dcpp/modules/FinishedItem.h>
 #include <dcpp/modules/FinishedManager.h>
+#include <dcpp/private_chat/MessageOutboxManager.h>
+#include <dcpp/recents/WindowManager.h>
 #include <dcpp/queue/QueueManager.h>
 #include <dcpp/search/SearchManager.h>
 #include <dcpp/settings/SettingsManager.h>
@@ -756,8 +764,10 @@ void queueSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 	frame->flush();
 	report.check(QStringLiteral("queue: the status bar counts them"), frame->statusText(2) == QStringLiteral("Files: %1").arg(inQueue), frame->statusText(2));
 	report.check(QStringLiteral("queue: and their sizes"), frame->statusText(3).startsWith(QStringLiteral("Size: ")) && frame->totalSize() >= 1000 + 2048 + 3072 + 4096, frame->statusText(3));
-	report.check(QStringLiteral("queue: nothing is chosen, so the toolbar is off"), !frame->toolBar()->actions().isEmpty()
-		&& std::none_of(frame->toolBar()->actions().begin(), frame->toolBar()->actions().end(), [](QAction* a) { return a->isEnabled(); }));
+	// actions() gives a list by value: the two ends of a range must come from the same one.
+	const auto buttons = frame->toolBar()->actions();
+	report.check(QStringLiteral("queue: nothing is chosen, so the toolbar is off"), !buttons.isEmpty()
+		&& std::none_of(buttons.begin(), buttons.end(), [](QAction* a) { return a->isEnabled(); }));
 
 	// The tree: one root for what the folders share, a node for each part below.
 	const auto texts = frame->dirTexts();
@@ -772,7 +782,10 @@ void queueSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 	frame->flush();
 	report.check(QStringLiteral("queue: the status bar counts what is shown"), frame->statusText(0) == QStringLiteral("Items: 2") && frame->statusText(1) == QStringLiteral("Size: %1").arg(QString::fromStdString(dcpp::Util::formatBytes(2048 + 3072))),
 		frame->statusText(0) + QLatin1Char('|') + frame->statusText(1));
-	report.check(QStringLiteral("queue: the toolbar is on for the chosen folder"), std::all_of(frame->toolBar()->actions().begin(), frame->toolBar()->actions().end(), [](QAction* a) { return a->isEnabled(); }));
+	report.check(QStringLiteral("queue: the toolbar is on for the chosen folder"), [&] {
+		const auto now = frame->toolBar()->actions();
+		return std::all_of(now.begin(), now.end(), [](QAction* a) { return a->isEnabled(); });
+	}());
 
 	// What a file says about itself.
 	report.check(QStringLiteral("queue: the size and the exact size"), cell(frame, QStringLiteral("two.bin"), 2) == QString::fromStdString(dcpp::Util::formatBytes(2048))
@@ -2530,7 +2543,7 @@ void toolbarSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 		settings->get(dcpp::SettingsManager::TOOLBAR) == "PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Recents,,Settings,Experimental,Notepad,,Plugins,,CSHelp",
 		qs(settings->get(dcpp::SettingsManager::TOOLBAR)));
 	report.check(QStringLiteral("toolbar: it shows the buttons of the windows there are, with the separators between the groups"),
-		joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Settings,Notepad"), joined(toolbar->shown()));
+		joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Recents,,Settings,Notepad"), joined(toolbar->shown()));
 	report.check(QStringLiteral("toolbar: it is in view, with the icons of the size setting"),
 		toolbar->isVisible() && toolbar->iconSize().width() == settings->get(dcpp::SettingsManager::TOOLBAR_SIZE), QString::number(toolbar->iconSize().width()));
 	report.check(QStringLiteral("toolbar: the buttons have icons and say what they are"),
@@ -2678,7 +2691,7 @@ void toolbarSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 		toolbar->customize();
 		report.check(QStringLiteral("toolbar: the customizing dialog came up"), *polls == -1);
 		report.check(QStringLiteral("toolbar: what it does shows at once (a button moved, one taken and put back after another)"),
-			joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,Search,,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,,Settings,Refresh,Notepad"), joined(toolbar->shown()));
+			joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,Search,,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,,Recents,,Settings,Refresh,Notepad"), joined(toolbar->shown()));
 		const auto saved = qs(settings->get(dcpp::SettingsManager::TOOLBAR)).split(QLatin1Char(','));
 		report.check(QStringLiteral("toolbar: and is saved, with the buttons of windows that are not here yet kept"),
 			saved.contains(QStringLiteral("Users")) && saved.contains(QStringLiteral("ADLSearch")) && saved.contains(QStringLiteral("Stats")) && saved.contains(QStringLiteral("CSHelp"))
@@ -2702,7 +2715,7 @@ void toolbarSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 		}, resetPolls);
 		toolbar->customize();
 		report.check(QStringLiteral("toolbar: Reset brings the layout of the Windows program back"),
-			joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Settings,Notepad"), joined(toolbar->shown()));
+			joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Recents,,Settings,Notepad"), joined(toolbar->shown()));
 		report.check(QStringLiteral("toolbar: the ids that no button has stay in the layout after it was changed"), qs(settings->get(dcpp::SettingsManager::TOOLBAR)).contains(QStringLiteral("Users")), qs(settings->get(dcpp::SettingsManager::TOOLBAR)));
 		const std::string windowsLayout = "PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Recents,,Settings,Experimental,Notepad,,Plugins,,CSHelp";
 		settings->set(dcpp::SettingsManager::TOOLBAR, windowsLayout);
@@ -2981,7 +2994,7 @@ void viewItemsSection(MainWindow* window, Report& report) {
 	const auto texts = actionTexts(view);
 	bool all = true;
 	for(const auto* wanted : { "Public Hubs", "Favorite Hubs", "Users", "Download Queue", "Finished Downloads", "Finished Uploads", "Search", "ADL Search",
-		"Notepad", "System Log", "Network Statistics", "Indexing progress", "Menu bar", "Toolbar", "Transfer view", "Status bar" }) {
+		"Message outbox...", "Notepad", "System Log", "Network Statistics", "Indexing progress", "Menu bar", "Toolbar", "Transfer view", "Status bar" }) {
 		all = all && texts.contains(QString::fromLatin1(wanted));
 	}
 	report.check(QStringLiteral("view menu: it has the items of the Windows program"), all, texts.join(QStringLiteral(" | ")));
@@ -3653,10 +3666,535 @@ void chatSearchSection(MainWindow* window, HubWidget* hub, Report& report) {
 	QObject::connect(hub, &HubWidget::searchTextRequested, window, [window](const QString& text, int type, const QString& url) { window->openSearchFor(text, url, type); });
 }
 
+/** The state of the user (away or available) in the status bar, the away message for a private chat that a message opened, the
+double click on the message of the status bar, and the last lines of the log of a private chat. */
+void awaySection(MainWindow* window, HubWidget* hub, Report& report) {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	auto* label = window->findChild<ClickLabel*>(QStringLiteral("awayLabel"));
+	report.check(QStringLiteral("away: the status bar has the cell of the state"), label != nullptr);
+	if(!label) {
+		return;
+	}
+	const bool popup = settings->get(dcpp::SettingsManager::POPUP_PMS);
+	settings->set(dcpp::SettingsManager::POPUP_PMS, true);
+	hub->submit(QStringLiteral("/back"));
+	report.check(QStringLiteral("away: the cell says available"), waitFor([&] { return label->toolTip().contains(QStringLiteral("Available")); }, 3000), label->toolTip());
+
+	hub->submit(QStringLiteral("/away smokeaway"));
+	report.check(QStringLiteral("away: /away puts the cell on away"), waitFor([&] { return label->toolTip().contains(QStringLiteral("Away")); }, 3000), label->toolTip());
+	QMouseEvent twice(QEvent::MouseButtonDblClick, QPointF(4, 4), QPointF(label->mapToGlobal(QPoint(4, 4))), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+	QApplication::sendEvent(label, &twice);
+	report.check(QStringLiteral("away: a double click on it makes the user available"), !dcpp::Util::getAway() && waitFor([&] { return label->toolTip().contains(QStringLiteral("Available")); }, 3000), label->toolTip());
+	QApplication::sendEvent(label, &twice);
+	report.check(QStringLiteral("away: and another one away again"), dcpp::Util::getAway() && waitFor([&] { return label->toolTip().contains(QStringLiteral("Away")); }, 3000), label->toolTip());
+	dcpp::Util::setAwayMessage("smokeaway");
+
+	// A message from a user who has no window opens one and is answered, once, with the away message.
+	hub->submit(QStringLiteral("!join Alice"));
+	report.check(QStringLiteral("away: a user joins"), waitFor([&] { return hub->users()->findByNick(QStringLiteral("Alice")) != nullptr; }, 5000));
+	hub->submit(QStringLiteral("!pm Alice hello there"));
+	PmWidget* alice = nullptr;
+	report.check(QStringLiteral("away: the message opens a private chat"), waitFor([&] {
+		for(auto* each : window->privateChats()) {
+			if(each->nick() == QStringLiteral("Alice")) {
+				alice = each;
+			}
+		}
+		return alice != nullptr;
+	}, 5000));
+	if(alice) {
+		report.check(QStringLiteral("away: which answers with the away message"), waitFor([&] { return alice->chatText().contains(QStringLiteral("smokeaway")); }, 5000), alice->chatText());
+		hub->submit(QStringLiteral("!pm Alice and again"));
+		waitFor([&] { return alice->chatText().contains(QStringLiteral("and again")); }, 5000);
+		const auto until = QDateTime::currentMSecsSinceEpoch() + 300;
+		while(QDateTime::currentMSecsSinceEpoch() < until) {
+			QApplication::processEvents(QEventLoop::AllEvents, 20);
+		}
+		report.check(QStringLiteral("away: but only once"), alice->chatText().count(QStringLiteral("smokeaway")) == 1, alice->chatText());
+
+		// What the other client tells over a direct channel (the real thing is tried by pm_trial.py with two programs).
+		alice->peerEvent(PrivateChats::PeerEvent::TypingOn);
+		report.check(QStringLiteral("private chat: the header says that the user is typing"), alice->isRemoteTyping() && alice->summary().contains(QStringLiteral("User is typing...")), alice->summary());
+		alice->peerEvent(PrivateChats::PeerEvent::TypingOff);
+		report.check(QStringLiteral("private chat: and that it stopped"), !alice->isRemoteTyping() && !alice->summary().contains(QStringLiteral("User is typing...")), alice->summary());
+		alice->peerEvent(PrivateChats::PeerEvent::Seen);
+		report.check(QStringLiteral("private chat: a message that was seen is said so"), alice->chatText().contains(QStringLiteral("Message seen")) && alice->seenEvents() == 1);
+		alice->typeText(QStringLiteral("not sent"));
+		report.check(QStringLiteral("private chat: typing is not told when there is no direct channel"), !alice->isLocalTyping());
+		alice->peerEvent(PrivateChats::PeerEvent::Quit);
+		report.check(QStringLiteral("private chat: the user closing the window is said so"), alice->chatText().contains(QStringLiteral("User closed the private message window")));
+
+		// The log of the chat: a window opened later starts with its last lines.
+		const auto cid = alice->cid();
+		const auto where = alice->hub();
+		const auto file = settings->get(dcpp::SettingsManager::LOG_FILE_PRIVATE_CHAT);
+		const int lastLines = settings->get(dcpp::SettingsManager::PM_LAST_LOG_LINES);
+		settings->set(dcpp::SettingsManager::LOG_FILE_PRIVATE_CHAT, "smoke-pm-chat.log");
+		const auto path = PrivateChats::logPath(cid, QStringLiteral("Alice"), where);
+		closeFrameTab(window, alice);
+		QFile out(path);
+		if(out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+			out.write("[2026-01-01 10:00:00] <Alice> first words\r\n[2026-01-01 10:00:01] <Alice> second words\r\n[2026-01-01 10:00:02] <Alice> third words\r\n");
+			out.close();
+		}
+		settings->set(dcpp::SettingsManager::PM_LAST_LOG_LINES, 2);
+		auto* again = window->openPrivate(cid, where, QStringLiteral("Alice"));
+		const auto shown = again ? again->chatText() : QString();
+		report.check(QStringLiteral("private log: a window starts with the last lines of the log, as many as the setting says"),
+			again && shown.contains(QStringLiteral("second words")) && shown.contains(QStringLiteral("third words")) && !shown.contains(QStringLiteral("first words")), shown);
+		if(again) {
+			closeFrameTab(window, again);
+		}
+		QFile::remove(path);
+		settings->set(dcpp::SettingsManager::LOG_FILE_PRIVATE_CHAT, file);
+		settings->set(dcpp::SettingsManager::PM_LAST_LOG_LINES, lastLines);
+	}
+	hub->submit(QStringLiteral("!part Alice"));
+	hub->submit(QStringLiteral("/back"));
+	report.check(QStringLiteral("away: /back ends it"), waitFor([&] { return !dcpp::Util::getAway(); }, 3000));
+
+	// A double click on the message of the status bar opens the system log file.
+	QUrl opened;
+	window->setUrlOpener([&opened](const QUrl& url) { opened = url; });
+	QMouseEvent bar(QEvent::MouseButtonDblClick, QPointF(2, 2), QPointF(window->statusBar()->mapToGlobal(QPoint(2, 2))), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+	QApplication::sendEvent(window->statusBar(), &bar);
+	window->setUrlOpener([](const QUrl& url) { QDesktopServices::openUrl(url); });
+	const auto systemLog = qs(dcpp::Util::validateFileName(dcpp::LogManager::getInstance()->getPath(dcpp::LogManager::SYSTEM)));
+	report.check(QStringLiteral("status bar: a double click on its message opens the system log file"), opened.toLocalFile() == systemLog, opened.toString() + QLatin1Char(' ') + systemLog);
+	settings->set(dcpp::SettingsManager::POPUP_PMS, popup);
+}
+
+/** What a log file holds (nothing when it is not there). */
+QString logFileText(const QString& path) {
+	QFile file(path);
+	return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+}
+
+/** The logs of a hub: its chat, its status messages, and the last lines of the log when a window opens. */
+void hubLogSection(MainWindow* window, HubWidget* hub, Report& report) {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	const auto chatFile = settings->get(dcpp::SettingsManager::LOG_FILE_MAIN_CHAT);
+	const auto statusFile = settings->get(dcpp::SettingsManager::LOG_FILE_STATUS);
+	const bool logMain = settings->get(dcpp::SettingsManager::LOG_MAIN_CHAT);
+	const bool logStatus = settings->get(dcpp::SettingsManager::LOG_STATUS_MESSAGES);
+	const bool inChat = settings->get(dcpp::SettingsManager::STATUS_IN_CHAT);
+	const int lastLines = settings->get(dcpp::SettingsManager::HUB_LAST_LOG_LINES);
+	settings->set(dcpp::SettingsManager::LOG_FILE_MAIN_CHAT, "smoke-hub-chat.log");
+	settings->set(dcpp::SettingsManager::LOG_FILE_STATUS, "smoke-hub-status.log");
+	auto* session = hub->session();
+	const auto chatPath = session->logPath(false);
+	const auto statusPath = session->logPath(true);
+	QFile::remove(chatPath);
+	QFile::remove(statusPath);
+	settings->set(dcpp::SettingsManager::LOG_MAIN_CHAT, true);
+	settings->set(dcpp::SettingsManager::LOG_STATUS_MESSAGES, true);
+	settings->set(dcpp::SettingsManager::STATUS_IN_CHAT, true);
+	session->setLogMainChat(true);
+
+	hub->submit(QStringLiteral("loglineone"));
+	report.check(QStringLiteral("hub log: what is said in the chat is in the log of the chat, with the nick"),
+		waitFor([&] { return logFileText(chatPath).contains(QStringLiteral("loglineone")); }, 5000), logFileText(chatPath));
+	report.check(QStringLiteral("hub log: as the chat shows it"), logFileText(chatPath).contains(QStringLiteral("<") + session->myNick() + QStringLiteral("> loglineone")),
+		logFileText(chatPath));
+
+	hub->note(ChatLine::Status, QStringLiteral("statusone"));
+	report.check(QStringLiteral("hub log: a status message is in the status log"), logFileText(statusPath).contains(QStringLiteral("statusone")), logFileText(statusPath));
+	report.check(QStringLiteral("hub log: and, as it is in the chat, in the chat log with the stars"), logFileText(chatPath).contains(QStringLiteral("*** statusone")), logFileText(chatPath));
+
+	// Without "View status messages in chat" a status message is in the status log only.
+	settings->set(dcpp::SettingsManager::STATUS_IN_CHAT, false);
+	hub->note(ChatLine::Status, QStringLiteral("statustwo"));
+	report.check(QStringLiteral("hub log: with the setting off a status message is not in the chat"), !hub->chatText().contains(QStringLiteral("statustwo")), hub->chatText());
+	report.check(QStringLiteral("hub log: nor in the chat log, but still in the status log"),
+		!logFileText(chatPath).contains(QStringLiteral("statustwo")) && logFileText(statusPath).contains(QStringLiteral("statustwo")));
+	settings->set(dcpp::SettingsManager::STATUS_IN_CHAT, true);
+
+	session->setLogMainChat(false);
+	hub->submit(QStringLiteral("loglinetwo"));
+	report.check(QStringLiteral("hub log: a hub whose chat is not logged writes nothing (the chat shows it)"),
+		waitFor([&] { return hub->chatText().contains(QStringLiteral("loglinetwo")); }, 5000) && !logFileText(chatPath).contains(QStringLiteral("loglinetwo")));
+	settings->set(dcpp::SettingsManager::LOG_STATUS_MESSAGES, false);
+	hub->note(ChatLine::Status, QStringLiteral("statusthree"));
+	report.check(QStringLiteral("hub log: nor are status messages when the setting is off"), !logFileText(statusPath).contains(QStringLiteral("statusthree")));
+
+	// A window that opens shows the last lines of the log. Every hub has the one file here.
+	QFile out(chatPath);
+	if(out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		out.write("[2026-01-01 10:00:00] <a> first line\r\n[2026-01-01 10:00:01] <a> second line\r\n[2026-01-01 10:00:02] <a> third line\r\n");
+		out.close();
+	}
+	settings->set(dcpp::SettingsManager::HUB_LAST_LOG_LINES, 2);
+	auto* second = window->openHub(QStringLiteral("dchub://127.0.0.1:3"));
+	const auto shown = second ? second->chatText() : QString();
+	report.check(QStringLiteral("hub log: a window shows the last lines of the log as many as the setting says"),
+		second && shown.contains(QStringLiteral("second line")) && shown.contains(QStringLiteral("third line")) && !shown.contains(QStringLiteral("first line")), shown);
+	settings->set(dcpp::SettingsManager::HUB_LAST_LOG_LINES, 0);
+	const int open = window->hubs().size();
+	if(second) {
+		// /close is an order: no question.
+		second->submit(QStringLiteral("/close"));
+		waitFor([&] { return window->hubs().size() < open; }, 5000);
+	}
+	auto* third = window->openHub(QStringLiteral("dchub://127.0.0.1:3"));
+	report.check(QStringLiteral("hub log: with the setting at 0 it shows none"), third && !third->chatText().contains(QStringLiteral("third line")), third ? third->chatText() : QString());
+	if(third) {
+		third->submit(QStringLiteral("/close"));
+		waitFor([&] { return window->hubs().size() < open; }, 5000);
+	}
+
+	QFile::remove(chatPath);
+	QFile::remove(statusPath);
+	settings->set(dcpp::SettingsManager::LOG_FILE_MAIN_CHAT, chatFile);
+	settings->set(dcpp::SettingsManager::LOG_FILE_STATUS, statusFile);
+	settings->set(dcpp::SettingsManager::LOG_MAIN_CHAT, logMain);
+	settings->set(dcpp::SettingsManager::LOG_STATUS_MESSAGES, logStatus);
+	settings->set(dcpp::SettingsManager::STATUS_IN_CHAT, inChat);
+	settings->set(dcpp::SettingsManager::HUB_LAST_LOG_LINES, lastLines);
+}
+
 /** The windows that exist once and were not in the program yet: the View menu and the toolbar, the notepad, the system log, the ADL
 search, the statistics and the users. */
+/** The message outbox: messages to a user who is not online are saved (when that is switched on), shown in the window, can be
+canceled or sent again, and go out in their order once the user is back. */
+void outboxSection(MainWindow* window, HubWidget* hub, Report& report) {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	auto* manager = dcpp::MessageOutboxManager::getInstance();
+	const bool wasEnabled = manager->isEnabled();
+	manager->setEnabled(false);
+	const auto answer = [](bool yes) { return [yes] { return yes; }; };
+
+	hub->submit(QStringLiteral("!join Bob"));
+	report.check(QStringLiteral("outbox: a user joins"), waitFor([&] { return hub->users()->findByNick(QStringLiteral("Bob")) != nullptr; }, 5000));
+	const auto* bob = hub->users()->findByNick(QStringLiteral("Bob"));
+	if(!bob) {
+		manager->setEnabled(wasEnabled);
+		return;
+	}
+	const auto cid = bob->cid;
+	auto* chat = window->openPrivate(cid, hub->url(), QStringLiteral("Bob"));
+	auto* input = chat->findChild<ChatInput*>();
+	const auto online = [&] { return PrivateChats::peer(cid, hub->url()).online; };
+	report.check(QStringLiteral("outbox: the chat sees the user online"), waitFor(online, 5000));
+
+	// Switched off: a message to a user who is here is sent as always.
+	chat->submit(QStringLiteral("outboxfirst"));
+	report.check(QStringLiteral("outbox: a message to a user who is online is sent, not queued"),
+		input->text().isEmpty() && waitFor([&] { return chat->chatText().contains(QStringLiteral("outboxfirst")); }, 5000), chat->chatText());
+	report.check(QStringLiteral("outbox: and nothing is queued"), manager->getStore().list().empty());
+
+	// Switched off: a message to a user who left is not sent and stays in the box.
+	hub->submit(QStringLiteral("!part Bob"));
+	report.check(QStringLiteral("outbox: the user leaves"), waitFor([&] { return !online(); }, 5000));
+	chat->submit(QStringLiteral("outboxlater"));
+	report.check(QStringLiteral("outbox: with it off, a message to an offline user is refused, with the way to switch it on"),
+		chat->chatText().contains(QStringLiteral("User offline: Enable offline messages in View > Message outbox")), chat->chatText());
+	report.check(QStringLiteral("outbox: and the text stays in the input box"), input->text() == QStringLiteral("outboxlater"), input->text());
+	report.check(QStringLiteral("outbox: and nothing is queued either"), manager->getStore().list().empty());
+	input->clear();
+
+	// The window: from the View menu, from /outbox and from the menu of the tab.
+	auto* view = viewMenuOf(window);
+	auto* item = view ? itemNamed(view, QStringLiteral("Message outbox...")) : nullptr;
+	report.check(QStringLiteral("outbox: the View menu has \"Message outbox...\""), item != nullptr);
+	if(item) {
+		item->trigger();
+	}
+	auto* dialog = window->findChild<MessageOutboxDialog*>();
+	report.check(QStringLiteral("outbox: it opens the window"), dialog && dialog->isVisible());
+	if(!dialog) {
+		manager->setEnabled(wasEnabled);
+		return;
+	}
+	report.check(QStringLiteral("outbox: which says that it is paused, with the box unchecked"),
+		!dialog->enableBox()->isChecked() && dialog->status().startsWith(QStringLiteral("Paused")), dialog->status());
+	report.check(QStringLiteral("outbox: the menu again shows that window, not a second one"), (item->trigger(), window->findChildren<MessageOutboxDialog*>().size() == 1));
+	dialog->enableBox()->click();
+	report.check(QStringLiteral("outbox: the check box switches the outbox on, and the setting"),
+		manager->isEnabled() && settings->get(dcpp::SettingsManager::ENABLE_MESSAGE_OUTBOX) && dialog->status().startsWith(QStringLiteral("Sending automatically")), dialog->status());
+
+	// Switched on: a message to an offline user is saved.
+	chat->submit(QStringLiteral("outboxsecond"));
+	report.check(QStringLiteral("outbox: a message to an offline user is queued, and the chat says so"),
+		chat->chatText().contains(QStringLiteral("Message queued locally (#")) && chat->chatText().contains(QStringLiteral("Waiting for the original hub route")), chat->chatText());
+	report.check(QStringLiteral("outbox: the input box is empty after it"), input->text().isEmpty());
+	dialog->refresh();
+	report.check(QStringLiteral("outbox: the window lists it"), dialog->rows() == 1, QString::number(dialog->rows()));
+	if(dialog->rows() == 1) {
+		report.check(QStringLiteral("outbox: with its state, recipient, hub, route and text"),
+			dialog->cell(0, 0) == QStringLiteral("Pending") && dialog->cell(0, 1) == QStringLiteral("Bob") && dialog->cell(0, 2).compare(hub->url(), Qt::CaseInsensitive) == 0
+			&& dialog->cell(0, 3) == QStringLiteral("Via original hub") && dialog->cell(0, 5) == QStringLiteral("outboxsecond"),
+			dialog->cell(0, 0) + QLatin1Char('|') + dialog->cell(0, 1) + QLatin1Char('|') + dialog->cell(0, 2) + QLatin1Char('|') + dialog->cell(0, 3) + QLatin1Char('|') + dialog->cell(0, 5));
+		report.check(QStringLiteral("outbox: and a time of creation"), dialog->cell(0, 4).size() == 16, dialog->cell(0, 4));
+		report.check(QStringLiteral("outbox: nothing is selected: the buttons are off and the preview is empty"),
+			!dialog->canRemove() && !dialog->canRetry() && dialog->preview().isEmpty());
+		const auto id = manager->getStore().list().front().id;
+		dialog->select(id);
+		report.check(QStringLiteral("outbox: selecting it shows the text, and it can be removed but not retried"),
+			dialog->preview() == QStringLiteral("outboxsecond") && dialog->canRemove() && !dialog->canRetry());
+	}
+
+	// Cancel / remove.
+	chat->submit(QStringLiteral("outboxcancel"));
+	dialog->refresh();
+	report.check(QStringLiteral("outbox: a second message is queued as well"), dialog->rows() == 2, QString::number(dialog->rows()));
+	qint64 cancelId = 0;
+	for(const auto& entry : manager->getStore().list()) {
+		if(entry.text == "outboxcancel") {
+			cancelId = entry.id;
+		}
+	}
+	dialog->select(cancelId);
+	dialog->remove();
+	report.check(QStringLiteral("outbox: Cancel / remove takes it out of the queue and the window"),
+		dialog->rows() == 1 && dialog->cell(0, 5) == QStringLiteral("outboxsecond") && manager->getStore().list().size() == 1, QString::number(dialog->rows()));
+
+	// Expired and needing review: they can be sent again, after a question.
+	const auto now = time(nullptr);
+	manager->getStore().process(now + dcpp::MessageOutbox::lifetime + 10, [](const auto&) { return false; }, [](const auto&) { return false; });
+	dialog->refresh();
+	report.check(QStringLiteral("outbox: a message past its time is Expired"), dialog->rows() == 1 && dialog->cell(0, 0) == QStringLiteral("Expired"), dialog->cell(0, 0));
+	dialog->select(manager->getStore().list().front().id);
+	report.check(QStringLiteral("outbox: and can be retried and removed"), dialog->canRetry() && dialog->canRemove());
+	dialog->setRetryAnswer(answer(false));
+	dialog->retry();
+	report.check(QStringLiteral("outbox: with \"no\" to the question of the duplicate, it stays expired"), dialog->cell(0, 0) == QStringLiteral("Expired"));
+	dialog->setRetryAnswer(answer(true));
+	dialog->retry();
+	report.check(QStringLiteral("outbox: with \"yes\" it is pending again"), dialog->cell(0, 0) == QStringLiteral("Pending") && !dialog->canRetry(), dialog->cell(0, 0));
+	manager->getStore().process(now + 1, [](const auto&) { return true; }, [](const auto&) -> bool { throw std::runtime_error("the connection was lost while sending"); });
+	dialog->refresh();
+	report.check(QStringLiteral("outbox: a message that failed while it was sent needs review"), dialog->cell(0, 0) == QStringLiteral("Needs review (may be sent)"), dialog->cell(0, 0));
+	dialog->select(manager->getStore().list().front().id);
+	report.check(QStringLiteral("outbox: and can be retried"), dialog->canRetry());
+	dialog->retry();
+	report.check(QStringLiteral("outbox: which makes it pending again"), dialog->cell(0, 0) == QStringLiteral("Pending"), dialog->cell(0, 0));
+
+	// The tab menu and /outbox show the window too.
+	dialog->close();
+	QApplication::processEvents();
+	report.check(QStringLiteral("outbox: the window closes"), !window->findChild<MessageOutboxDialog*>() || !window->findChild<MessageOutboxDialog*>()->isVisible());
+	QMenu menu;
+	chat->fillTabMenu(&menu);
+	auto* tabItem = menu.actions().isEmpty() ? nullptr : menu.actions().front();
+	report.check(QStringLiteral("outbox: the menu of the tab starts with \"Message outbox...\""), tabItem && tabItem->text() == QStringLiteral("Message outbox..."), tabItem ? tabItem->text() : QString());
+	if(tabItem) {
+		tabItem->trigger();
+	}
+	dialog = window->findChild<MessageOutboxDialog*>();
+	report.check(QStringLiteral("outbox: which shows the window"), dialog && dialog->isVisible());
+	if(dialog) {
+		dialog->close();
+	}
+	QApplication::processEvents();
+	chat->submit(QStringLiteral("/outbox"));
+	dialog = window->findChild<MessageOutboxDialog*>();
+	report.check(QStringLiteral("outbox: so does /outbox"), dialog && dialog->isVisible());
+	report.check(QStringLiteral("outbox: and the /help of the chat tells of it"), (chat->submit(QStringLiteral("/help brief")), chat->chatText().contains(QStringLiteral("/outbox"))));
+
+	// A message while others wait for the user goes after them, even when the user is back: the order is kept.
+	chat->submit(QStringLiteral("outboxthird"));
+	hub->submit(QStringLiteral("!join Bob"));
+	report.check(QStringLiteral("outbox: the user is back"), waitFor(online, 5000));
+	chat->submit(QStringLiteral("outboxfourth"));
+	report.check(QStringLiteral("outbox: a message to a user who is back is queued while earlier ones wait"),
+		chat->chatText().count(QStringLiteral("Message queued locally (#")) >= 3, chat->chatText());
+	auto allSent = [&] {
+		dialog->refresh();
+		if(dialog->rows() != 3) {
+			return false;
+		}
+		for(int row = 0; row < 3; ++row) {
+			if(dialog->cell(row, 0) != QStringLiteral("Sent (receipt unconfirmed)")) {
+				return false;
+			}
+		}
+		return true;
+	};
+	report.check(QStringLiteral("outbox: they are all sent once the route is ready, as the window shows"), waitFor(allSent, 15000));
+	report.check(QStringLiteral("outbox: and the hub got them (the chat shows them)"), waitFor([&] {
+		const auto text = chat->chatText();
+		return text.contains(QStringLiteral("outboxsecond")) && text.contains(QStringLiteral("outboxthird")) && text.contains(QStringLiteral("outboxfourth"));
+	}, 5000), chat->chatText());
+	const auto text = chat->chatText();
+	report.check(QStringLiteral("outbox: in the order they were written"),
+		text.indexOf(QStringLiteral("outboxsecond")) < text.indexOf(QStringLiteral("outboxthird")) && text.indexOf(QStringLiteral("outboxthird")) < text.indexOf(QStringLiteral("outboxfourth")), text);
+	report.check(QStringLiteral("outbox: the chat did not take a direct channel for granted"), !chat->requiresDirect());
+
+	for(const auto& entry : manager->getStore().list()) {
+		manager->getStore().erase(entry.id);
+	}
+	if(dialog) {
+		dialog->close();
+	}
+	QApplication::processEvents();
+	closeFrameTab(window, chat);
+	hub->submit(QStringLiteral("!part Bob"));
+	manager->setEnabled(wasEnabled);
+}
+
+/** The "Recent windows" button of the toolbar: the hubs, private chats and file lists that were opened, newest first, each opened
+again by its entry; how many are kept is set for each kind. */
+void recentsSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
+	auto* windows = dcpp::WindowManager::getInstance();
+	auto* favorites = dcpp::FavoriteManager::getInstance();
+	auto* toolbar = window->toolBar();
+	auto* button = toolbar->buttonAction(QStringLiteral("Recents"));
+	report.check(QStringLiteral("recents: the toolbar has the button, with the menu, shown in the layout of the Windows program"),
+		button && button->menu() && toolbar->shown().contains(QStringLiteral("Recents")) && button->text() == QStringLiteral("Recent windows"));
+	if(!button || !button->menu()) {
+		return;
+	}
+	auto* popup = button->menu();
+	const auto build = [&] {
+		Q_EMIT popup->aboutToShow();
+		return popup;
+	};
+	const auto kind = [&](const char* id) -> QMenu* {
+		for(auto* action : build()->actions()) {
+			if(action->menu() && action->menu()->objectName() == QString::fromLatin1(id)) {
+				return action->menu();
+			}
+		}
+		return nullptr;
+	};
+	const auto entries = [&](const char* id) {
+		QStringList texts;
+		if(auto* sub = kind(id)) {
+			const auto all = sub->actions();
+			for(int i = 2; i < all.size(); ++i) {
+				texts << all[i]->text();
+			}
+		}
+		return texts;
+	};
+	QStringList titles;
+	for(auto* action : build()->actions()) {
+		titles << action->text();
+	}
+	report.check(QStringLiteral("recents: the menu has the three kinds"),
+		titles == QStringList({ QStringLiteral("Recent hubs"), QStringLiteral("Recent PMs"), QStringLiteral("Recent file lists") }), titles.join(QLatin1Char('|')));
+	const auto head = [&](const char* id) {
+		auto* sub = kind(id);
+		return sub && sub->actions().size() >= 2 && sub->actions()[0]->text().contains(QStringLiteral("Configure")) && sub->actions()[1]->isSeparator();
+	};
+	report.check(QStringLiteral("recents: each starts with Configure... and a separator"), head("Hub") && head("PM") && head("DirectoryListing"));
+
+	// The hub that is open was listed when it was opened, under the name the tab has now.
+	report.check(QStringLiteral("recents: the hub that was opened is in the list of hubs, with the name of its tab"),
+		entries("Hub").contains(hub->tabTitle()), entries("Hub").join(QLatin1Char('|')) + QStringLiteral(" vs ") + hub->tabTitle());
+
+	// Private chats: listed when opened, kept after they close, opened again by the entry.
+	windows->setMaxRecentItems("PM", 0);
+	windows->setMaxRecentItems("PM", 10);
+	report.check(QStringLiteral("recents: with no private chat in the list it says so, and the line is not an item"),
+		entries("PM") == QStringList({ QStringLiteral("(No recent item found)") }) && !kind("PM")->actions().back()->isEnabled());
+	const auto* helper = hub->users()->findByNick(QStringLiteral("Helper"));
+	if(!helper) {
+		report.check(QStringLiteral("recents: the users of the hub are there"), false);
+		return;
+	}
+	const QString helperCid = helper->cid;
+	const auto chatOf = [&](const QString& cid) -> PmWidget* {
+		for(auto* each : window->privateChats()) {
+			if(each->cid() == cid) {
+				return each;
+			}
+		}
+		return nullptr;
+	};
+	auto* chat = window->openPrivate(helperCid, hub->url(), QStringLiteral("Helper"));
+	report.check(QStringLiteral("recents: a private chat that is opened is in the list"), entries("PM") == QStringList({ QStringLiteral("Helper") }), entries("PM").join(QLatin1Char('|')));
+	report.check(QStringLiteral("recents: and has no icon while the user is no favorite"), kind("PM")->actions()[2]->icon().isNull());
+	const auto helperUser = dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(helperCid)));
+	favorites->addFavoriteUser(helperUser);
+	report.check(QStringLiteral("recents: it has the icon of a favorite when the user is one"), !kind("PM")->actions()[2]->icon().isNull());
+	favorites->removeFavoriteUser(helperUser);
+	closeFrameTab(window, chat);
+	report.check(QStringLiteral("recents: the chat stays in the list when it is closed"), entries("PM") == QStringList({ QStringLiteral("Helper") }));
+	report.check(QStringLiteral("recents: and the window is gone"), chatOf(helperCid) == nullptr);
+	kind("PM")->actions()[2]->trigger();
+	chat = chatOf(helperCid);
+	report.check(QStringLiteral("recents: its entry opens the chat again, in front"), chat && window->windowSummary().contains(QStringLiteral("*pm Helper")), window->windowSummary().join(QLatin1Char('|')));
+	closeFrameTab(window, chat);
+
+	// A file list is listed when it has been read, and the entry reads it again.
+	windows->setMaxRecentItems("DirectoryListing", 0);
+	windows->setMaxRecentItems("DirectoryListing", 10);
+	const QString dir = QDir::cleanPath(folder + QStringLiteral("/recenttest")) + QLatin1Char('/');
+	QDir().mkpath(dir);
+	const QString listFile = dir + QStringLiteral("Helper.") + helperCid + QStringLiteral(".xml");
+	QFile out(listFile);
+	if(out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		out.write(QStringLiteral("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>\n<FileListing Version=\"1\" CID=\"%1\" Base=\"/\" Generator=\"smoke\">\n"
+			"<Directory Name=\"Docs\"><File Name=\"a.txt\" Size=\"1\" TTH=\"%2A\"/></Directory></FileListing>\n").arg(helperCid, QString(38, QLatin1Char('Q'))).toUtf8());
+		out.close();
+	}
+	QPointer<FileListFrame> list = window->openFileList(listFile, QString(), helperCid, hub->url(), QStringLiteral("Helper"), 1000, true);
+	report.check(QStringLiteral("recents: a file list is read"), list && waitFor([&] { return list->isLoaded(); }, 10000));
+	const auto listTitle = list ? list->title() : QString();
+	report.check(QStringLiteral("recents: and is in the list of file lists, with its title"), entries("DirectoryListing") == QStringList({ listTitle }),
+		entries("DirectoryListing").join(QLatin1Char('|')) + QStringLiteral(" vs ") + listTitle);
+	if(list) {
+		closeFrameTab(window, list);
+	}
+	report.check(QStringLiteral("recents: it stays when the list is closed"), window->fileListOf(helperCid) == nullptr && entries("DirectoryListing") == QStringList({ listTitle }));
+	kind("DirectoryListing")->actions()[2]->trigger();
+	list = window->fileListOf(helperCid);
+	report.check(QStringLiteral("recents: its entry opens the list again"), list && waitFor([&] { return list->isLoaded(); }, 10000));
+	if(list) {
+		closeFrameTab(window, list);
+	}
+	QFile::remove(listFile);
+
+	// The newest is first, and the same window is listed once.
+	windows->setMaxRecentItems("PM", 0);
+	windows->setMaxRecentItems("PM", 10);
+	const auto* bot = hub->users()->findByNick(QStringLiteral("FakeBot"));
+	auto* first = window->openPrivate(helperCid, hub->url(), QStringLiteral("Helper"));
+	auto* second = bot ? window->openPrivate(bot->cid, hub->url(), QStringLiteral("FakeBot")) : nullptr;
+	closeFrameTab(window, first);
+	first = window->openPrivate(helperCid, hub->url(), QStringLiteral("Helper"));
+	report.check(QStringLiteral("recents: the newest is first, and a window that is opened again is not listed twice"),
+		second && entries("PM") == QStringList({ QStringLiteral("Helper"), QStringLiteral("FakeBot") }), entries("PM").join(QLatin1Char('|')));
+
+	// Configure: how many are kept, from now on; fewer drops the oldest at once.
+	const auto configure = [&](const char* id, int value) {
+		// The box that asks for the number, then the one that says how many are kept from now on.
+		auto poll = std::make_shared<std::function<void (int)>>();
+		*poll = [value, poll](int tries) {
+			auto* modal = QApplication::activeModalWidget();
+			if(auto* input = qobject_cast<QInputDialog*>(modal)) {
+				input->setIntValue(value);
+				input->accept();
+			} else if(auto* box = qobject_cast<QMessageBox*>(modal)) {
+				box->accept();
+				return;
+			}
+			if(tries < 400) {
+				QTimer::singleShot(50, [poll, tries] { (*poll)(tries + 1); });
+			}
+		};
+		QTimer::singleShot(50, [poll] { (*poll)(0); });
+		kind(id)->actions()[0]->trigger();
+	};
+	configure("PM", 1);
+	report.check(QStringLiteral("recents: Configure sets the number that is kept, and fewer drops the oldest"),
+		windows->getMaxRecentItems("PM") == 1 && entries("PM") == QStringList({ QStringLiteral("Helper") }), entries("PM").join(QLatin1Char('|')) + QStringLiteral(" max ") + QString::number(windows->getMaxRecentItems("PM")));
+	configure("PM", 0);
+	report.check(QStringLiteral("recents: none at all keeps nothing"), windows->getMaxRecentItems("PM") == 0 && entries("PM") == QStringList({ QStringLiteral("(No recent item found)") }));
+	windows->setMaxRecentItems("PM", 10);
+	closeFrameTab(window, first);
+	if(second) {
+		closeFrameTab(window, second);
+	}
+}
+
 void toolFramesSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
 	viewItemsSection(window, report);
+	hubLogSection(window, hub, report);
+	awaySection(window, hub, report);
+	outboxSection(window, hub, report);
+	recentsSection(window, hub, folder, report);
 	chatSearchSection(window, hub, report);
 	notepadSection(window, report);
 	systemLogSection(window, folder, report);

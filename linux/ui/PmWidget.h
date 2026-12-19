@@ -12,6 +12,7 @@
 #pragma once
 
 #include "HubTypes.h"
+#include "PrivateChats.h"
 
 #include <QUrl>
 #include <QWidget>
@@ -56,6 +57,21 @@ public:
 	void note(ChatLine::Kind kind, const QString& text);
 	/** Types a line as the user would. */
 	void submit(const QString& line);
+	/** Sends a text to the user, as the program does of its own (an away message): no commands, no outbox. */
+	bool sendText(const QString& text);
+	/** What the other client told over the direct channel: typing, that it has seen the messages, that it closed the window. */
+	void peerEvent(PrivateChats::PeerEvent event);
+	/** Whether the other client is typing (it tells so over a direct channel). */
+	bool isRemoteTyping() const { return remoteTyping; }
+	/** Whether a message to a user that is not online waits for a direct channel (the chat has had one). */
+	bool requiresDirect() const { return requireDirect; }
+	/** Whether the other client has been told that this user is typing (for the self-test). */
+	bool isLocalTyping() const { return localTyping; }
+	/** How often the other client said it was typing, and that it had seen the messages (for the self-test). */
+	int typingEvents() const { return typings; }
+	int seenEvents() const { return seens; }
+	/** Puts a text in the box without sending it, as a user who is typing does (for the self-test). */
+	void typeText(const QString& text);
 	/** Asks for a direct encrypted channel to the user; what happens is told in the chat. */
 	void openDirect();
 	/** Adds the items of the tab's menu: the menu of the user, and the user commands of the hub. */
@@ -76,14 +92,33 @@ Q_SIGNALS:
 	void closeRequested();
 	/** /log: the log of the chat is to be opened. */
 	void logRequested();
+	/** /outbox, or "Message outbox..." of the menu: the window of the queued messages is to be shown. */
+	void outboxRequested();
+
+protected:
+	bool eventFilter(QObject* watched, QEvent* event) override;
+	void hideEvent(QHideEvent* event) override;
 
 private Q_SLOTS:
 	void onReturn();
 	void refresh();
 
 private:
+	/** Tells the other client whether this user is typing (a direct channel only): when there is a text in the box that has
+	the focus in the window that is in front; it ends after five seconds without a key. */
+	void updateTyping(bool refreshTimeout = true);
+	/** Tells the other client that its messages were seen, once the window is in front. */
+	void sendSeenIfActive();
 	/** The user commands of the hub for users, added to a menu. */
 	void addCommands(QMenu* menu);
+	/** Sends what was typed, or queues it in the outbox; tells what became of it. False: it stays in the box. */
+	bool deliverText(const QString& text, bool thirdPerson, bool fromCommand);
+	bool requireDirect = false;
+	bool localTyping = false;
+	bool remoteTyping = false;
+	bool seenPending = false;
+	int typings = 0, seens = 0;
+	QTimer* typingTimer;
 	QString userCid;
 	QString hubUrl;
 	QString userNick;

@@ -33,7 +33,7 @@ struct SmokeOptions {
 	sending a private message is used); try the menu of the user with this nick; open a direct channel and wait for it;
 	say `pm`; wait until `expect` shows in the chat; say `reply`; stay `lingerSeconds` more, so that what was sent
 	arrives. Each is left out when empty. */
-	QString peer, menuNick, pm, expect, reply;
+	QString peer, menuNick, pm, expect, reply, type;
 	bool direct = false;
 	int lingerSeconds = 0;
 	/** The file list steps: ask for the list of this user (all of it, or with `listBrowse` its top folder), wait until
@@ -86,6 +86,7 @@ private:
 	int step = 0;
 	bool started = false;
 	bool directAsked = false;
+	bool typed = false;
 	bool pmSaid = false;
 	bool replied = false;
 	qint64 lingerFrom = 0;

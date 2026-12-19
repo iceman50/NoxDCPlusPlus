@@ -34,7 +34,7 @@ public:
 
 	/** Adds a button that can be shown. `checkable` is for the button of a window that exists once: it is down while
 	the window is open (see setButtonChecked). `fillMenu` makes the button a drop-down one: the menu it is given is
-	filled each time before it is shown. */
+	filled each time before it is shown; with no `action` a click on the button shows the menu, too. */
 	void addButton(const QString& id, const QIcon& icon, const QString& text, std::function<void ()> action, bool checkable = false, std::function<void (QMenu*)> fillMenu = nullptr);
 	/** The layout the "Reset" of the customizing goes back to. */
 	void setDefaultLayout(const QStringList& tokens) { defaultTokens = tokens; }
@@ -74,6 +74,7 @@ private:
 		QIcon icon;
 		QAction* action = nullptr;
 		bool dropDown = false;
+		bool menuOnly = false;
 	};
 	const Button* find(const QString& id) const;
 

@@ -139,6 +139,7 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	connect(table, &QWidget::customContextMenuRequested, this, &HubWidget::onUserMenu);
 
 	hub = new HubSession(url, this);
+	chat->addLogTail(hub->logPath(false), dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::HUB_LAST_LOG_LINES));
 	connect(hub, &HubSession::stateChanged, this, &HubWidget::onState);
 	connect(hub, &HubSession::infoChanged, this, &HubWidget::onInfo);
 	connect(hub, &HubSession::chat, this, &HubWidget::onChat);
@@ -201,8 +202,39 @@ void HubWidget::clearChat(int linesToKeep) {
 }
 
 void HubWidget::note(ChatLine::Kind kind, const QString& text) {
-	chat->addNote(kind, text);
+	ChatLine line;
+	line.kind = kind;
+	line.text = text;
+	line.time = QDateTime::currentSecsSinceEpoch();
+	addLine(line);
 	Q_EMIT activity();
+}
+
+void HubWidget::addLine(const ChatLine& line) {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	const bool status = line.kind == ChatLine::Status || line.kind == ChatLine::Error;
+	QString logged;
+	switch(line.kind) {
+	case ChatLine::Message: logged = QStringLiteral("<%1> %2").arg(line.nick, line.text); break;
+	case ChatLine::ThirdPerson: logged = QStringLiteral("* %1 %2").arg(line.nick, line.text); break;
+	case ChatLine::Status:
+	case ChatLine::Error: logged = QStringLiteral("*** ") + line.text; break;
+	case ChatLine::Private: break;
+	}
+	if(status) {
+		// As in the Windows hub window: every status message is logged if the settings ask for it; whether it is also
+		// in the chat (and the main chat log) is the setting "View status messages in chat".
+		if(settings->get(dcpp::SettingsManager::LOG_STATUS_MESSAGES)) {
+			hub->log(true, line.text);
+		}
+		if(!settings->get(dcpp::SettingsManager::STATUS_IN_CHAT)) {
+			return;
+		}
+	}
+	chat->add(line);
+	if(!logged.isEmpty() && hub->logsMainChat()) {
+		hub->log(false, logged);
+	}
 }
 
 void HubWidget::showPrivate(const PmEvent& event) {
@@ -234,8 +266,11 @@ void HubWidget::onInfo(const QString&, const QString&) {
 }
 
 void HubWidget::onChat(const ChatLine& line) {
-	chat->add(line);
+	addLine(line);
 	Q_EMIT activity();
+	if((line.kind == ChatLine::Status || line.kind == ChatLine::Error) && !dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::STATUS_IN_CHAT)) {
+		return;
+	}
 	QString text;
 	switch(line.kind) {
 	case ChatLine::Message: text = QStringLiteral("<%1> %2").arg(line.nick, line.text); break;
@@ -563,7 +598,7 @@ void HubWidget::onRedirect(const QString& target, bool downgrade) {
 		? tr("Received a redirect request to [%1], which is not encrypted, click here to follow it").arg(target)
 		: tr("Received a redirect request to [%1], click here to follow it").arg(target);
 	line.link = QStringLiteral("redirect:") + target;
-	chat->add(line);
+	addLine(line);
 }
 
 void HubWidget::onAnchor(const QUrl& url) {

@@ -25,8 +25,14 @@ public:
 Q_SIGNALS:
 	/** A click; `globalPosition` is where the menu goes. */
 	void clicked(const QPoint& globalPosition);
+	void doubleClicked();
 
 protected:
+	void mouseDoubleClickEvent(QMouseEvent* event) override {
+		Q_EMIT doubleClicked();
+		QLabel::mouseDoubleClickEvent(event);
+	}
+
 	void mouseReleaseEvent(QMouseEvent* event) override {
 		if(rect().contains(event->position().toPoint())) {
 			Q_EMIT clicked(event->globalPosition().toPoint());
