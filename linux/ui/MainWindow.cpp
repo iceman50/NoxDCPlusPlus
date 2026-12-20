@@ -41,7 +41,7 @@
 #include "frames/QueueFrame.h"
 #include "frames/SearchFrame.h"
 #include "frames/TextFrame.h"
-#include "TabStyle.h"
+#include "TabBar.h"
 #include <QShortcut>
 #include "theme/Appearance.h"
 #include "theme/ThemeManager.h"
@@ -199,11 +199,10 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	setWindowTitle(QStringLiteral("NoxDC++"));
 	resize(1100, 720);
 
-	tabs = new QTabWidget(this);
-	tabs->setTabsClosable(true);
+	// The tabs are drawn as the Windows program draws them, as the Tabs settings say; a tab has its own close button.
+	tabs = new NoxTabWidget(this);
 	tabs->setMovable(true);
 	tabs->setDocumentMode(true);
-	MarkedTabStyle::install(tabs->tabBar());
 	// The lock panel takes the place of the tabs while the client is locked.
 	centralStack = new QStackedWidget(this);
 	centralStack->addWidget(tabs);
@@ -667,12 +666,12 @@ void MainWindow::markTab(QWidget* page, int boldSetting) {
 	}
 	const int tab = tabs->indexOf(page);
 	if(tab >= 0 && tab != tabs->currentIndex()) {
-		MarkedTabStyle::setMarked(tabs->tabBar(), tab, true);
+		static_cast<NoxTabBar*>(tabs->tabBar())->setMarked(tab, true);
 	}
 }
 
 bool MainWindow::isTabMarked(QWidget* page) const {
-	return MarkedTabStyle::isMarked(tabs->tabBar(), tabs->indexOf(page));
+	return static_cast<NoxTabBar*>(tabs->tabBar())->isMarked(tabs->indexOf(page));
 }
 
 void MainWindow::onCurrentChanged() {
@@ -681,7 +680,7 @@ void MainWindow::onCurrentChanged() {
 		return;
 	}
 	// What is in front has been seen.
-	MarkedTabStyle::setMarked(tabs->tabBar(), tabs->currentIndex(), false);
+	static_cast<NoxTabBar*>(tabs->tabBar())->setMarked(tabs->currentIndex(), false);
 	QString title;
 	if(auto* hub = qobject_cast<HubWidget*>(tabs->currentWidget())) {
 		title = hub->title();
@@ -1787,7 +1786,8 @@ void MainWindow::openSettingsPage(const QString& page) {
 	if(!page.isEmpty()) {
 		dialog.setInitialPage(page);
 	}
-	if(dialog.exec() == QDialog::Accepted) {
+	const auto accepted = dialog.exec() == QDialog::Accepted;
+	if(accepted) {
 		const auto error = apply.apply();
 		if(apply.saveIntervalChanged()) {
 			setSaveTimer();
@@ -1816,6 +1816,9 @@ void MainWindow::openSettingsPage(const QString& page) {
 				tr("Unable to open %1 port. Searching or file transfers will not work correctly until you change settings or turn off any application that might be using that port.").arg(error));
 		}
 	}
+	// The Tabs page tries its choices on this strip as they are made: the saved settings are the strip again, and are the
+	// choice when the dialog was accepted.
+	static_cast<NoxTabBar*>(tabs->tabBar())->applySettings();
 	if(dialog.experimentalWindowRequested()) {
 		if(auto* experimental = qobject_cast<ExperimentalFrame*>(openFrame(QString::fromLatin1(ExperimentalFrame::id)))) {
 			experimental->showPage(static_cast<ExperimentalFrame::Page>(dialog.experimentalPage()));

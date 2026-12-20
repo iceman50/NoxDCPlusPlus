@@ -27,6 +27,7 @@
 #include "LockPassword.h"
 #include "ChatInput.h"
 #include "ChatMarkup.h"
+#include "TabBar.h"
 #include "SystemStats.h"
 #include "ChatView.h"
 #include "AboutDialog.h"
@@ -103,7 +104,13 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHeaderView>
+#include <QAbstractButton>
+#include <QGroupBox>
+#include <QHelpEvent>
 #include <QImage>
+#include <QRadioButton>
+#include <QSlider>
+#include <QToolTip>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -8650,6 +8657,415 @@ void userIconSizeSection(MainWindow* window, HubWidget* hub, const QString& fold
 		!hub->isFavorite() && hub->userIconSize() == (HubSettings::isUserIconSize(wasGlobal) ? wasGlobal : 16), QString::number(hub->userIconSize()));
 }
 
+// ---- The tabs: drawn as the Windows program draws them, set by the Tabs settings --------------------------------------------
+
+/** How many pixels of an area of a picture are not `color`. */
+int pixelsNot(const QImage& image, const QRect& area, const QColor& color) {
+	int count = 0;
+	for(int y = area.top(); y <= area.bottom(); ++y) {
+		for(int x = area.left(); x <= area.right(); ++x) {
+			if(image.pixelColor(x, y) != color) {
+				++count;
+			}
+		}
+	}
+	return count;
+}
+
+/** `base` and `over` mixed as the tabs do it, `weight` of 255 of the second. */
+QColor tabMix(const QColor& base, const QColor& over, int weight) {
+	const auto part = [weight](int a, int b) { return (a * (255 - weight) + b * weight) / 255; };
+	return QColor(part(base.red(), over.red()), part(base.green(), over.green()), part(base.blue(), over.blue()));
+}
+
+void mouseTo(QWidget* widget, QEvent::Type type, const QPoint& where, Qt::MouseButton button = Qt::NoButton, Qt::MouseButtons buttons = Qt::NoButton) {
+	QMouseEvent event(type, QPointF(where), QPointF(widget->mapToGlobal(where)), button, buttons, Qt::NoModifier);
+	QApplication::sendEvent(widget, &event);
+}
+
+void clickAt(QWidget* widget, const QPoint& where, Qt::MouseButton button = Qt::LeftButton) {
+	mouseTo(widget, QEvent::MouseButtonPress, where, button, button);
+	mouseTo(widget, QEvent::MouseButtonRelease, where, button, Qt::NoButton);
+}
+
+QRadioButton* tabsRadio(QWidget* page, const QString& text) {
+	for(auto* button: page->findChildren<QRadioButton*>()) {
+		if(button->text() == text) {
+			return button;
+		}
+	}
+	return nullptr;
+}
+
+void tabBarSection(MainWindow* window, const QString& folder, Report& report) {
+	using dcpp::SettingsManager;
+	auto* settings = SettingsManager::getInstance();
+	const int savedStyle = settings->get(SettingsManager::TAB_STYLE), savedWidth = settings->get(SettingsManager::TAB_WIDTH),
+		savedHeight = settings->get(SettingsManager::TAB_HEIGHT), savedClose = settings->get(SettingsManager::TAB_CLOSE_BUTTON);
+	auto* mainBar = qobject_cast<NoxTabBar*>(window->tabView()->tabBar());
+
+	// The strip of the window.
+	report.check(QStringLiteral("tab bar: the window's tabs are a NoxTabBar, drawn by it (no close buttons of Qt)"), mainBar != nullptr && !mainBar->tabsClosable());
+	if(!mainBar) {
+		return;
+	}
+	report.check(QStringLiteral("tab bar: it has the saved settings"), mainBar->config() == TabConfig::fromSettings());
+	report.check(QStringLiteral("tab bar: a tab is as wide as the setting, with room for the close button"),
+		mainBar->tabRect(0).width() == mainBar->config().width + NoxTabBar::closeRoom(), QString::number(mainBar->tabRect(0).width()));
+	report.check(QStringLiteral("tab bar: and as high as the font asks for"), mainBar->tabRect(0).height() == mainBar->tabHeight() &&
+		mainBar->tabHeight() >= std::max(mainBar->fontMetrics().height() + 8, 24), QString::number(mainBar->tabRect(0).height()));
+
+	// A strip of its own, with the colors set, so that its pixels can be looked at.
+	const QColor windowColor(30, 30, 30), surfaceColor(60, 60, 60), borderColor(110, 110, 110), accentColor(0, 120, 215), textColor(240, 240, 240);
+	NoxTabBar bar;
+	{
+		auto palette = bar.palette();
+		palette.setColor(QPalette::Window, windowColor);
+		palette.setColor(QPalette::Button, surfaceColor);
+		palette.setColor(QPalette::Mid, borderColor);
+		palette.setColor(QPalette::Highlight, accentColor);
+		palette.setColor(QPalette::WindowText, textColor);
+		bar.setPalette(palette);
+		bar.setAutoFillBackground(true);
+	}
+	for(const char* caption: { "A", "B", "C" }) {
+		bar.addTab(resIcon("HubOn"), QString::fromLatin1(caption));
+	}
+	bar.setCurrentIndex(1);
+	TabConfig config;
+	config.width = 140;
+	config.height = 30;
+	config.closeButton = SettingsManager::TAB_CLOSE_SELECTED;
+	bar.setConfig(config);
+	bar.resize(1000, 60);
+	// Away from the corner of the screen, where the pointer of an offscreen display rests: it must not be on a tab.
+	bar.move(300, 300);
+	bar.show();
+	settle();
+	std::vector<int> closed;
+	QObject::connect(&bar, &QTabBar::tabCloseRequested, [&closed](int index) { closed.push_back(index); });
+
+	const auto r0 = [&] { return bar.tabRect(0); };
+	const auto r1 = [&] { return bar.tabRect(1); };
+	const auto r2 = [&] { return bar.tabRect(2); };
+	report.check(QStringLiteral("tab bar: every tab is as wide and as high as set, with room beside the caption for the button"),
+		r0().size() == QSize(160, 30) && r1().size() == QSize(160, 30) && r2().size() == QSize(160, 30) && bar.tabHeight() == 30,
+		QStringLiteral("%1x%2").arg(r0().width()).arg(r0().height()));
+
+	// The drawing.
+	auto picture = [&] { settle(); return bar.grab().toImage(); };
+	auto image = picture();
+	const int middle = r1().center().x();
+	report.check(QStringLiteral("tab bar: the tab in front has the accent bar at its top"),
+		image.pixelColor(middle, r1().top() + 1) == accentColor && image.pixelColor(middle, r1().top() + 2) == accentColor && image.pixelColor(middle, r1().top() + 3) != accentColor,
+		image.pixelColor(middle, r1().top() + 1).name());
+	report.check(QStringLiteral("tab bar: it is the color of the page, and its border is the accent"),
+		image.pixelColor(r1().left() + 2, r1().bottom() - 4) == windowColor && image.pixelColor(r1().left(), r1().center().y()) == accentColor);
+	report.check(QStringLiteral("tab bar: it has no line under it, as it is one with the page"), image.pixelColor(middle, r1().bottom()) == windowColor);
+	report.check(QStringLiteral("tab bar: another tab is the surface color with the border color around it, and no bar"),
+		image.pixelColor(r0().left() + 2, r0().bottom() - 3) == surfaceColor && image.pixelColor(r0().left(), r0().center().y()) == borderColor &&
+		image.pixelColor(r0().center().x(), r0().top() + 1) != accentColor && image.pixelColor(r0().center().x(), r0().bottom()) == borderColor);
+	report.check(QStringLiteral("tab bar: the icon is drawn on the tab"), pixelsNot(image, QRect(r0().left() + 4, r0().top() + 7, 16, 16), surfaceColor) > 30);
+	report.check(QStringLiteral("tab bar: the caption is drawn"), pixelsNot(image, QRect(r0().left() + 24, r0().top() + 6, 130, 18), surfaceColor) > 5);
+
+	// A tab that something happened in.
+	report.check(QStringLiteral("tab bar: no tab is marked to begin with"), !bar.isMarked(0) && !bar.isMarked(2));
+	bar.setMarked(2, true);
+	image = picture();
+	report.check(QStringLiteral("tab bar: a marked tab has a tint of the highlight color"),
+		bar.isMarked(2) && image.pixelColor(r2().left() + 2, r2().bottom() - 3) == tabMix(surfaceColor, accentColor, 20) &&
+		image.pixelColor(r0().left() + 2, r0().bottom() - 3) == surfaceColor, image.pixelColor(r2().left() + 2, r2().bottom() - 3).name());
+	bar.moveTab(2, 0);
+	report.check(QStringLiteral("tab bar: the mark goes with the tab when it is moved"), bar.isMarked(0) && !bar.isMarked(2));
+	bar.moveTab(0, 2);
+	bar.setMarked(2, false);
+	report.check(QStringLiteral("tab bar: and goes when it is taken away"), !bar.isMarked(2));
+
+	// The close button: on the tab in front only.
+	const auto button = bar.closeRect(1);
+	report.check(QStringLiteral("tab bar: the tab in front has a button of 16 pixels, four from the end of the tab, in the middle of its height"),
+		button.size() == QSize(16, 16) && button.right() == r1().right() - 4 && button.top() == r1().top() + 7 && r1().contains(button),
+		QStringLiteral("%1,%2 %3x%4").arg(button.x()).arg(button.y()).arg(button.width()).arg(button.height()));
+	report.check(QStringLiteral("tab bar: the other tabs have none"), bar.closeRect(0).isEmpty() && bar.closeRect(2).isEmpty() && bar.hasCloseButton(1) && !bar.hasCloseButton(0));
+	report.check(QStringLiteral("tab bar: the button is the Exit icon, drawn on the tab in front"), pixelsNot(image, button, windowColor) > 30);
+	report.check(QStringLiteral("tab bar: and not on the others"), pixelsNot(image, bar.closeRect(1).translated(r0().left() - r1().left(), 0), surfaceColor) == 0);
+	report.check(QStringLiteral("tab bar: the caption leaves the room to the button"), pixelsNot(image, QRect(r1().right() - 24, r1().top() + 4, 3, 22), windowColor) == 0);
+
+	// The pointer on it, and pressing it.
+	report.check(QStringLiteral("tab bar: with the pointer away the button is not hot"), !bar.closeHot(1) && !bar.closePushed(1));
+	mouseTo(&bar, QEvent::MouseMove, button.center());
+	report.check(QStringLiteral("tab bar: the pointer on the button makes it hot"), bar.closeHot(1) && !bar.closePushed(1));
+	const auto hotImage = picture();
+	report.check(QStringLiteral("tab bar: and the icon is drawn a pixel up and to the left"), pixelsNot(hotImage, button.adjusted(-2, -2, 2, 2), windowColor) > 0 &&
+		hotImage.copy(button.adjusted(-2, -2, 2, 2)) != image.copy(button.adjusted(-2, -2, 2, 2)));
+	mouseTo(&bar, QEvent::MouseMove, r0().center());
+	report.check(QStringLiteral("tab bar: the pointer off it makes it not hot"), !bar.closeHot(1));
+	mouseTo(&bar, QEvent::MouseMove, button.center());
+	QEvent leave(QEvent::Leave);
+	QApplication::sendEvent(&bar, &leave);
+	report.check(QStringLiteral("tab bar: and so does leaving the strip"), !bar.closeHot(1));
+	QHelpEvent help(QEvent::ToolTip, button.center(), bar.mapToGlobal(button.center()));
+	QToolTip::hideText();
+	QApplication::sendEvent(&bar, &help);
+	report.check(QStringLiteral("tab bar: the tool tip of the button says Close"), QToolTip::text() == QStringLiteral("Close"), QToolTip::text());
+	QToolTip::hideText();
+
+	// Pressing, releasing.
+	mouseTo(&bar, QEvent::MouseButtonPress, button.center(), Qt::LeftButton, Qt::LeftButton);
+	report.check(QStringLiteral("tab bar: pressing the button pushes it, and closes nothing yet"), bar.closePushed(1) && closed.empty() && bar.currentIndex() == 1);
+	mouseTo(&bar, QEvent::MouseButtonRelease, button.center(), Qt::LeftButton, Qt::NoButton);
+	report.check(QStringLiteral("tab bar: releasing it on the button asks for the tab to be closed"), closed == std::vector<int>{ 1 } && !bar.closePushed(1), QString::number(closed.size()));
+	mouseTo(&bar, QEvent::MouseButtonPress, button.center(), Qt::LeftButton, Qt::LeftButton);
+	mouseTo(&bar, QEvent::MouseMove, r2().center(), Qt::NoButton, Qt::LeftButton);
+	mouseTo(&bar, QEvent::MouseButtonRelease, r2().center(), Qt::LeftButton, Qt::NoButton);
+	report.check(QStringLiteral("tab bar: releasing it somewhere else does not"), closed.size() == 1 && !bar.closePushed(1) && bar.currentIndex() == 1);
+	clickAt(&bar, r2().center());
+	report.check(QStringLiteral("tab bar: a click on another tab puts it in front, and closes nothing"), bar.currentIndex() == 2 && closed.size() == 1);
+	clickAt(&bar, bar.closeRect(2).center());
+	report.check(QStringLiteral("tab bar: the button has moved with the tab in front"), closed == std::vector<int>({ 1, 2 }) && bar.currentIndex() == 2);
+	clickAt(&bar, r0().center(), Qt::MiddleButton);
+	report.check(QStringLiteral("tab bar: a middle click on a tab closes it"), closed == std::vector<int>({ 1, 2, 0 }), QString::number(closed.size()));
+	mouseTo(&bar, QEvent::MouseButtonPress, r0().center(), Qt::MiddleButton, Qt::MiddleButton);
+	mouseTo(&bar, QEvent::MouseButtonRelease, r1().center(), Qt::MiddleButton, Qt::NoButton);
+	report.check(QStringLiteral("tab bar: pressed on one tab and released on another it closes none"), closed.size() == 3);
+
+	// On every tab.
+	config.closeButton = SettingsManager::TAB_CLOSE_ALL;
+	bar.setConfig(config);
+	settle();
+	image = picture();
+	report.check(QStringLiteral("tab bar: with a button on every tab every tab has it"), bar.hasCloseButton(0) && bar.hasCloseButton(1) && bar.hasCloseButton(2) &&
+		!bar.closeRect(0).isEmpty() && !bar.closeRect(2).isEmpty());
+	report.check(QStringLiteral("tab bar: and draws it"), pixelsNot(image, bar.closeRect(0), surfaceColor) > 30 && pixelsNot(image, bar.closeRect(2), surfaceColor) > 30);
+	const int front = bar.currentIndex();
+	closed.clear();
+	clickAt(&bar, bar.closeRect(0).center());
+	report.check(QStringLiteral("tab bar: the button of a tab that is not in front closes it, and does not bring it forward"), closed == std::vector<int>{ 0 } && bar.currentIndex() == front);
+
+	// Nowhere.
+	config.closeButton = SettingsManager::TAB_CLOSE_NONE;
+	bar.setConfig(config);
+	settle();
+	closed.clear();
+	report.check(QStringLiteral("tab bar: with no button there is none, and the tab is as wide as the setting"),
+		bar.closeRect(front).isEmpty() && !bar.hasCloseButton(front) && r0().width() == 140, QString::number(r0().width()));
+	clickAt(&bar, QPoint(r1().right() - 12, r1().center().y()));
+	report.check(QStringLiteral("tab bar: a click where it was closes nothing"), closed.empty());
+	clickAt(&bar, r2().center(), Qt::MiddleButton);
+	report.check(QStringLiteral("tab bar: a middle click still closes"), closed == std::vector<int>{ 2 });
+
+	// The width and the height are the settings'.
+	config.closeButton = SettingsManager::TAB_CLOSE_SELECTED;
+	config.width = 220;
+	config.height = 40;
+	bar.setConfig(config);
+	settle();
+	report.check(QStringLiteral("tab bar: a new width and height apply at once"), r0().size() == QSize(240, 40) && r1().size() == QSize(240, 40), QStringLiteral("%1x%2").arg(r0().width()).arg(r0().height()));
+	config.height = 0;
+	bar.setConfig(config);
+	settle();
+	report.check(QStringLiteral("tab bar: no height is the height of the font"), r0().height() == std::max(bar.fontMetrics().height() + 8, 24));
+	config.width = 150;
+	config.height = 30;
+
+	// The styles.
+	bar.setConfig(config);
+	bar.addTab(resIcon("HubOn"), QStringLiteral("D"));
+	bar.setCurrentIndex(1);
+	settle();
+	image = picture();
+	report.check(QStringLiteral("tab bar: the corner of a tab is the border color in the default theme"), image.pixelColor(r0().left(), r0().top()) == borderColor);
+	config.browser = true;
+	bar.setConfig(config);
+	image = picture();
+	report.check(QStringLiteral("tab bar: and is rounded away in the browser theme (the strip shows)"), image.pixelColor(r0().left(), r0().top()) == windowColor,
+		image.pixelColor(r0().left(), r0().top()).name());
+	report.check(QStringLiteral("tab bar: the tab in front has its accent bar there too, and the surface is the tab's color"),
+		image.pixelColor(r1().center().x(), r1().top() + 1) == accentColor && image.pixelColor(r0().left() + 4, r0().bottom() - 3) == surfaceColor);
+	bar.grab().save(QDir(folder).filePath(QStringLiteral("tabs-browser.png")));
+	config.browser = false;
+	config.buttons = true;
+	bar.setConfig(config);
+	image = picture();
+	report.check(QStringLiteral("tab bar: button style has a gap of a pixel around each tab, and the size to make room for it"),
+		r0().size() == QSize(172, 32) && image.pixelColor(r0().left(), r0().center().y()) == windowColor && image.pixelColor(r0().left() + 1, r0().center().y()) != windowColor,
+		QStringLiteral("%1x%2").arg(r0().width()).arg(r0().height()));
+	report.check(QStringLiteral("tab bar: the button in front is filled with a mix of the accent and has the accent as its border"),
+		image.pixelColor(r1().left() + 4, r1().center().y()) == tabMix(surfaceColor, accentColor, 60) && image.pixelColor(r1().left() + 1, r1().center().y()).name() != windowColor.name(),
+		image.pixelColor(r1().left() + 4, r1().center().y()).name());
+	bar.grab().save(QDir(folder).filePath(QStringLiteral("tabs-buttons.png")));
+	config.buttons = false;
+	bar.setConfig(config);
+	bar.grab().save(QDir(folder).filePath(QStringLiteral("tabs-default.png")));
+
+	// Standard tabs: the system's, with the mark and the limit on a caption.
+	bar.setTabText(0, QStringLiteral("A title of more than thirty characters, long"));
+	config.ownerDraw = false;
+	config.width = 280;
+	bar.setConfig(config);
+	settle();
+	report.check(QStringLiteral("tab bar: standard tabs have the close buttons of Qt"), bar.tabsClosable() && bar.closeRect(1).isEmpty());
+	report.check(QStringLiteral("tab bar: and cut a title to (width - 100) / 9 characters, with dots"),
+		bar.shownText(0) == bar.tabText(0).left(17) + QStringLiteral("...") && bar.shownText(0).size() == 20 && bar.shownText(1) == QStringLiteral("B"), bar.shownText(0));
+	const int narrowHint = bar.tabRect(0).width();
+	config.width = 100;
+	bar.setConfig(config);
+	settle();
+	report.check(QStringLiteral("tab bar: at the far left a title is not cut"), bar.shownText(0) == bar.tabText(0));
+	report.check(QStringLiteral("tab bar: and a cut title makes a narrower tab"), narrowHint < bar.tabRect(0).width(), QStringLiteral("%1 %2").arg(narrowHint).arg(bar.tabRect(0).width()));
+	config.width = 136;
+	bar.setConfig(config);
+	report.check(QStringLiteral("tab bar: at 136 it is four characters, the dots among them"), bar.shownText(0) == QStringLiteral("A..."), bar.shownText(0));
+	config.closeButton = SettingsManager::TAB_CLOSE_NONE;
+	bar.setConfig(config);
+	report.check(QStringLiteral("tab bar: standard tabs with no button have none"), !bar.tabsClosable());
+	bar.setMarked(1, true);
+	settle();
+	bar.grab().save(QDir(folder).filePath(QStringLiteral("tabs-standard.png")));
+	report.check(QStringLiteral("tab bar: standard tabs are marked as well"), bar.isMarked(1));
+	config.ownerDraw = true;
+	bar.setConfig(config);
+	settle();
+	int shownButtons = 0;
+	for(auto* qtButton: bar.findChildren<QAbstractButton*>()) {
+		shownButtons += qtButton->isVisible() ? 1 : 0;
+	}
+	report.check(QStringLiteral("tab bar: and back to drawn ones the Qt buttons are gone"), !bar.tabsClosable() && shownButtons == 0, QString::number(shownButtons));
+
+	// The window's strip, with the settings changed in the way the page does it.
+	{
+		TabConfig tried = mainBar->config();
+		tried.width = 300;
+		tried.height = 36;
+		tried.closeButton = SettingsManager::TAB_CLOSE_ALL;
+		mainBar->setConfig(tried);
+		settle();
+		report.check(QStringLiteral("tab bar: the window's tabs follow at once"), mainBar->tabRect(0).size() == QSize(320, 36) && mainBar->hasCloseButton(0),
+			QStringLiteral("%1x%2").arg(mainBar->tabRect(0).width()).arg(mainBar->tabRect(0).height()));
+		mainBar->applySettings();
+		settle();
+		report.check(QStringLiteral("tab bar: the saved settings put them back"), mainBar->config() == TabConfig::fromSettings());
+	}
+
+	// The Tabs page.
+	{
+		settings->set(SettingsManager::TAB_STYLE, SettingsManager::TAB_STYLE_OD | SettingsManager::TAB_STYLE_BROWSER);
+		settings->set(SettingsManager::TAB_WIDTH, 220);
+		settings->set(SettingsManager::TAB_HEIGHT, 0);
+		settings->set(SettingsManager::TAB_CLOSE_BUTTON, SettingsManager::TAB_CLOSE_SELECTED);
+		mainBar->applySettings();
+		settle();
+
+		SettingsDialog dialog(window);
+		dialog.resize(900, 640);
+		int index = -1;
+		for(int i = 0; i < dialog.pageCount(); ++i) {
+			if(dialog.pageName(i) == QStringLiteral("TabsPage")) {
+				index = i;
+			}
+		}
+		report.check(QStringLiteral("tabs page: the dialog has it"), index >= 0);
+		if(index >= 0) {
+			dialog.show();
+			dialog.selectPage(index);
+			settle();
+			auto* page = dialog.page(index);
+			QStringList texts;
+			for(auto* box: page->findChildren<QGroupBox*>()) texts << box->title();
+			for(auto* button: page->findChildren<QRadioButton*>()) texts << button->text();
+			for(auto* check: page->findChildren<QCheckBox*>()) texts << check->text();
+			report.check(QStringLiteral("tabs page: the choices apply at once, and nothing says that a restart is needed"),
+				!texts.join(QLatin1Char('|')).contains(QStringLiteral("restart"), Qt::CaseInsensitive) && texts.contains(QStringLiteral("Drawing")) && texts.contains(QStringLiteral("Style")) &&
+				texts.contains(QStringLiteral("Theme")) && texts.contains(QStringLiteral("Close button")) && texts.contains(QStringLiteral("Tab height")), texts.join(QLatin1Char('|')));
+			const auto sliders = page->findChildren<QSlider*>();
+			auto* drawn = tabsRadio(page, QStringLiteral("Let NoxDC++ draw tabs"));
+			auto* standard = tabsRadio(page, QStringLiteral("Use standard tabs"));
+			auto* buttons = tabsRadio(page, QStringLiteral("Button style"));
+			auto* browser = tabsRadio(page, QStringLiteral("Browser theme"));
+			auto* inFront = tabsRadio(page, QStringLiteral("On the tab in front"));
+			auto* everyTab = tabsRadio(page, QStringLiteral("On every tab"));
+			auto* noButton = tabsRadio(page, QStringLiteral("None (a middle click closes)"));
+			QCheckBox* automatic = nullptr;
+			for(auto* check: page->findChildren<QCheckBox*>()) {
+				if(check->text() == QStringLiteral("Automatic, for the font")) automatic = check;
+			}
+			const bool found = sliders.size() == 2 && drawn && standard && buttons && browser && inFront && everyTab && noButton && automatic;
+			report.check(QStringLiteral("tabs page: the controls are there"), found);
+			if(found) {
+				report.check(QStringLiteral("tabs page: they show the saved settings"), drawn->isChecked() && browser->isChecked() && !buttons->isChecked() && inFront->isChecked() &&
+					sliders[0]->value() == 220 && automatic->isChecked() && !sliders[1]->isEnabled());
+				sliders[0]->setValue(300);
+				report.check(QStringLiteral("tabs page: the width slider changes the tabs of the window as it moves"), mainBar->tabRect(0).width() == 320, QString::number(mainBar->tabRect(0).width()));
+				automatic->setChecked(false);
+				sliders[1]->setValue(40);
+				report.check(QStringLiteral("tabs page: so does the height"), sliders[1]->isEnabled() && mainBar->tabRect(0).height() == 40, QString::number(mainBar->tabRect(0).height()));
+				everyTab->setChecked(true);
+				report.check(QStringLiteral("tabs page: and the close button"), mainBar->config().closeButton == SettingsManager::TAB_CLOSE_ALL && mainBar->hasCloseButton(0));
+				buttons->setChecked(true);
+				report.check(QStringLiteral("tabs page: and the style"), mainBar->config().buttons && mainBar->config().browser);
+				standard->setChecked(true);
+				report.check(QStringLiteral("tabs page: standard tabs turn the strip to the system's, and the choices that are for drawn tabs go off"),
+					!mainBar->config().ownerDraw && mainBar->tabsClosable() && !tabsRadio(page, QStringLiteral("Tab style"))->isEnabled() && !browser->isEnabled() && !sliders[1]->parentWidget()->isEnabled());
+				drawn->setChecked(true);
+				noButton->setChecked(true);
+				settle();
+				page->grab().save(QDir(folder).filePath(QStringLiteral("tabs-page.png")));
+				page->write();
+				report.check(QStringLiteral("tabs page: writing keeps the choices"),
+					settings->get(SettingsManager::TAB_STYLE) == (SettingsManager::TAB_STYLE_OD | SettingsManager::TAB_STYLE_BUTTONS | SettingsManager::TAB_STYLE_BROWSER) &&
+					settings->get(SettingsManager::TAB_WIDTH) == 300 && settings->get(SettingsManager::TAB_HEIGHT) == 40 && settings->get(SettingsManager::TAB_CLOSE_BUTTON) == SettingsManager::TAB_CLOSE_NONE,
+					QString::number(settings->get(SettingsManager::TAB_STYLE)));
+				automatic->setChecked(true);
+				page->write();
+				report.check(QStringLiteral("tabs page: and automatic is a height of 0"), settings->get(SettingsManager::TAB_HEIGHT) == 0);
+			}
+		}
+	}
+
+	// Cancel puts the saved strip back: the dialog of the window, with a width tried on the page.
+	{
+		settings->set(SettingsManager::TAB_STYLE, SettingsManager::TAB_STYLE_OD);
+		settings->set(SettingsManager::TAB_WIDTH, 150);
+		settings->set(SettingsManager::TAB_HEIGHT, 0);
+		settings->set(SettingsManager::TAB_CLOSE_BUTTON, SettingsManager::TAB_CLOSE_SELECTED);
+		mainBar->applySettings();
+		settle();
+		auto during = std::make_shared<int>(-1);
+		const auto poll = std::make_shared<std::function<void (int)>>();
+		*poll = [during, poll, mainBar](int count) {
+			if(auto* dialog = qobject_cast<SettingsDialog*>(QApplication::activeModalWidget())) {
+				for(int i = 0; i < dialog->pageCount(); ++i) {
+					if(dialog->pageName(i) == QStringLiteral("TabsPage")) {
+						const auto sliders = dialog->page(i)->findChildren<QSlider*>();
+						if(!sliders.isEmpty()) {
+							sliders[0]->setValue(400);
+							*during = mainBar->tabRect(0).width();
+						}
+					}
+				}
+				dialog->reject();
+			} else if(count < 400) {
+				QTimer::singleShot(50, [poll, count] { (*poll)(count + 1); });
+			}
+		};
+		QTimer::singleShot(50, [poll] { (*poll)(0); });
+		QMetaObject::invokeMethod(window, "openSettingsPage", Qt::DirectConnection, Q_ARG(QString, QStringLiteral("TabsPage")));
+		*poll = nullptr;
+		report.check(QStringLiteral("tabs page: while the dialog is open the strip shows what is tried"), *during == 420, QString::number(*during));
+		report.check(QStringLiteral("tabs page: Cancel puts the saved width back, and the setting is as it was"),
+			mainBar->tabRect(0).width() == 170 && settings->get(SettingsManager::TAB_WIDTH) == 150, QString::number(mainBar->tabRect(0).width()));
+	}
+
+	settings->set(SettingsManager::TAB_STYLE, savedStyle);
+	settings->set(SettingsManager::TAB_WIDTH, savedWidth);
+	settings->set(SettingsManager::TAB_HEIGHT, savedHeight);
+	settings->set(SettingsManager::TAB_CLOSE_BUTTON, savedClose);
+	mainBar->applySettings();
+	settle();
+	window->grab().save(QDir(folder).filePath(QStringLiteral("tabs-window.png")));
+	report.check(QStringLiteral("tab bar: the settings are back as they were"), mainBar->config() == TabConfig::fromSettings() && settings->get(SettingsManager::TAB_WIDTH) == savedWidth);
+}
+
 void toolFramesSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
 	viewItemsSection(window, report);
 	hubLogSection(window, hub, report);
@@ -8968,6 +9384,7 @@ void hubSection(MainWindow* window, const QString& folder, const QString& url, R
 	bbsPostSection(window, hub, report);
 	richTextEditorSection(window, hub, folder, report);
 	userIconSizeSection(window, hub, folder, report);
+	tabBarSection(window, folder, report);
 	traySection(window, hub, report);
 	toolbarSection(window, hub, folder, report);
 	linkSection(window, report);

@@ -89,7 +89,7 @@ add_executable(nox-qt
     UserActions.cpp
     UserMenu.cpp
     UserModel.cpp
-    TabStyle.cpp
+    TabBar.cpp
     LinkActions.cpp
     Limiter.cpp
     SingleInstance.cpp

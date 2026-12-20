@@ -133,7 +133,7 @@ const string SettingsManager::settingTags[] =
 	"HubLastLogLines", "MagnetAction", "MaxCommandLength", "MaxCompression", "MaxDownloadSpeed",
 	"MaxFilelistSize", "MaxHashSpeed", "HashingThreads", "MaxMessageLines", "MaxPMWindows", "MinMessageLines",
 	"MinUploadSpeed", "PMLastLogLines", "SearchHistory", "SetMinislotSize",
-	"SettingsSaveInterval", "Slots", "TabStyle", "TabWidth", "ToolbarSize", "AutoSearchInterval",
+	"SettingsSaveInterval", "Slots", "TabStyle", "TabWidth", "TabHeight", "TabCloseButton", "ToolbarSize", "AutoSearchInterval",
 	"MaxExtraSlots", "MaxMCNDownloads", "MaxMCNUploads",
 	"MaxQueuedProtocolData", "MaxConcurrentConnections", "FloodWindow",
 	"GlobalWindow", "GlobalLimit", "PeerLimit", "PeerWindow", "MaxTrackedPeers",
@@ -485,6 +485,8 @@ SettingsManager::SettingsManager() {
 	setDefault(CONFIRM_ADLS_REMOVAL, true);
 	setDefault(TOOLBAR_SIZE, 20);
 	setDefault(TAB_WIDTH, 150);
+	setDefault(TAB_HEIGHT, 0);
+	setDefault(TAB_CLOSE_BUTTON, TAB_CLOSE_SELECTED);
 	setDefault(TAB_STYLE, TAB_STYLE_OD | TAB_STYLE_BROWSER);
 	setDefault(BBSFRAME_PANED_POS, .22);
 	setDefault(BBSFRAME_CONTENT_PANED_POS, .48);

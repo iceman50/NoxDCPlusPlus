@@ -16,7 +16,8 @@ customization (such as a close button, different colors and fonts, etc). (defaul
 Dark mode and custom interface colors use NoxDC++'s tab renderer for both choices, so the drawing
 difference is visible only with native Windows appearance. The choice still determines how tab
 width is measured: pixels for NoxDC++ tabs, or a title-length limit for standard Windows tabs.<br/>
-<i>NoxDC++ needs to be restarted for this setting to take effect.</i>
+<i>NoxDC++ needs to be restarted for this setting to take effect.</i><br/>
+<i>On Linux the choice applies at once; standard tabs are the tabs of the system's style, with Qt's close button on each tab, and the style, theme and height choices are for the tabs NoxDC++ draws.</i>
 </p>
 <h2>Second and third sets of choices</h2>
 <p cshelp="IDH_SETTINGS_TABS_STYLE">
@@ -26,7 +27,8 @@ selected tab is always at the bottom. That isn't the case in button style mode.<
 Default theme and Browser theme select Windows visual styles for NoxDC++-drawn tabs. They do not
 change the tab colors or shape in dark mode or when custom interface colors are active, and
 may look the same when Windows does not provide a separate browser tab theme.<br/>
-<i>NoxDC++ needs to be restarted for these style settings to take effect.</i>
+<i>NoxDC++ needs to be restarted for these style settings to take effect.</i><br/>
+<i>On Linux they apply at once. Tab style has the tabs side by side with the one in front open into the window; button style has separate buttons; the browser theme has rounded tabs.</i>
 </p>
 <h2>Tab width</h2>
 <p cshelp="IDH_SETTINGS_TAB_WIDTH">
@@ -40,10 +42,19 @@ keep their current style until restart.<br/>
 For standard Windows tabs this slider limits the title length rather than setting a fixed pixel
 width. At the far left there is no title-length limit.
 </p>
+<h2>Tab height and close button (Linux)</h2>
+<p cshelp="IDH_SETTINGS_TAB_WIDTH">
+On Linux the height of the tabs NoxDC++ draws can be set too: with <b>Automatic, for the font</b> a tab is as high
+as the text and its icon ask for, otherwise it is as high as the slider says (20 to 64 pixels).<br/>
+<b>Close button</b> says where the tabs have their close button, the NoxDC++ icon with which the Windows program
+closes a tab: on the tab in front (as in the Windows program), on every tab, or nowhere. Whichever you choose, a middle
+click on a tab closes it. The button is a pixel up and to the left of its place when the pointer is on it.
+</p>
 <h2>Preview</h2>
 <p cshelp="IDH_SETTINGS_TAB_PREVIEW">
 This sample tab control shows the selected style and width with the current interface appearance.
-Width changes also preview on the main tab strip immediately; style changes require a restart.
+Width changes also preview on the main tab strip immediately; style changes require a restart (on Linux every
+change previews on the main tab strip, and Cancel puts the saved tabs back).
 </p>
 <h2>Tab highlight on content change</h2>
 <dl style="margin-left: 40px;">

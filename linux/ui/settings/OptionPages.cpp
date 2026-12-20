@@ -10,6 +10,7 @@
 #include "Core.h"
 
 #include "OptionPages.h"
+#include "Icons.h"
 
 #include <dcpp/core/io/File.h>
 #include <dcpp/recents/WindowManager.h>
@@ -25,6 +26,7 @@
 #include <QRadioButton>
 #include <QSlider>
 #include <QSpinBox>
+#include <QCheckBox>
 #include <QTabBar>
 #include <QVBoxLayout>
 
@@ -197,10 +199,20 @@ const SettingsPage::ListItem TabsPage::listItems[] = {
 TabsPage::TabsPage(QWidget* parent) :
 SettingsPage(parent, "IDH_TABSPAGE"),
 dcppDraw(nullptr),
+standard(nullptr),
 buttonStyle(nullptr),
 browserTheme(nullptr),
+closeSelected(nullptr),
+closeAll(nullptr),
+closeNone(nullptr),
+styleGroup(nullptr),
 themeGroup(nullptr),
+heightGroup(nullptr),
 tabWidth(nullptr),
+tabHeight(nullptr),
+heightAuto(nullptr),
+widthValue(nullptr),
+heightValue(nullptr),
 previewHost(nullptr),
 preview(nullptr),
 options(nullptr)
@@ -208,72 +220,90 @@ options(nullptr)
 	grid->setColumnStretch(0, 1);
 	grid->setRowStretch(3, 1);
 
+	const auto config = TabConfig::fromSettings();
+
 	{
 		auto cur = hbox();
 		cur->setSpacing(3);
 		grid->addLayout(cur, 0, 0);
 
-		auto group = addGroup(tr("Drawing (restart required)"), "IDH_SETTINGS_TABS_DRAW");
+		// The choices apply at once, to the strip of the preview and to the strip of the window; the settings dialog's Cancel
+		// puts the saved ones back.
+		auto group = addGroup(tr("Drawing"), "IDH_SETTINGS_TABS_DRAW");
 		auto cur2 = vbox(group);
 		dcppDraw = makeRadio(tr("Let NoxDC++ draw tabs"), nullptr, this);
-		connect(dcppDraw, &QRadioButton::clicked, this, [this] { createPreview(); themeGroup->setEnabled(true); });
-		auto button = makeRadio(tr("Use standard tabs"), nullptr, this);
-		connect(button, &QRadioButton::clicked, this, [this] { createPreview(); themeGroup->setEnabled(false); });
+		standard = makeRadio(tr("Use standard tabs"), nullptr, this);
 		cur2->addWidget(dcppDraw);
-		cur2->addWidget(button);
-		if(SETTING(TAB_STYLE) & SettingsManager::TAB_STYLE_OD) {
-			dcppDraw->setChecked(true);
-		} else {
-			button->setChecked(true);
-		}
+		cur2->addWidget(standard);
+		(config.ownerDraw ? dcppDraw : standard)->setChecked(true);
 		cur->addWidget(group);
 
-		group = addGroup(tr("Style (restart required)"), "IDH_SETTINGS_TABS_STYLE");
+		group = addGroup(tr("Style"), "IDH_SETTINGS_TABS_STYLE");
+		styleGroup = group;
 		cur2 = vbox(group);
-		button = makeRadio(tr("Tab style"), nullptr, this);
-		connect(button, &QRadioButton::clicked, this, [this] { createPreview(); });
+		auto tabStyle = makeRadio(tr("Tab style"), nullptr, this);
 		buttonStyle = makeRadio(tr("Button style"), nullptr, this);
-		connect(buttonStyle, &QRadioButton::clicked, this, [this] { createPreview(); });
-		cur2->addWidget(button);
+		cur2->addWidget(tabStyle);
 		cur2->addWidget(buttonStyle);
-		if(SETTING(TAB_STYLE) & SettingsManager::TAB_STYLE_BUTTONS) {
-			buttonStyle->setChecked(true);
-		} else {
-			button->setChecked(true);
-		}
+		(config.buttons ? buttonStyle : tabStyle)->setChecked(true);
 		cur->addWidget(group);
 
-		auto theme = addGroup(tr("Theme (restart required)"), "IDH_SETTINGS_TABS_STYLE");
-		themeGroup = theme;
-		cur2 = vbox(theme);
-		button = makeRadio(tr("Default theme"), nullptr, this);
-		connect(button, &QRadioButton::clicked, this, [this] { createPreview(); });
+		group = addGroup(tr("Theme"), "IDH_SETTINGS_TABS_STYLE");
+		themeGroup = group;
+		cur2 = vbox(group);
+		auto defaultTheme = makeRadio(tr("Default theme"), nullptr, this);
 		browserTheme = makeRadio(tr("Browser theme"), nullptr, this);
-		connect(browserTheme, &QRadioButton::clicked, this, [this] { createPreview(); });
-		cur2->addWidget(button);
+		cur2->addWidget(defaultTheme);
 		cur2->addWidget(browserTheme);
-		if(browserTheme->isEnabled() && (SETTING(TAB_STYLE) & SettingsManager::TAB_STYLE_BROWSER)) {
-			browserTheme->setChecked(true);
-		} else {
-			button->setChecked(true);
-		}
-		if(!(SETTING(TAB_STYLE) & SettingsManager::TAB_STYLE_OD)) {
-			theme->setEnabled(false);
-		}
-		cur->addWidget(theme);
+		(config.browser ? browserTheme : defaultTheme)->setChecked(true);
+		cur->addWidget(group);
 		cur->addStretch(1);
 	}
 
 	{
+		auto cur = hbox();
+		cur->setSpacing(3);
+		grid->addLayout(cur, 1, 0);
+
 		auto group = addGroup(tr("Tab width"), "IDH_SETTINGS_TAB_WIDTH");
-		grid->addWidget(group, 1, 0);
-		auto cur = vbox(group);
+		auto cur2 = vbox(group);
 		tabWidth = new QSlider(Qt::Horizontal, this);
 		tabWidth->setRange(100, 1000);
-		tabWidth->setValue(SETTING(TAB_WIDTH));
+		tabWidth->setValue(config.width);
 		tabWidth->setFixedHeight(30);
-		connect(tabWidth, &QSlider::valueChanged, this, [this] { updateWidth(); });
-		cur->addWidget(tabWidth);
+		cur2->addWidget(tabWidth);
+		widthValue = new QLabel(this);
+		widthValue->setAlignment(Qt::AlignCenter);
+		cur2->addWidget(widthValue);
+		cur->addWidget(group, 2);
+
+		group = addGroup(tr("Tab height"), "IDH_SETTINGS_TAB_WIDTH");
+		heightGroup = group;
+		cur2 = vbox(group);
+		heightAuto = makeCheck(tr("Automatic, for the font"), nullptr, this);
+		heightAuto->setChecked(config.height <= 0);
+		cur2->addWidget(heightAuto);
+		tabHeight = new QSlider(Qt::Horizontal, this);
+		tabHeight->setRange(20, 64);
+		tabHeight->setValue(config.height > 0 ? config.height : 28);
+		tabHeight->setFixedHeight(30);
+		cur2->addWidget(tabHeight);
+		heightValue = new QLabel(this);
+		heightValue->setAlignment(Qt::AlignCenter);
+		cur2->addWidget(heightValue);
+		cur->addWidget(group, 2);
+
+		group = addGroup(tr("Close button"), "IDH_SETTINGS_TABS_DRAW");
+		cur2 = vbox(group);
+		closeSelected = makeRadio(tr("On the tab in front"), nullptr, this);
+		closeAll = makeRadio(tr("On every tab"), nullptr, this);
+		closeNone = makeRadio(tr("None (a middle click closes)"), nullptr, this);
+		cur2->addWidget(closeSelected);
+		cur2->addWidget(closeAll);
+		cur2->addWidget(closeNone);
+		(config.closeButton == dcpp::SettingsManager::TAB_CLOSE_ALL ? closeAll :
+			config.closeButton == dcpp::SettingsManager::TAB_CLOSE_NONE ? closeNone : closeSelected)->setChecked(true);
+		cur->addWidget(group, 3);
 	}
 
 	{
@@ -282,10 +312,20 @@ options(nullptr)
 		auto cur = vbox(group);
 		previewHost = new QWidget(this);
 		previewHost->setFixedHeight(100);
-		vbox(previewHost);
+		auto box = vbox(previewHost);
+		box->setAlignment(Qt::AlignTop);
 		cur->addWidget(previewHost);
 
-		createPreview();
+		// The strip as it is, with four tabs: one with a hub's icon, the one in front, a marked one, and another.
+		preview = new NoxTabBar(previewHost);
+		preview->setEnabled(false);
+		preview->addTab(resIcon("HubOn"), tr("Example hub tab"));
+		preview->addTab(resIcon("DCPlusPlus"), tr("Selected tab"));
+		preview->addTab(resIcon("DCPlusPlus"), tr("Highlighted tab"));
+		preview->addTab(resIcon("DCPlusPlus"), tr("Yet another tab"));
+		preview->setCurrentIndex(1);
+		preview->setMarked(2, true);
+		box->addWidget(preview);
 	}
 
 	{
@@ -296,61 +336,89 @@ options(nullptr)
 	}
 
 	read(listItems, options);
+
+	// Of a pair of choices one that is chosen has the other one go: it is enough to listen to one.
+	for(auto* button: { dcppDraw, buttonStyle, browserTheme, closeSelected, closeAll, closeNone }) {
+		connect(button, &QRadioButton::toggled, this, [this] { changed(); });
+	}
+	connect(heightAuto, &QCheckBox::toggled, this, [this] { changed(); });
+	connect(tabWidth, &QSlider::valueChanged, this, [this] { changed(); });
+	connect(tabHeight, &QSlider::valueChanged, this, [this] { changed(); });
+	changed();
+}
+
+TabConfig TabsPage::choice() const {
+	TabConfig config;
+	config.ownerDraw = dcppDraw->isChecked();
+	config.buttons = buttonStyle->isChecked();
+	config.browser = browserTheme->isChecked();
+	config.width = tabWidth->value();
+	config.height = heightAuto->isChecked() ? 0 : tabHeight->value();
+	config.closeButton = closeAll->isChecked() ? int(dcpp::SettingsManager::TAB_CLOSE_ALL) :
+		closeNone->isChecked() ? int(dcpp::SettingsManager::TAB_CLOSE_NONE) : int(dcpp::SettingsManager::TAB_CLOSE_SELECTED);
+	return config;
+}
+
+NoxTabBar* TabsPage::mainBar() const {
+	// The strip of the window the dialog belongs to (not the preview, which is in the dialog).
+	auto* dialog = window();
+	auto* owner = dialog ? dialog->parentWidget() : nullptr;
+	if(!owner) {
+		return nullptr;
+	}
+	for(auto* bar: owner->findChildren<NoxTabBar*>()) {
+		if(bar != preview && !dialog->isAncestorOf(bar)) {
+			return bar;
+		}
+	}
+	return nullptr;
+}
+
+void TabsPage::changed() {
+	const auto config = choice();
+	// Standard tabs are the system's: the style and theme choices and the height are for the tabs drawn here.
+	styleGroup->setEnabled(config.ownerDraw);
+	themeGroup->setEnabled(config.ownerDraw);
+	heightGroup->setEnabled(config.ownerDraw);
+	tabHeight->setEnabled(!heightAuto->isChecked());
+	if(config.ownerDraw) {
+		widthValue->setText(tr("%1 px").arg(config.width));
+		heightValue->setText(config.height > 0 ? tr("%1 px").arg(config.height) : tr("%1 px (automatic)").arg(preview->tabHeight()));
+	} else {
+		// With standard tabs the width is a limit on the length of a title.
+		const int limit = (config.width - 100) / 9;
+		widthValue->setText(limit <= 3 ? tr("No limit on titles") : tr("Titles of %1 characters at most").arg(limit));
+		heightValue->setText(tr("The height of the system's tabs"));
+	}
+	preview->setConfig(config);
+	if(auto* bar = mainBar()) {
+		bar->setConfig(config);
+	}
+	// The automatic height shows what it comes to for this style.
+	if(config.ownerDraw && config.height <= 0) {
+		heightValue->setText(tr("%1 px (automatic)").arg(preview->tabHeight()));
+	}
 }
 
 void TabsPage::write() {
+	const auto config = choice();
 	int tabStyle = 0;
-	if(dcppDraw->isChecked()) {
+	if(config.ownerDraw) {
 		tabStyle |= SettingsManager::TAB_STYLE_OD;
 	}
-	if(buttonStyle->isChecked()) {
+	if(config.buttons) {
 		tabStyle |= SettingsManager::TAB_STYLE_BUTTONS;
 	}
-	if(browserTheme->isChecked()) {
+	if(config.browser) {
 		tabStyle |= SettingsManager::TAB_STYLE_BROWSER;
 	}
-	SettingsManager::getInstance()->set(SettingsManager::TAB_STYLE, tabStyle);
-
-	SettingsManager::getInstance()->set(SettingsManager::TAB_WIDTH, tabWidth->value());
+	auto* settings = SettingsManager::getInstance();
+	settings->set(SettingsManager::TAB_STYLE, tabStyle);
+	settings->set(SettingsManager::TAB_WIDTH, config.width);
+	settings->set(SettingsManager::TAB_HEIGHT, config.height);
+	settings->set(SettingsManager::TAB_CLOSE_BUTTON, config.closeButton);
 
 	SettingsPage::write(options);
-}
-
-void TabsPage::createPreview() {
-	// the tabs as the choices say they will look: a strip of four disabled tabs
-	delete preview;
-
-	preview = new QTabBar(previewHost);
-	preview->setEnabled(false);
-	preview->setExpanding(false);
-	preview->setDrawBase(true);
-	preview->addTab(tr("Example hub tab"));
-	preview->addTab(tr("Selected tab"));
-	preview->addTab(tr("Highlighted tab"));
-	preview->addTab(tr("Yet another tab"));
-	preview->setCurrentIndex(1);
-	preview->setTabTextColor(2, QColor(0xc0, 0x00, 0x00));
-	if(buttonStyle->isChecked()) {
-		preview->setStyleSheet(QStringLiteral("QTabBar::tab { border: 1px solid palette(mid); border-radius: 3px; margin: 1px; padding: 3px 6px; }"));
-	}
-	previewHost->layout()->addWidget(preview);
-	preview->show();
-	updateWidth();
-}
-
-void TabsPage::updateWidth() {
-	if(!preview) {
-		return;
-	}
-	// the strip keeps its tabs as wide as the slider says, at most
-	preview->setProperty("tabWidth", tabWidth->value());
-	for(int i = 0; i < preview->count(); ++i) {
-		preview->setTabToolTip(i, preview->tabText(i));
-	}
-	const auto width = tabWidth->value();
-	auto sheet = preview->styleSheet();
-	sheet.remove(QRegularExpression(QStringLiteral("QTabBar::tab \\{ max-width:[^}]*\\}")));
-	preview->setStyleSheet(sheet + QStringLiteral("QTabBar::tab { max-width: %1px; }").arg(width));
 }
 
 // ---- Windows -------------------------------------------------------------------------------------------------

@@ -12,8 +12,11 @@
 #pragma once
 
 #include "SettingsPage.h"
+#include "TabBar.h"
 
+class QCheckBox;
 class QComboBox;
+class QLabel;
 class QLineEdit;
 class QRadioButton;
 class QSlider;
@@ -52,16 +55,27 @@ public:
 private:
 	static const ListItem listItems[];
 
-	void createPreview();
-	void updateWidth();
+	TabConfig choice() const;
+	NoxTabBar* mainBar() const;
+	void changed();
 
 	QRadioButton* dcppDraw;
+	QRadioButton* standard;
 	QRadioButton* buttonStyle;
 	QRadioButton* browserTheme;
+	QRadioButton* closeSelected;
+	QRadioButton* closeAll;
+	QRadioButton* closeNone;
+	QWidget* styleGroup;
 	QWidget* themeGroup;
+	QWidget* heightGroup;
 	QSlider* tabWidth;
+	QSlider* tabHeight;
+	QCheckBox* heightAuto;
+	QLabel* widthValue;
+	QLabel* heightValue;
 	QWidget* previewHost;
-	QTabBar* preview;
+	NoxTabBar* preview;
 	CheckList* options;
 };
 
