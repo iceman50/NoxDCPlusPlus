@@ -81,6 +81,117 @@ TEST(testxml, test_entref)
     ASSERT_EQ(collector.dataValues["<>"], 1);
 }
 
+namespace {
+
+// The text and the attribute of a root element, parsed in one piece and again one byte at a time: both give the same.
+void parseBoth(const std::string& xml, std::string& text, std::string& attribute) {
+	for(int bytewise = 0; bytewise < 2; ++bytewise) {
+		Collector collector;
+		SimpleXMLReader reader(&collector);
+		if(bytewise) {
+			for(size_t i = 0; i < xml.size(); ++i) {
+				reader.parse(xml.data() + i, 1);
+			}
+		} else {
+			reader.parse(xml);
+		}
+		ASSERT_EQ(collector.startTags["root"], 1);
+		ASSERT_EQ(collector.dataValues.size(), size_t(1));
+		ASSERT_EQ(collector.attribValues.size(), size_t(1));
+		const auto data = collector.dataValues.begin()->first;
+		const auto attrib = collector.attribValues.begin()->first;
+		if(bytewise) {
+			ASSERT_EQ(data, text);
+			ASSERT_EQ(attrib, attribute);
+		} else {
+			text = data;
+			attribute = attrib;
+		}
+	}
+}
+
+}
+
+TEST(testxml, test_numeric_entref)
+{
+	std::string text, attribute;
+	// ASCII, a BMP character (a bullet), a character of another plane (an emoji), in decimal, in hex of either case, with leading zeros.
+	parseBoth("<root a='&#65;&#x42;&#x2022;&#X1f600;'>&#67;&#x44;&#0000069;&#x2502;&#128512;&#x2500;</root>", text, attribute);
+	EXPECT_EQ(text, "CDE\xE2\x94\x82\xF0\x9F\x98\x80\xE2\x94\x80");
+	EXPECT_EQ(attribute, "AB\xE2\x80\xA2\xF0\x9F\x98\x80");
+
+	// The five named references and the numeric ones live together, and a decoded character is never read as markup.
+	parseBoth("<root a='&#38;lt;&#60;&#34;'>&#38;amp;&#60;b&#62;&lt;&#x26;</root>", text, attribute);
+	EXPECT_EQ(text, "&amp;<b><&");
+	EXPECT_EQ(attribute, "&lt;<\"");
+
+	// The characters XML allows: tab, the line breaks, the edges of the ranges.
+	parseBoth("<root a='&#9;&#xD7FF;'>&#10;&#13;&#xE000;&#xFFFD;&#x10000;&#x10FFFF;</root>", text, attribute);
+	EXPECT_EQ(text, "\n\r\xEE\x80\x80\xEF\xBF\xBD\xF0\x90\x80\x80\xF4\x8F\xBF\xBF");
+	EXPECT_EQ(attribute, "\t\xED\x9F\xBF");
+}
+
+TEST(testxml, test_numeric_entref_skips_what_xml_forbids)
+{
+	std::string text, attribute;
+	// A control character, a surrogate, a character past the last plane and the two non-characters are left out, as every
+	// numeric reference was before; the text around them is kept.
+	parseBoth("<root a='x&#0;&#xD800;y'>a&#1;b&#x1F;c&#xDFFF;d&#x110000;e&#xFFFE;f&#xFFFF;g&#8;h&#x7FFFFFFF;i</root>", text, attribute);
+	EXPECT_EQ(text, "abcdefghi");
+	EXPECT_EQ(attribute, "xy");
+}
+
+TEST(testxml, test_numeric_entref_malformed)
+{
+	const char* const bad[] = {
+		"<root>&#;</root>", "<root>&#x;</root>", "<root>&#xyz;</root>", "<root>&#12a;</root>", "<root>&#x1G;</root>",
+		"<root>&#-1;</root>", "<root>&#123456789;</root>", "<root>&#x000000041;</root>", "<root>&# 65;</root>", "<root>&#65 </root>",
+		"<root a='&#;' b='c'/>", "<root>&unknown;</root>"
+	};
+	for(const auto xml: bad) {
+		SCOPED_TRACE(xml);
+		Collector collector;
+		SimpleXMLReader reader(&collector);
+		EXPECT_THROW(reader.parse(std::string(xml)), SimpleXMLException);
+	}
+
+	// Eight digits are still a number, a reference that never ends is not.
+	std::string text, attribute;
+	parseBoth("<root a='&#00000065;'>&#x00000041;</root>", text, attribute);
+	EXPECT_EQ(text, "A");
+	EXPECT_EQ(attribute, "A");
+}
+
+TEST(testxml, test_numeric_entref_in_the_declared_encoding)
+{
+	// The text of a value is converted from the encoding of the document once, so a character is put in that encoding first:
+	// the euro sign is one byte of windows-1252, a Chinese character is not in it at all and is left out, and ASCII is as is.
+	Collector collector;
+	SimpleXMLReader reader(&collector);
+	const std::string xml = "<?xml version='1.0' encoding='windows-1252'?><root>&#x20AC;&#65;&#x4E2D;&#x2022;</root>";
+	reader.parse(xml);
+	ASSERT_EQ(collector.dataValues.size(), size_t(1));
+	EXPECT_EQ(collector.dataValues.begin()->first, "\xE2\x82\xAC" "A\xE2\x80\xA2");
+
+	// Declared as UTF-8 the same text keeps the Chinese character.
+	Collector utf8;
+	SimpleXMLReader utf8Reader(&utf8);
+	utf8Reader.parse(std::string("<?xml version='1.0' encoding='UTF-8'?><root>&#x20AC;&#x4E2D;</root>"));
+	ASSERT_EQ(utf8.dataValues.size(), size_t(1));
+	EXPECT_EQ(utf8.dataValues.begin()->first, "\xE2\x82\xAC\xE4\xB8\xAD");
+}
+
+TEST(testxml, test_numeric_entref_of_rich_text)
+{
+	// The bullets, bars and rules of rich text are numeric references, and the file lists of other clients may have them.
+	Collector collector;
+	SimpleXMLReader reader(&collector);
+	reader.parse(std::string("<span>&#x2022; one<br/>&#x2502; two</span>"));
+	ASSERT_EQ(collector.dataValues.size(), size_t(2));
+	EXPECT_EQ(collector.dataValues["\xE2\x80\xA2 one"], 1);
+	EXPECT_EQ(collector.dataValues["\xE2\x94\x82 two"], 1);
+}
+
 TEST(testxml, test_comment)
 {
 	Collector collector;

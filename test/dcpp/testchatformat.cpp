@@ -330,6 +330,18 @@ TEST_F(testchatformat, rich_text_editor_constructs_are_complete_xml_documents)
 	EXPECT_NE(string::npos, collector.text.find("Second item"));
 	EXPECT_NE(string::npos, collector.text.find("Third item"));
 	EXPECT_NE(string::npos, collector.text.find("Fourth item"));
+	// The bullet is a numeric character reference in the markup and a character in the text that is read from it.
+	EXPECT_NE(string::npos, collector.text.find("\xE2\x80\xA2 First item"));
+
+	for(const auto& marked: std::array<std::pair<string, string>, 2>{{
+		{ "> Quoted text", "\xE2\x94\x82 Quoted text" }, { "---", "\xE2\x94\x80\xE2\x94\x80" }
+	}}) {
+		const auto quoted = RichText::parse(marked.first, 512);
+		RichTextXmlCollector marks;
+		SimpleXMLReader marksReader(&marks);
+		ASSERT_NO_THROW(marksReader.parse(quoted.html));
+		EXPECT_NE(string::npos, marks.text.find(marked.second)) << marked.first;
+	}
 }
 
 TEST_F(testchatformat, rich_text_uses_magnets_for_attachments_and_inline_media)

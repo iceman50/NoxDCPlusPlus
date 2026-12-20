@@ -7916,7 +7916,7 @@ void bbsSection(MainWindow* window, HubWidget* hub, const QString& folder, Repor
 	const auto root = data.post(std::string(), std::string(), "Welcome to the board", "First line\nSee https://example.org/ for more", false, "Ann", t0);
 	const auto reply = data.post(root, root, "Re: Welcome", "Thanks!", false, "Bob", t0 + 10);
 	const auto deeper = data.post(reply, root, "Re: Re: Welcome", "You are welcome.", false, "Ann", t0 + 20);
-	const auto rich = data.post(std::string(), std::string(), "Second thread", "**Bold words** and a list:\n\n- first\n- second", true, "Zebulon", t0 + 500);
+	const auto rich = data.post(std::string(), std::string(), "Second thread", "**Bold words** and a list:\n\n- first\n- second\n\n> quoted\n\n---", true, "Zebulon", t0 + 500);
 	const std::string missing = data.indexOnly("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFG", "Index only post", "Cat", now - 3000);
 	report.check(QStringLiteral("bbs: the posts are cached and indexed as the program does it"),
 		!root.empty() && !reply.empty() && !deeper.empty() && !rich.empty(), qs(data.error));
@@ -8001,6 +8001,10 @@ void bbsSection(MainWindow* window, HubWidget* hub, const QString& folder, Repor
 	report.check(QStringLiteral("bbs: bold words are bold and no asterisks are left"),
 		hasBoldText(bbs->documentView()->document(), QStringLiteral("Bold words")) && !bbs->documentView()->toPlainText().contains(QStringLiteral("**")) &&
 		bbs->documentView()->toPlainText().contains(QStringLiteral("first")) && bbs->documentView()->toPlainText().contains(QStringLiteral("second")), bbs->documentView()->toPlainText());
+	report.check(QStringLiteral("bbs: the list has its bullets, the quote its bar and the rule its line (numeric character references)"),
+		bbs->documentView()->toPlainText().contains(QString::fromUtf8("\xE2\x80\xA2 first")) && bbs->documentView()->toPlainText().contains(QString::fromUtf8("\xE2\x80\xA2 second")) &&
+		bbs->documentView()->toPlainText().contains(QString::fromUtf8("\xE2\x94\x82 quoted")) && bbs->documentView()->toPlainText().contains(QString::fromUtf8("\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80")),
+		bbs->documentView()->toPlainText());
 	{
 		const auto saved = settings->get(SettingsManager::ENABLE_RICH_TEXT);
 		settings->set(SettingsManager::ENABLE_RICH_TEXT, false);

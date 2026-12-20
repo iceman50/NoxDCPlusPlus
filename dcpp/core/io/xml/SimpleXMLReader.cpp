@@ -67,6 +67,33 @@ static bool isNameChar(int c) {
 		;
 }
 
+// The characters XML allows (the Char production): no control characters but tab and the line breaks, no surrogates,
+// nothing past the last plane.
+static bool isXmlChar(uint32_t c) {
+	return c == 0x09 || c == 0x0A || c == 0x0D || (c >= 0x20 && c <= 0xD7FF) || (c >= 0xE000 && c <= 0xFFFD) ||
+		(c >= 0x10000 && c <= 0x10FFFF);
+}
+
+static string encodeUtf8(uint32_t c) {
+	string out;
+	if(c < 0x80) {
+		out += char(c);
+	} else if(c < 0x800) {
+		out += char(0xC0 | (c >> 6));
+		out += char(0x80 | (c & 0x3F));
+	} else if(c < 0x10000) {
+		out += char(0xE0 | (c >> 12));
+		out += char(0x80 | ((c >> 6) & 0x3F));
+		out += char(0x80 | (c & 0x3F));
+	} else {
+		out += char(0xF0 | (c >> 18));
+		out += char(0x80 | ((c >> 12) & 0x3F));
+		out += char(0x80 | ((c >> 6) & 0x3F));
+		out += char(0x80 | (c & 0x3F));
+	}
+	return out;
+}
+
 SimpleXMLReader::SimpleXMLReader(SimpleXMLReader::CallBack* callback, int aFlags) :
 	bufPos(0), pos(0), cb(callback), state(STATE_START), flags(aFlags)
 {
@@ -441,42 +468,79 @@ bool SimpleXMLReader::entref(string& d) {
 			d.append(1, '\'');
 			advancePos(6);
 			return true;
-
-		// Ignore &#00000 decimal and &#x0000 hex values to avoid error, they wouldn't be parsed anyway
-		} else if(charAt(1) == '#' && isdigit(charAt(2)) && charAt(3) == ';') {
-			advancePos(4);
-			return true;
-		} else if(charAt(1) == '#' && isdigit(charAt(2)) && isdigit(charAt(3)) && charAt(4) == ';') {
-			advancePos(5);
-			return true;
-		} else if(charAt(1) == '#' && isdigit(charAt(2)) && isdigit(charAt(3)) && isdigit(charAt(4)) && charAt(5) == ';') {
-			advancePos(6);
-			return true;
-		} else if(charAt(1) == '#' && isdigit(charAt(2)) && isdigit(charAt(3)) && isdigit(charAt(4)) && isdigit(charAt(5)) && charAt(6) == ';') {
-			advancePos(7);
-			return true;
-		} else if(charAt(1) == '#' && isdigit(charAt(2)) && isdigit(charAt(3)) && isdigit(charAt(4)) && isdigit(charAt(5)) && isdigit(charAt(6)) && charAt(7) == ';') {
-			advancePos(8);
-			return true;
-			
-		} else if(charAt(1) == '#' && (charAt(2) == 'x' ||  charAt(2) == 'X') && isxdigit(charAt(3)) && charAt(4) == ';') {
-			advancePos(5);
-			return true;
-		} else if(charAt(1) == '#' && (charAt(2) == 'x' ||  charAt(2) == 'X') && isxdigit(charAt(3)) && isxdigit(charAt(4)) && charAt(5) == ';') {
-			advancePos(6);
-			return true;
-		} else if(charAt(1) == '#' && (charAt(2) == 'x' ||  charAt(2) == 'X') && isxdigit(charAt(3)) && isxdigit(charAt(4)) && isxdigit(charAt(5)) && charAt(6) == ';') {
-			advancePos(7);
-			return true;
-		} else if(charAt(1) == '#' && (charAt(2) == 'x' ||  charAt(2) == 'X') && isxdigit(charAt(3)) && isxdigit(charAt(4)) && isxdigit(charAt(5)) && isxdigit(charAt(6)) && charAt(7) == ';') {
-			advancePos(8);
-			return true;
+		} else if(charAt(1) == '#') {
+			return numericEntref(d);
 		}
 	} else {
 		return true;
 	}
 
 	return false;
+}
+
+// A character reference, &#65; or &#x41;, with the buffer at its '&'. It is taken as the character it names, in the encoding the
+// document declares (the text of a value is converted from that encoding once it is complete). One that names a character
+// XML does not allow, or one the encoding cannot hold, is skipped as such references always were; one that is not a reference
+// at all is an error. True also when the reference is not complete yet and more data is needed.
+bool SimpleXMLReader::numericEntref(string& d) {
+	// More digits than any character needs, so that leading zeros pass; the number cannot overflow.
+	const size_t maxDigits = 8;
+
+	size_t i = 2;
+	const bool hex = charAt(i) == 'x' || charAt(i) == 'X';
+	if(hex) {
+		++i;
+	}
+
+	const size_t first = i;
+	uint32_t code = 0;
+	for(const size_t size = bufSize(); ; ++i) {
+		if(i >= size) {
+			return true;
+		}
+
+		const int c = charAt(i);
+		int digit = -1;
+		if(inRange(c, '0', '9')) {
+			digit = c - '0';
+		} else if(hex && inRange(c, 'a', 'f')) {
+			digit = c - 'a' + 10;
+		} else if(hex && inRange(c, 'A', 'F')) {
+			digit = c - 'A' + 10;
+		}
+
+		if(digit < 0) {
+			break;
+		}
+		if(i - first >= maxDigits) {
+			return false;
+		}
+		code = code * (hex ? 16 : 10) + digit;
+	}
+
+	if(i == first || charAt(i) != ';') {
+		return false;
+	}
+	advancePos(i + 1);
+
+	if(!isXmlChar(code)) {
+		return true;
+	}
+
+	auto text = encodeUtf8(code);
+	if(code >= 0x80 && !encoding.empty() && compare(encoding, Text::utf8) != 0) {
+		// The value is converted to UTF-8 as a whole when it is done, so the character has to be in the document's encoding.
+		const auto converted = Text::fromUtf8(text, encoding);
+		if(converted.empty() || Text::toUtf8(converted, encoding) != text) {
+			return true;
+		}
+		text = converted;
+	}
+
+	for(auto c: text) {
+		append(d, MAX_VALUE_SIZE, c);
+	}
+	return true;
 }
 
 bool SimpleXMLReader::content() {

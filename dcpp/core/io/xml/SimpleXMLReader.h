@@ -194,6 +194,7 @@ private:
 	bool content();
 
 	bool entref(std::string& d);
+	bool numericEntref(std::string& d);
 
 	bool process();
 	bool spaceOrError(const char* error);
