@@ -49,8 +49,9 @@ public:
 	// for parking.
 	bool returnPMConn(const UserPtr& user, const string& token, UserConnection* uc);
 	void releasePMConn(const UserPtr& user, const string& token, bool disconnect);
-	// The manager pins the connection against Removed for the entire send.
-	bool outboxDirectMessage(const HintedUser& user, const string& text, bool thirdPerson, bool probeOnly);
+	// The manager pins the connection against Removed for the entire send. `richText` sends the text as RTF0, which only a
+	// channel whose other end takes it can carry.
+	bool outboxDirectMessage(const HintedUser& user, const string& text, bool thirdPerson, bool probeOnly, bool richText = false);
 	// Private message information (typing, seen, the window closed) over the parked channel, pinned like a message.
 	// False when there is no channel to this user in this hub or the other client does not support it (CPMI).
 	bool directPMI(const HintedUser& user, const char* name, const string& value, bool probeOnly = false);

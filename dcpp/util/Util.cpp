@@ -258,8 +258,10 @@ string Util::getLegacyProfilePath(bool local) {
 	const auto path = getKnownFolderPath(local ? localAppData : roamingAppData);
 	return path.empty() ? path : path + "\\DC++\\";
 #else
+	// DC++ keeps both its settings and its data in one folder here.
 	(void)local;
-	return string();
+	const char* home = getenv("HOME");
+	return home && *home ? string(home) + "/.dc++/" : string();
 #endif
 }
 
@@ -1152,19 +1154,13 @@ int compare(const wchar_t* a, const wchar_t* b) {
 }
 
 string Util::cssColor(int color) {
-#ifdef _WIN32
-	// assume it's a COLORREF.
+	// assume it's a COLORREF (0x00BBGGRR, on Windows and as the Linux interface keeps its colors).
 	char buf[8];
-	snprintf(buf, sizeof(buf), "%.2X%.2X%.2X", GetRValue(color), GetGValue(color), GetBValue(color));
+	snprintf(buf, sizeof(buf), "%.2X%.2X%.2X", color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF);
 	return buf;
-#else
-	///@todo
-	return string();
-#endif
 }
 
 string Util::cssFont(const string& font) {
-#ifdef _WIN32
 	StringTokenizer<string> st(font, ',');
 	auto& l = st.getTokens();
 	if(l.size() >= 4) {
@@ -1179,10 +1175,6 @@ string Util::cssFont(const string& font) {
 		return ret;
 	}
 	return string();
-#else
-	///@todo
-	return string();
-#endif
 }
 
 string Util::encodeURI(const string& aString, bool reverse) {

@@ -87,6 +87,9 @@ Archive::Totals Archive::extract(const string& path, size_t maxEntries, uint64_t
 		}
 		if(!isSafeEntry(path_out)) throw Exception(_("Invalid archive path"));
 		if(check(unzOpenCurrentFile(file)) != UNZ_OK) { continue; }
+		// Packages made on Windows may separate the folders of an entry with backslashes, which are part of a name elsewhere.
+		std::replace(path_out.begin(), path_out.end(), '\\', PATH_SEPARATOR);
+		std::replace(path_out.begin(), path_out.end(), '/', PATH_SEPARATOR);
 		path_out = path + path_out;
 
 		File::ensureDirectory(path_out);

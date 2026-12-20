@@ -96,6 +96,10 @@ public:
 
 	/** Forget the current package so it is re-read on the next request. */
 	static void reload();
+
+	/** Another folder to find packages in, besides the program's folder (PATH_GLOBAL_CONFIG) and the user's: where a program
+	 * keeps the files that come with it elsewhere. Set it once, before packages are listed. */
+	static void setSharedDirectory(const string& directory);
 };
 
 } // namespace dcpp

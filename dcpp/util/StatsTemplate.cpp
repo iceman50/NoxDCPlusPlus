@@ -360,7 +360,7 @@ const vector<StatsTemplate::Report>& StatsTemplate::reports() {
 		{ "diskinfo", "Every drive with its free and total space (/diskinfo, /di)" },
 		{ "diskfree", "Free and total space of the system's drives (/diskfree, /df)" },
 		{ "uptime", "Client and system uptime (/uptime, /ut)" },
-		{ "osinfo", "Windows and hardware (/osinfo, /os)" },
+		{ "osinfo", "Operating system and hardware (/osinfo, /os)" },
 		{ "cinfo", "Client version and build (/cinfo, /ci)" },
 		{ "libs", "Versions of the libraries in use (/libs)" }
 	};
@@ -376,8 +376,8 @@ const vector<StatsTemplate::Token>& StatsTemplate::tokens() {
 		{ "compiler", "compiler used to build the program" },
 		{ "built", "when the program file was built" },
 		{ "uptime.client", "how long the program has been running" },
-		{ "uptime.system", "how long Windows has been running" },
-		{ "os", "Windows version, edition and bitness" },
+		{ "uptime.system", "how long the system has been running" },
+		{ "os", "operating system version, edition and bitness" },
 		{ "cpu", "processor name" },
 		{ "clock", "processor speed" },
 		{ "cores", "physical processor cores" },

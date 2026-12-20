@@ -59,7 +59,7 @@ void PrivateChatManager::setOutboxRecipients(const vector<HintedUser>& users) {
 	outboxRecipients = users;
 }
 
-bool PrivateChatManager::outboxDirectMessage(const HintedUser& user, const string& text, bool thirdPerson, bool probeOnly) {
+bool PrivateChatManager::outboxDirectMessage(const HintedUser& user, const string& text, bool thirdPerson, bool probeOnly, bool richText) {
 	Lock l(cs);
 	if(shuttingDown || user.hint.empty()) return false;
 	for(const auto& known: knownCCPMs) {
@@ -68,7 +68,8 @@ bool PrivateChatManager::outboxDirectMessage(const HintedUser& user, const strin
 			uc->getState() == UserConnection::STATE_CMD && uc->isSecure() &&
 			ConnectionManager::getInstance()->isPMConnectionActive(user.user, known.second.token))
 		{
-			return probeOnly || uc->pm(text, thirdPerson);
+			if(richText && !uc->supportsRTF0()) return false;
+			return probeOnly || uc->pm(text, thirdPerson, richText);
 		}
 	}
 	return false;

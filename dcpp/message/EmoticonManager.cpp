@@ -41,6 +41,11 @@ namespace {
 		return value;
 	}
 
+	string& sharedDirectory() {
+		static string value;
+		return value;
+	}
+
 	struct ZipEntry {
 		string name;
 		ByteVector data;
@@ -235,6 +240,10 @@ EmoticonManager::Package EmoticonManager::inspectPackage(const string& path) {
 	return { name, version, path };
 }
 
+void EmoticonManager::setSharedDirectory(const string& directory) {
+	sharedDirectory() = directory;
+}
+
 string EmoticonManager::getDirectory() {
 	return Util::getPath(Util::PATH_USER_CONFIG) + "Emoticons" PATH_SEPARATOR_STR;
 }
@@ -262,6 +271,8 @@ vector<EmoticonManager::Package> EmoticonManager::getPackages() {
 	const auto userDirectory = getDirectory();
 	File::ensureDirectory(userDirectory);
 	loadDirectory(applicationDirectory);
+	if(!sharedDirectory().empty() && Util::stricmp(sharedDirectory(), applicationDirectory) != 0 &&
+		Util::stricmp(sharedDirectory(), userDirectory) != 0) loadDirectory(sharedDirectory());
 	if(Util::stricmp(applicationDirectory, userDirectory) != 0) loadDirectory(userDirectory);
 	std::sort(packages.begin(), packages.end(), [](const Package& lhs, const Package& rhs) {
 		const auto nameOrder = Util::stricmp(lhs.name, rhs.name);
