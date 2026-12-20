@@ -43,23 +43,48 @@ file(CONFIGURE OUTPUT "${flags_qrc}" CONTENT "${flags_qrc_text}" @ONLY NEWLINE_S
 
 # The settings dialog and its pages: every file of settings/ is part of it.
 file(GLOB settings_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/settings/*.cpp")
+# The look of the program: themes, the palette and the fonts it draws with.
+file(GLOB theme_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/theme/*.cpp")
 # The windows that are a tab of their own (favorite hubs, public hubs, the queue, ...) and what they share.
-file(GLOB frame_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/frames/*.cpp")
+file(GLOB frame_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/frames/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/frames/experimental/*.cpp")
 
 add_executable(nox-qt
     main.cpp
     ChatCommands.cpp
     ChatConvert.cpp
+    ChatMarkup.cpp
     ChatInput.cpp
     ChatView.cpp
-    ClickLabel.h
+    StatusCell.h
     CoreHost.cpp
+    GeoIpUpdate.cpp
     HubSession.cpp
     HubWidget.cpp
     MainWindow.cpp
+    LockPanel.cpp
+    LockPanel.h
+    LockPassword.cpp
+    LockPassword.h
+    MainWindowLock.cpp
+    MainWindowWeb.cpp
+    ProfileImportUi.cpp
+    ProfileImportUi.h
     PmWidget.cpp
+    HubBbs.cpp
+    HubBbs.h
+    RichTextEditorDialog.cpp
+    RichTextEditorDialog.h
     PrivateChats.cpp
+    PrivateSendDialog.cpp
+    PrivateSendDialog.h
+    PrivateSendSource.cpp
+    PrivateSendSource.h
+    AboutDialog.cpp
+    AboutDialog.h
     Smoke.cpp
+    SplashWindow.cpp
+    SplashWindow.h
+    SystemStats.cpp
     TransferView.cpp
     UserActions.cpp
     UserMenu.cpp
@@ -76,13 +101,16 @@ add_executable(nox-qt
     UserCommands.cpp
     UserStyle.cpp
     ${settings_sources}
+    ${theme_sources}
     ${frame_sources}
     settings/icons.qrc
     "${flags_qrc}"
     "${help_texts}"
     "${help_pages_data}")
 target_link_libraries(nox-qt PRIVATE nox_core Qt6::Widgets Qt6::Network)
-target_include_directories(nox-qt PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/settings")
+# The themes and packs it finds next to itself.
+add_dependencies(nox-qt nox_data_files)
+target_include_directories(nox-qt PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/settings" "${CMAKE_CURRENT_SOURCE_DIR}/theme")
 # Qt's signals/slots/emit are not keywords here: the core has names of its own that they would take.
 target_compile_definitions(nox-qt PRIVATE QT_NO_KEYWORDS QT_NO_CAST_TO_ASCII)
 target_compile_options(nox-qt PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)

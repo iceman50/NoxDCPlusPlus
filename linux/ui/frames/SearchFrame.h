@@ -72,6 +72,8 @@ public:
 	QListWidget* hubList() const { return hubs; }
 	QTreeView* resultsView() const { return view; }
 	ListFilter* listFilter() const { return filter; }
+	/** The countries of the results are looked up again (the country database or the way countries are written changed). */
+	void refreshCountries();
 	/** The menu the right button gives on the chosen results (null when none is chosen); the caller deletes it. */
 	QMenu* makeMenu();
 

@@ -13,8 +13,10 @@
 #include "ChatCommands.h"
 #include "ChatInput.h"
 #include "ChatView.h"
+#include "Convert.h"
 #include "LinkActions.h"
 #include "PrivateChats.h"
+#include "UserActions.h"
 #include "UserCommands.h"
 #include "UserMenu.h"
 #include "settings/Icons.h"
@@ -30,7 +32,12 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <dcpp/hub/ClientManager.h>
 #include <dcpp/settings/SettingsManager.h>
+#include <dcpp/transfer/private/DirectTransferManager.h>
+#include <dcpp/user/CID.h>
+#include <dcpp/user/User.h>
+#include <dcpp/util/Util.h>
 
 namespace nox {
 
@@ -44,6 +51,11 @@ PmWidget::PmWidget(const QString& cid, const QString& hub, const QString& nick, 
 	// The window starts with the last lines of the log of the chat.
 	chat->addLogTail(PrivateChats::logPath(cid, nick, hub), dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::PM_LAST_LOG_LINES));
 	chat->setMenuFiller([this](QMenu* menu) {
+		if(privateSendReady()) {
+			menu->addSeparator();
+			menu->addAction(resIcon("File"), tr("Private Send..."), this, &PmWidget::requestPrivateSend);
+			menu->addSeparator();
+		}
 		addSearchMenu(menu, chat->searchText(), info.hub.isEmpty() ? hubUrl : info.hub,
 			[this](const QString& what, int type, const QString& where) { Q_EMIT searchTextRequested(what, type, where); });
 		addCommands(menu);
@@ -52,8 +64,12 @@ PmWidget::PmWidget(const QString& cid, const QString& hub, const QString& nick, 
 
 	directButton = new QPushButton(tr("Open a direct channel"), this);
 	directButton->setToolTip(tr("Connects to the user's client, so that the messages do not go through the hub. Both clients must support it."));
+	sendButton = new QPushButton(resIcon("File"), tr("Private Send..."), this);
+	sendButton->setToolTip(tr("Sends a file to the user, or receives one, over a direct encrypted channel. The user has to accept it."));
+	sendButton->setVisible(privateSendReady());
 	auto* top = new QHBoxLayout;
 	top->addWidget(header, 1);
+	top->addWidget(sendButton, 0, Qt::AlignTop);
 	top->addWidget(directButton, 0, Qt::AlignTop);
 
 	auto* layout = new QVBoxLayout(this);
@@ -70,6 +86,7 @@ PmWidget::PmWidget(const QString& cid, const QString& hub, const QString& nick, 
 	input->installEventFilter(this);
 	connect(chat, &QTextBrowser::anchorClicked, this, &PmWidget::linkActivated);
 	connect(directButton, &QPushButton::clicked, this, &PmWidget::openDirect);
+	connect(sendButton, &QPushButton::clicked, this, &PmWidget::requestPrivateSend);
 
 	// Who is online, and where, changes without a signal that reaches here: look now and then.
 	timer = new QTimer(this);
@@ -139,6 +156,8 @@ void PmWidget::refresh() {
 	timer->setInterval(directAttemptStarted != 0 ? 500 : 3000);
 
 	directButton->setEnabled(info.online && !info.direct && directAttemptStarted == 0);
+	// The window also sets up the approval of the contact, so it is there before a channel is.
+	sendButton->setVisible(privateSendReady());
 	header->setText(userNick + QLatin1Char('\n') + summary());
 	if(before.online != info.online || before.direct != info.direct || before.nick != info.nick) {
 		Q_EMIT changed();
@@ -147,6 +166,11 @@ void PmWidget::refresh() {
 
 void PmWidget::fillTabMenu(QMenu* menu) {
 	menu->addAction(resIcon("TrayPM"), tr("Message outbox..."), this, &PmWidget::outboxRequested);
+	if(privateSendReady()) {
+		menu->addSeparator();
+		menu->addAction(resIcon("File"), tr("Private Send..."), this, &PmWidget::requestPrivateSend);
+		menu->addSeparator();
+	}
 	UserRow row;
 	row.cid = userCid;
 	row.nick = userNick;
@@ -156,6 +180,30 @@ void PmWidget::fillTabMenu(QMenu* menu) {
 		menu->addAction(action);
 	}
 	addCommands(menu);
+}
+
+bool PmWidget::privateSendReady() {
+	return dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::ENABLE_PRIVATE_SEND) && dcpp::DirectTransferManager::available();
+}
+
+void PmWidget::requestPrivateSend() {
+	// Looked at again now, in case the setting just changed.
+	sendButton->setVisible(privateSendReady());
+	if(!privateSendReady()) {
+		return;
+	}
+	// Private Send does not go over the chat channels of NMDC hubs.
+	if(info.online && !info.direct && directAttemptStarted == 0) {
+		const auto user = dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(userCid)));
+		if(user && !user->isNMDC()) {
+			openDirect();
+		}
+	}
+	Q_EMIT privateSendRequested(userCid, hubUrl);
+}
+
+void PmWidget::privateSendNotice(const QString& text) {
+	note(ChatLine::Status, text);
 }
 
 void PmWidget::addCommands(QMenu* menu) {
@@ -260,6 +308,7 @@ void PmWidget::add(const PmEvent& event) {
 		userNick = event.nick;
 	}
 	chat->add(event.line);
+	lastMessageTime = event.line.time > 0 ? event.line.time : QDateTime::currentSecsSinceEpoch();
 	PrivateChats::log(event);
 	if(!event.line.mine) {
 		++unreadCount;
@@ -291,6 +340,10 @@ bool PmWidget::sendText(const QString& text) {
 	return true;
 }
 
+bool PmWidget::sendFromWeb(const QString& text, bool thirdPerson) {
+	return deliverText(text, thirdPerson, false, true);
+}
+
 void PmWidget::submit(const QString& text) {
 	input->setText(text);
 	onReturn();
@@ -311,15 +364,32 @@ void PmWidget::onReturn() {
 		QString cmd, param;
 		ChatCommands::split(line, cmd, param);
 		auto is = [&cmd](const char* name) { return cmd.compare(QLatin1String(name), Qt::CaseInsensitive) == 0; };
+		// The plugins come first, as in the Windows window.
+		if(PrivateChats::pluginCommand(userCid, hubUrl, line)) {
+			return;
+		}
 		const auto result = ChatCommands::check(line, hubUrl);
 		if(result.handled) {
 			if(!result.search.isEmpty()) {
 				Q_EMIT searchRequested(result.search, hubUrl);
 			}
+			if(result.lock) {
+				Q_EMIT lockRequested();
+			}
+			if(!result.frame.isEmpty()) {
+				Q_EMIT frameRequested(result.frame);
+			}
 			if(!result.status.isEmpty()) {
 				note(ChatLine::Status, result.status);
 			}
 			if(result.message.isEmpty()) {
+				return;
+			}
+			if(result.richText) {
+				// A report written in Markdown (/stats rtf): the same route checks as /rtf, and never queued.
+				if(!deliverRichText(result.message)) {
+					input->setText(line);
+				}
 				return;
 			}
 			text = result.message;
@@ -328,7 +398,7 @@ void PmWidget::onReturn() {
 		} else if(is("clear")) {
 			const int keep = param.toInt();
 			if(keep <= 0) {
-				chat->clear();
+				chat->clearChat();
 			} else {
 				auto* document = chat->document();
 				const int blocks = document->blockCount();
@@ -345,6 +415,13 @@ void PmWidget::onReturn() {
 				note(ChatLine::Status, tr("%1 was not found").arg(param));
 			}
 			return;
+		} else if(is("rtf")) {
+			if(param.trimmed().isEmpty()) {
+				note(ChatLine::Status, tr("Usage: /rtf <message>"));
+			} else if(!deliverRichText(param)) {
+				input->setText(line);
+			}
+			return;
 		} else if(is("close")) {
 			Q_EMIT closeRequested();
 			return;
@@ -357,10 +434,35 @@ void PmWidget::onReturn() {
 		} else if(is("direct") || is("encrypted")) {
 			openDirect();
 			return;
+		} else if(is("grant")) {
+			useractions::grantSlot(userCid, hubUrl);
+			note(ChatLine::Status, tr("Slot granted"));
+			return;
+		} else if(is("favorite") || is("fav")) {
+			useractions::setFavorite(userCid, true);
+			note(ChatLine::Status, tr("Favorite user added"));
+			return;
+		} else if(is("getlist")) {
+			useractions::getList(userCid, hubUrl, false);
+			return;
+		} else if(is("ignore") || is("unignore")) {
+			useractions::setIgnored(userCid, hubUrl, is("ignore"));
+			return;
+		} else if(is("lastmessage")) {
+			note(ChatLine::Status, tr("Last message occured %1").arg(qs(dcpp::Util::getTimeString(static_cast<time_t>(lastMessageTime), "%c"))));
+			return;
 		} else if(is("help")) {
 			note(ChatLine::Status, tr("Keyboard commands:") + QLatin1Char('\n') + (param.compare(QLatin1String("brief"), Qt::CaseInsensitive) == 0
-				? ChatCommands::briefCommands() + tr(", /direct, /encrypted, /outbox")
-				: ChatCommands::descriptiveCommands() + QLatin1Char('\n') + tr("/direct\n/encrypted\n\tStarts a direct encrypted communication channel to avoid spying on your private messages.\n/outbox\n\tShows the messages that are saved to be sent when the user is back, or the direct channel is open.")));
+				? ChatCommands::briefCommands() + tr(", /direct, /encrypted, /outbox, /rtf <message>, /getlist, /grant, /close, /favorite, /ignore, /unignore, /log <system, downloads, uploads>, /lastmessage")
+				: ChatCommands::descriptiveCommands() + QLatin1Char('\n') + tr("/direct\n/encrypted\n\tStarts a direct encrypted communication channel to avoid spying on your private messages.\n"
+					"/rtf <message>\n\tSends a CommonMark ADC RTF0 message only when the active route and recipient support it. Unsupported messages are left unsent. Attachments and inline media must use an ADC magnet URI containing a TTH and exact size, and the matching file must be available in the share exposed to that hub.\n"
+					"/outbox\n\tShows the messages that are saved to be sent when the user is back, or the direct channel is open.\n"
+					"/getlist\n\tAdds the current user's list to the Download Queue.\n"
+					"/grant\n\tGrants the remote user a slot. Once they connect, or if they don't connect in 10 minutes, the granted slot is removed.\n"
+					"/favorite\n/fav\n\tAdds the current user to the list of Favorite Users.\n"
+					"/ignore\n\tAdds a user matching definition (or modifies an existing one, if possible) to ignore chat messages from the current user.\n"
+					"/unignore\n\tAdds a user matching definition (or modifies an existing one, if possible) to stop ignoring chat messages from the current user.\n"
+					"/lastmessage\n\tLists the date and time when the last message was sent or received.")));
 			return;
 		} else if(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::SEND_UNKNOWN_COMMANDS)) {
 			text = line;
@@ -377,7 +479,21 @@ void PmWidget::onReturn() {
 	}
 }
 
-bool PmWidget::deliverText(const QString& text, bool thirdPerson, bool fromCommand) {
+bool PmWidget::deliverRichText(const QString& text) {
+	const auto now = PrivateChats::peer(userCid, hubUrl);
+	if(!now.online && !now.direct) {
+		note(ChatLine::Error, tr("User offline: The message cannot be delivered because the user is offline."));
+		return false;
+	}
+	QString reason;
+	if(!PrivateChats::sendRich(userCid, hubUrl, text, reason)) {
+		note(ChatLine::Status, reason);
+		return false;
+	}
+	return true;
+}
+
+bool PmWidget::deliverText(const QString& text, bool thirdPerson, bool fromCommand, bool fromWeb) {
 	const auto now = PrivateChats::peer(userCid, hubUrl);
 	// Having asked for a direct channel with an NMDC user, nothing goes through the hub until that succeeds or fails.
 	if(now.nmdc && directAttemptStarted != 0 && !now.direct) {
@@ -403,7 +519,8 @@ bool PmWidget::deliverText(const QString& text, bool thirdPerson, bool fromComma
 	if(!delivery.reason.isEmpty()) {
 		note(ChatLine::Error, delivery.reason);
 	}
-	note(ChatLine::Error, fromCommand ? tr("The message could not be sent because the active route changed.")
+	note(ChatLine::Error, fromWeb ? tr("A message from the web interface could not be sent or queued.")
+		: fromCommand ? tr("The message could not be sent because the active route changed.")
 		: tr("The message could not be sent or queued. It is still in the input box."));
 	return false;
 }

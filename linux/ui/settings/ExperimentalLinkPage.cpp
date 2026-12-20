@@ -12,6 +12,7 @@
 #include "ExperimentalLinkPage.h"
 
 #include "Icons.h"
+#include "SettingsDialog.h"
 
 #include <QLabel>
 #include <QPushButton>
@@ -33,16 +34,18 @@ SettingsPage(parent, "IDH_EXPERIMENTALPAGE")
 
 	auto text = makeLabel(tr("Themes, icon and emoticon packages and the options NoxDC++ adds have a window of their own: "
 		"View > Experimental. Its tabs are Themes, Icons, Emoticons, Chat and sharing, Chat reports, Transfers and hashing, "
-		"Private Send, Protocol limits and Other, which has the password lock and the country database."));
+		"Private Send, Protocol limits, Web server and Other, which has the password lock and the country database."));
 	text->setWordWrap(true);
 	cur->addWidget(text);
 	cur->addWidget(makeLabel(tr("Changes made there apply at once and are saved automatically.")));
-	// this version has no such window yet
-	cur->addWidget(makeLabel(tr("The window is not available in this version yet.")));
 
 	auto open = makeButton(tr("&Open the Experimental window"), "IDH_EXPERIMENTALPAGE", this);
 	open->setIcon(resIcon("Expert"));
-	open->setEnabled(false);
+	connect(open, &QPushButton::clicked, this, [this] {
+		if(auto* dialog = qobject_cast<SettingsDialog*>(window())) {
+			dialog->closeAndOpenExperimental();
+		}
+	});
 	cur->addWidget(open, 0, Qt::AlignLeft);
 }
 

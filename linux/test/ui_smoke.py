@@ -14,15 +14,18 @@ second copy on the same profile hands its links over to the first and ends (a co
 import argparse
 import json
 import os
+import io
 import re
 import shutil
 import signal
+import ssl
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 # The test folder is in the source tree: it must not get a __pycache__.
 sys.dont_write_bytecode = True
@@ -45,8 +48,64 @@ HUBLIST_XML = """<?xml version="1.0" encoding="utf-8" standalone="yes"?>
 """
 
 
-def run_ui(exe, profile, home, *args, timeout=60):
-    env = dict(os.environ, HOME=home, QT_QPA_PLATFORM="offscreen")
+GEOIP_FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "test", "dcpp", "data", "geoip", "GeoIP2-Country-Test.mmdb")
+
+
+def geoip_server(folder):
+    """A local HTTPS server that has the country database the way MaxMind and a hosting site serve it (the program is told
+    to trust its throwaway certificate). Returns (server, certificate file) or (None, None) without the openssl program."""
+    openssl = shutil.which("openssl")
+    if not openssl or not os.path.exists(GEOIP_FIXTURE):
+        return None, None
+
+    def command(*args):
+        subprocess.run([openssl, *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    ca, ca_key = os.path.join(folder, "ca.pem"), os.path.join(folder, "ca.key")
+    command("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=Nox test CA",
+            "-addext", "basicConstraints=critical,CA:TRUE", "-keyout", ca_key, "-out", ca)
+    key, request, cert, extension = [os.path.join(folder, "server" + suffix) for suffix in (".key", ".csr", ".pem", ".ext")]
+    command("req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost", "-keyout", key, "-out", request)
+    with open(extension, "w") as out:
+        out.write("subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n")
+    command("x509", "-req", "-in", request, "-CA", ca, "-CAkey", ca_key, "-CAcreateserial", "-days", "1", "-extfile", extension, "-out", cert)
+
+    database = open(GEOIP_FIXTURE, "rb").read()
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+        entry = tarfile.TarInfo("GeoLite2-Country_20261010/GeoLite2-Country.mmdb")
+        entry.size = len(database)
+        tar.addfile(entry, io.BytesIO(database))
+    files = {"/GeoLite2-Country.mmdb": database, "/GeoLite2-Country.tar.gz": archive.getvalue(),
+             "/not-a-database.mmdb": b"this is not a country database\n" * 100}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = files.get(self.path.split("?")[0])
+            if body is None:
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, ca
+
+
+def run_ui(exe, profile, home, *args, timeout=60, env_extra=None):
+    env = dict(os.environ, HOME=home, QT_QPA_PLATFORM="offscreen", **(env_extra or {}))
     return subprocess.run([exe, "--config", profile, "--nick", NICK, "--passive", *args], env=env, capture_output=True, text=True, timeout=timeout)
 
 
@@ -101,7 +160,7 @@ def main():
         menu = report.get("menu", {})
         checks.check(menu.get("unreadBefore") == 1, "the message that opened the chat was unread until the user looked", str(menu.get("unreadBefore")))
         checks.check(pm.get("unread") == 0, "and \"Send private message\" in the menu shows the chat that is open (nothing is unread)", str(pm.get("unread")))
-        checks.check(report.get("hubsText") == "Hubs: 1 of 1 connected", "the status bar counts hubs, not the private chats that are open", str(report.get("hubsText")))
+        checks.check(report.get("hubsText") == "1/0/0", "the status bar counts hubs, not the private chats that are open", str(report.get("hubsText")))
         checks.check(pm.get("hub") == url, "the chat is with the user in the hub it came through", str(pm.get("hub")))
         checks.check(len(hub.pms) == 1 and hub.pms[0] == "$To: FakeBot From: " + NICK + " $<" + NICK + "> " + PM_SAY,
                      "the hub got our private message once, addressed to the user", str(hub.pms))
@@ -174,6 +233,23 @@ def main():
         # 4. And the profile is free again.
         done = run_ui(exe, profile, home, "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
         checks.check(done.returncode == 0, "the profile can be used again", "exit %s: %s" % (done.returncode, done.stderr[-200:]))
+
+        # 4b. --import brings the settings of DC++ over before the profile is read, and says what it copied; a folder
+        # without settings of DC++ is said so, and the program goes on.
+        old_dc = os.path.join(root, "dc-old") + os.sep
+        os.makedirs(old_dc)
+        open(old_dc + "DCPlusPlus.xml", "w", encoding="utf-8", newline="").write(
+            '<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n<DCPlusPlus><Settings><Description type="string">imported from dc++</Description></Settings></DCPlusPlus>\n')
+        imported = os.path.join(root, "imported") + os.sep
+        done = run_ui(exe, imported, home, "--import", old_dc, "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
+        saved = open(imported + "NoxDCPlusPlus.xml", encoding="utf-8").read() if os.path.exists(imported + "NoxDCPlusPlus.xml") else ""
+        checks.check(done.returncode == 0 and "imported from dc++" in saved, "--import copies the settings of DC++ into the new profile, and the program starts",
+                     "exit %s: %s" % (done.returncode, done.stderr[-300:]))
+        checks.check("Copied from" in done.stderr and os.listdir(old_dc) == ["DCPlusPlus.xml"], "and says what it copied, leaving the folder of DC++ as it was", done.stderr[-300:])
+        missing = os.path.join(root, "no-dc") + os.sep
+        os.makedirs(missing)
+        done = run_ui(exe, os.path.join(root, "imported-none") + os.sep, home, "--import", missing, "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
+        checks.check(done.returncode == 0 and "no DC++ settings" in done.stderr, "--import with a folder that has no settings says so, and the program goes on", "exit %s: %s" % (done.returncode, done.stderr[-300:]))
 
         # 5. The settings decide whether a private message gets a window: with the "open a window" settings off it is
         # shown in the chat of the hub it came through; with "ignore" on, it is not shown at all (a note says so).
@@ -334,8 +410,14 @@ def main():
             folder = os.path.join(root, "frames") + os.sep
             shots = os.path.join(root, "frames-shots")
             hub.pms.clear()
+            # The country database comes from a local HTTPS server (never from the internet).
+            geo_server, geo_ca = geoip_server(root)
+            geo_args = ["--smoke-geo-url", "https://127.0.0.1:%d" % geo_server.server_address[1]] if geo_server else []
+            checks.check(geo_server is not None, "the local server of the country database is up (openssl and the test database are there)")
             done = run_ui(exe, folder, home, "--smoke-frames", shots, "--smoke-hublist", "http://127.0.0.1:%d/hublist.xml" % server.server_address[1],
-                          "--smoke-frames-hub", url, timeout=120)
+                          "--smoke-frames-hub", url, *geo_args, timeout=180, env_extra={"SSL_CERT_FILE": geo_ca} if geo_ca else None)
+            if geo_server:
+                geo_server.shutdown()
             path = os.path.join(shots, "frames.json")
             report = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
             if not report:

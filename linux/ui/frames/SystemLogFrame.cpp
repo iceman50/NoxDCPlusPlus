@@ -16,6 +16,7 @@
 #include "frames/MagnetDialog.h"
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
+#include "theme/Appearance.h"
 
 #include <algorithm>
 #include <deque>
@@ -34,7 +35,10 @@
 #include <QTextDocument>
 #include <QVBoxLayout>
 
+#include <dcpp/core/io/xml/SimpleXML.h>
 #include <dcpp/events/LogManager.h>
+#include <dcpp/message/ChatMessage.h>
+#include <dcpp/message/Tagger.h>
 #include <dcpp/search/SearchManager.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/share/ShareManager.h>
@@ -45,10 +49,6 @@ namespace nox {
 const char* const SystemLogFrame::id = "SystemLog";
 
 namespace {
-
-QColor colorOf(int colorref) {
-	return QColor(colorref & 0xFF, (colorref >> 8) & 0xFF, (colorref >> 16) & 0xFF);
-}
 
 QString levelName(int severity) {
 	switch(severity) {
@@ -67,16 +67,6 @@ const char* levelIcon(int severity) {
 	case dcpp::LogMessage::SEV_WARNING: return "Warning";
 	case dcpp::LogMessage::SEV_ERROR: return "Exit";
 	default: return "Help";
-	}
-}
-
-int levelColorSetting(int severity) {
-	switch(severity) {
-	case dcpp::LogMessage::SEV_VERBOSE: return dcpp::SettingsManager::SYSTEM_LOG_VERBOSE_COLOR;
-	case dcpp::LogMessage::SEV_INFO: return dcpp::SettingsManager::SYSTEM_LOG_INFO_COLOR;
-	case dcpp::LogMessage::SEV_WARNING: return dcpp::SettingsManager::SYSTEM_LOG_WARNING_COLOR;
-	case dcpp::LogMessage::SEV_ERROR: return dcpp::SettingsManager::SYSTEM_LOG_ERROR_COLOR;
-	default: return dcpp::SettingsManager::LOG_COLOR;
 	}
 }
 
@@ -205,15 +195,30 @@ QString SystemLogFrame::text() const {
 	return log->toPlainText();
 }
 
-QString SystemLogFrame::line(int index) const {
+std::string SystemLogFrame::line(int index) const {
+	// The line the Windows program makes of a message (SystemFrame::addLines): a span of the style of its severity, the
+	// icon of the severity, then the level, the time and the area, and the text.
 	const auto& message = data->messages.at(static_cast<size_t>(index));
 	const int severity = static_cast<int>(message->getSeverity());
-	const auto color = colorOf(dcpp::SettingsManager::getInstance()->get(static_cast<dcpp::SettingsManager::IntSetting>(levelColorSetting(severity)))).name();
-	const auto areaColor = colorOf(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::SYSTEM_LOG_AREA_COLOR)).name();
-	const auto time = qs(dcpp::Util::getShortTimeString(message->getTime()));
-	return QStringLiteral("<span style=\"color:%1\"><img src=\"nox-log:%2\"> [%3] [%4] <span style=\"color:%5\">[%6]</span> %7</span>")
-		.arg(color).arg(severity).arg(levelName(severity).toHtmlEscaped(), time.toHtmlEscaped(), areaColor,
-			qs(message->getArea()).toHtmlEscaped(), ChatView::linked(qs(message->getText())));
+	const auto escape = [](const std::string& text) {
+		std::string tmp;
+		return dcpp::SimpleXML::escape(text, tmp, false);
+	};
+	const char* style = "log";
+	switch(severity) {
+	case dcpp::LogMessage::SEV_VERBOSE: style = "systemLogVerbose"; break;
+	case dcpp::LogMessage::SEV_INFO: style = "systemLogInfo"; break;
+	case dcpp::LogMessage::SEV_WARNING: style = "systemLogWarning"; break;
+	case dcpp::LogMessage::SEV_ERROR: style = "systemLogError"; break;
+	default: break;
+	}
+	// The links of a message are made by the core's formatter, as in a chat.
+	std::string tmp;
+	dcpp::Tagger tags(message->getText());
+	dcpp::ChatMessage::format(tags, tmp);
+	return "<span id=\"" + std::string(style) + "\" style=\"white-space: pre-wrap;\"><resourceicon id=\"" + std::string(levelIcon(severity)) + "\"/> [" +
+		escape(ss(levelName(severity))) + "] " + escape("[" + dcpp::Util::getShortTimeString(message->getTime()) + "]") + " " +
+		"<span id=\"systemLogArea\">" + escape("[" + message->getArea() + "]") + "</span> " + tags.merge(tmp) + "</span>";
 }
 
 void SystemLogFrame::refresh() {
@@ -223,35 +228,18 @@ void SystemLogFrame::refresh() {
 	while(data->messages.size() > limit) {
 		data->messages.pop_front();
 	}
-	log->clear();
-	// Clearing the document drops the images that the lines refer to.
-	for(int severity = dcpp::LogMessage::SEV_VERBOSE; severity <= dcpp::LogMessage::SEV_ERROR; ++severity) {
-		log->document()->addResource(QTextDocument::ImageResource, QUrl(QStringLiteral("nox-log:%1").arg(severity)),
-			resIcon(levelIcon(severity)).pixmap(16, 16));
-	}
+	log->clearChat();
 	log->setMaxLines(static_cast<int>(limit));
 
-	// The text and background of the Windows defaults are the system's; the Qt palette gives the ones of this desktop.
+	// The ground and the text of the log, and its font, as the Windows program's log box has them.
 	QPalette palette = log->palette();
-	if(!settings->isDefault(dcpp::SettingsManager::LOG_COLOR)) {
-		palette.setColor(QPalette::Text, colorOf(settings->get(dcpp::SettingsManager::LOG_COLOR)));
-	}
-	if(!settings->isDefault(dcpp::SettingsManager::LOG_BG_COLOR)) {
-		palette.setColor(QPalette::Base, colorOf(settings->get(dcpp::SettingsManager::LOG_BG_COLOR)));
-	}
+	palette.setColor(QPalette::Text, colorOf(settings->get(dcpp::SettingsManager::LOG_COLOR)));
+	palette.setColor(QPalette::Base, colorOf(settings->get(dcpp::SettingsManager::LOG_BG_COLOR)));
 	log->setPalette(palette);
-	QFont font = QApplication::font();
-	const auto saved = qs(settings->get(dcpp::SettingsManager::LOG_FONT));
-	if(!saved.isEmpty()) {
-		QFont chosen;
-		if(chosen.fromString(saved)) {
-			font = chosen;
-		}
-	}
-	log->setFont(font);
+	log->setFont(Appearance::font(dcpp::SettingsManager::LOG_FONT));
 
 	for(int i = 0; i < static_cast<int>(data->messages.size()); ++i) {
-		log->addHtml(line(i));
+		log->addMarkup(line(i));
 	}
 }
 
@@ -272,7 +260,7 @@ void SystemLogFrame::flush() {
 			data->messages.pop_front();
 		}
 		data->messages.push_back(message);
-		log->addHtml(line(static_cast<int>(data->messages.size()) - 1));
+		log->addMarkup(line(static_cast<int>(data->messages.size()) - 1));
 		added = true;
 	}
 	if(added) {

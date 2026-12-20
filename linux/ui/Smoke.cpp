@@ -389,6 +389,12 @@ void Smoke::finish(bool ok, const QString& why) {
 			QApplication::processEvents();
 			window->grab().save(options.extraShotPrefix + QStringLiteral("-pm.png"));
 		}
+		if(!options.extraShotPrefix.isEmpty() && !window->frames().isEmpty()) {
+			// the last window of the frames kind that --smoke-windows opened
+			window->showPage(window->frames().last());
+			QApplication::processEvents();
+			window->grab().save(options.extraShotPrefix + QStringLiteral("-frame.png"));
+		}
 		const auto json = QJsonDocument(report).toJson(QJsonDocument::Indented);
 		if(!options.reportPath.isEmpty()) {
 			QFile file(options.reportPath);
@@ -399,8 +405,8 @@ void Smoke::finish(bool ok, const QString& why) {
 		std::fwrite(json.constData(), 1, static_cast<size_t>(json.size()), stdout);
 		std::fflush(stdout);
 
-		// Through the window, so that it closes as the user's click would (the hubs are remembered).
-		window->close();
+		// Through the window, so that it closes as the user's click would (the hubs are remembered), without asking.
+		window->closeNow();
 		QApplication::exit(ok ? 0 : 1);
 	});
 }

@@ -26,8 +26,14 @@ struct CommandResult {
 	QString status;
 	/** The message is a /me. */
 	bool thirdPerson = false;
+	/** The message is Markdown, to be sent as RTF0 (/stats rtf): the window checks that the hub or the user takes it. */
+	bool richText = false;
 	/** /search was typed with this text; the main window opens the search. */
 	QString search;
+	/** /lock was typed and a lock password is set: the main window locks the client. */
+	bool lock = false;
+	/** /about:config was typed: the main window shows the window that exists once with this id ("AboutConfig"). */
+	QString frame;
 };
 
 namespace ChatCommands {

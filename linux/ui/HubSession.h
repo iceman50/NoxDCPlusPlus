@@ -53,7 +53,23 @@ public:
 
 	/** Sends a line of chat (`thirdPerson` is the /me form). False when the hub is not connected. */
 	bool say(const QString& text, bool thirdPerson = false);
+	/** Whether the hub is connected and has agreed to RTF0 (CommonMark chat). */
+	bool supportsRichText() const;
+	/** What became of a message sent as RTF0. */
+	enum class RichResult {
+		Sent,
+		/** The hub is not connected, or does not take RTF0 (or it is switched off in the settings). */
+		Unsupported,
+		/** The text has no formatting, is too large, or has media or an attachment that can't be sent. */
+		Invalid,
+		/** The connection changed while it was sent. */
+		Failed
+	};
+	/** Sends Markdown as RTF0: the hub must take it, and the text is checked as the Windows program does (/rtf). */
+	RichResult sayRich(const QString& text);
 	void reconnect();
+	/** Tells the window again of every user that is online, with the country looked up anew. */
+	void refreshUsers();
 	/** The answer to passwordNeeded(). */
 	void sendPassword(const QString& password);
 	/** Sends a command of the hub's menu (a user command of the context "hub"); `lineParams` holds what was asked for
@@ -64,6 +80,8 @@ public:
 	/** Goes to another hub in this session (a redirect, or /join): the old connection is dropped and the address
 	changes. False, with the reason, when it cannot (an empty address, a hub that is already open). */
 	bool redirect(const QString& target, QString& reason);
+	/** The core's object of the hub this session is in (it changes with a redirect); for the web API to find the window. */
+	dcpp::Client* coreClient() const { return client; }
 	/** The setting of the hub, with the favorite's and the program's defaults in it. */
 	bool showJoins() const;
 	bool favShowJoins() const;

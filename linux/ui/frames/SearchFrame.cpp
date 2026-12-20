@@ -696,6 +696,11 @@ QString SearchFrame::statusText() const {
 	return statusLabel->text() + QLatin1Char('|') + countLabel->text() + QLatin1Char('|') + droppedLabel->text();
 }
 
+void SearchFrame::refreshCountries() {
+	model->refreshAll();
+	proxy->invalidate();
+}
+
 int SearchFrame::resultCount() const {
 	return model->total();
 }

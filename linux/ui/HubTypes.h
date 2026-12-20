@@ -68,6 +68,8 @@ struct ChatLine {
 	bool mine = false;
 	/** Makes the whole text of a status line a link to this (a redirect the user may follow). */
 	QString link;
+	/** What the core made of the message for a display (ChatMessage::htmlMessage); empty for a line the program made. */
+	QString markup;
 };
 
 /** A private message, with who it is with. */

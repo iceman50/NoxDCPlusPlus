@@ -14,13 +14,19 @@
 
 #include "HubTypes.h"
 
+#include <deque>
 #include <functional>
+#include <memory>
+#include <string>
 
+#include <QImage>
 #include <QTextBrowser>
 
 class QMenu;
 
 namespace nox {
+
+struct MarkupOptions;
 
 class ChatView : public QTextBrowser {
 	Q_OBJECT
@@ -28,7 +34,21 @@ class ChatView : public QTextBrowser {
 public:
 	explicit ChatView(QWidget* parent = nullptr);
 
+	/** What the chat draws images with: the pictures of the emoticons, of the icons and of the media of the lines. */
+	struct ImageSource {
+		std::function<QImage (const std::string& name, int size)> emoticon;
+		std::function<QImage (const std::string& name, int size)> icon;
+		std::function<QImage (const std::string& uri, const std::string& hubUrl)> media;
+	};
+	void setImageSource(std::shared_ptr<ImageSource> source);
+	/** The address of the hub the chat belongs to, for the media that only it may show. */
+	void setHub(const QString& address) { hub = address; }
+
 	void add(const ChatLine& line);
+	/** A line in the markup the core makes for messages (its vocabulary is in ChatMarkup.h), as it is, in the styles of the settings. */
+	void addMarkup(const std::string& markup);
+	/** Empties the chat (and what it remembers to draw again). */
+	void clearChat();
 	/** A line of the program's own (an error, a note), stamped with the time. */
 	void addNote(ChatLine::Kind kind, const QString& text);
 
@@ -57,6 +77,17 @@ protected:
 	void contextMenuEvent(QContextMenuEvent* event) override;
 
 private:
+	MarkupOptions markupOptions() const;
+	static std::string markupOf(const ChatLine& line);
+	void appendLine(const std::string& markup);
+	void paint(const std::string& markup);
+	/** Draws everything again, in the look the settings have now. */
+	void redraw();
+
+	std::deque<std::string> history;
+	int maxLines;
+	QString hub;
+	std::shared_ptr<ImageSource> imageSource;
 	QPoint menuPoint;
 	std::function<void (QMenu*)> menuFiller;
 	std::function<QMenu* (const QPoint&)> menuBuilder;

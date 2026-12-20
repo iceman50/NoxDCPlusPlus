@@ -38,6 +38,11 @@ struct SettingsApply::Before {
 	int proxy = CONNSETTING(OUTGOING_CONNECTIONS);
 
 	bool geo = SETTING(GET_USER_COUNTRY);
+	std::string geoFormat = SETTING(COUNTRY_FORMAT);
+	std::string geoAccount = SETTING(MAXMIND_ACCOUNT_ID);
+	std::string geoSource = SETTING(GEOIP_DOWNLOAD_URL);
+	bool geoTesting = SETTING(GEOIP_USE_MAXMIND);
+	std::string geoKey = SETTING(MAXMIND_LICENSE_KEY);
 	int saveInterval = SETTING(SETTINGS_SAVE_INTERVAL);
 };
 
@@ -81,6 +86,15 @@ QString SettingsApply::apply() {
 
 	ClientManager::getInstance()->infoUpdated();
 	return error;
+}
+
+bool SettingsApply::countriesChanged() const {
+	return SETTING(GET_USER_COUNTRY) != before->geo || SETTING(COUNTRY_FORMAT) != before->geoFormat;
+}
+
+bool SettingsApply::geoSourceChanged() const {
+	return SETTING(MAXMIND_ACCOUNT_ID) != before->geoAccount || SETTING(MAXMIND_LICENSE_KEY) != before->geoKey ||
+		SETTING(GEOIP_DOWNLOAD_URL) != before->geoSource || SETTING(GEOIP_USE_MAXMIND) != before->geoTesting;
 }
 
 bool SettingsApply::saveIntervalChanged() const {

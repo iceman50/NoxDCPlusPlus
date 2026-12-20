@@ -37,13 +37,7 @@
 namespace nox {
 
 Frame::Frame(const QString& id, QWidget* parent) : QWidget(parent), id(id) {
-	auto* f1 = new QShortcut(QKeySequence(Qt::Key_F1), this);
-	f1->setContext(Qt::WidgetWithChildrenShortcut);
-	connect(f1, &QShortcut::activated, this, [this] {
-		if(help) {
-			showHelp(this, QString::fromLatin1(help));
-		}
-	});
+	// F1 is the main window's: it shows the help of the window in front (see helpId()).
 }
 
 void Frame::setTitle(const QString& text) {

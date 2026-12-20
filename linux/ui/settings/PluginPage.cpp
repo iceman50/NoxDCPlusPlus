@@ -330,60 +330,68 @@ void PluginPage::handleContextMenu(const QPoint& position) {
 	menu.exec(plugins->viewport()->mapToGlobal(position));
 }
 
-void PluginPage::handleAddPlugin() {
-	const auto path = QFileDialog::getOpenFileName(this, QString(), QString(),
+bool PluginPage::addPlugin(QWidget* parent) {
+	const auto path = QFileDialog::getOpenFileName(parent, QString(), QString(),
 		tr("%1 files").arg(QStringLiteral("dcext")) + QStringLiteral(" (*.dcext);;") + tr("%1 files").arg(QStringLiteral("so")) + QStringLiteral(" (*.so)"));
-	if(!path.isEmpty()) {
-		if(path.endsWith(QStringLiteral(".dcext"), Qt::CaseInsensitive)) {
-			PluginInfoDialog(this, path).exec();
-		} else {
-			try {
-				PluginManager::getInstance()->addPlugin(path.toStdString());
-			} catch(const Exception& e) {
-				QMessageBox::critical(this, qs(Util::getFileName(path.toStdString())), tr("Cannot install the plugin:") + QStringLiteral("\n\n") + qs(e.getError()));
-			}
+	if(path.isEmpty()) {
+		return false;
+	}
+	if(path.endsWith(QStringLiteral(".dcext"), Qt::CaseInsensitive)) {
+		PluginInfoDialog(parent, path).exec();
+	} else {
+		try {
+			PluginManager::getInstance()->addPlugin(path.toStdString());
+		} catch(const Exception& e) {
+			QMessageBox::critical(parent, qs(Util::getFileName(path.toStdString())), tr("Cannot install the plugin:") + QStringLiteral("\n\n") + qs(e.getError()));
+			return false;
 		}
 	}
+	return true;
+}
 
+void PluginPage::enablePlugin(const QString& guid, QWidget* parent) {
+	try {
+		PluginManager::getInstance()->enablePlugin(guid.toStdString());
+	} catch(const Exception& e) {
+		QMessageBox::critical(parent, qs(PluginManager::getInstance()->getPlugin(guid.toStdString()).name), tr("Cannot enable the plugin:") + QStringLiteral("\n\n") + qs(e.getError()));
+	}
+}
+
+void PluginPage::disablePlugin(const QString& guid) {
+	PluginManager::getInstance()->disablePlugin(guid.toStdString());
+}
+
+void PluginPage::configurePlugin(const QString& guid, QWidget* parent) {
+	// the plugins of the Windows program get a window handle to put their dialog on; there is none to give here
+	if(!PluginManager::getInstance()->configPlugin(guid.toStdString(), nullptr)) {
+		QMessageBox::information(parent, QStringLiteral(APPNAME),
+			tr("%1 doesn't need any additional configuration").arg(qs(PluginManager::getInstance()->getPlugin(guid.toStdString()).name)));
+	}
+}
+
+void PluginPage::handleAddPlugin() {
+	addPlugin(this);
 	refreshList();
 }
 
 void PluginPage::handleConfigurePlugin() {
-	if(!hasSelection()) {
-		return;
-	}
-
-	const auto guid = sel().toStdString();
-	// the plugins of the Windows program get a window handle to put their dialog on; there is none to give here
-	if(!PluginManager::getInstance()->configPlugin(guid, nullptr)) {
-		QMessageBox::information(this, QStringLiteral(APPNAME),
-			tr("%1 doesn't need any additional configuration").arg(qs(PluginManager::getInstance()->getPlugin(guid).name)));
+	if(hasSelection()) {
+		configurePlugin(sel(), this);
 	}
 }
 
 void PluginPage::handleEnable() {
-	if(!hasSelection()) {
-		return;
+	if(hasSelection()) {
+		enablePlugin(sel(), this);
+		handleSelectionChanged();
 	}
-
-	const auto guid = sel().toStdString();
-	try {
-		PluginManager::getInstance()->enablePlugin(guid);
-	} catch(const Exception& e) {
-		QMessageBox::critical(this, qs(PluginManager::getInstance()->getPlugin(guid).name), tr("Cannot enable the plugin:") + QStringLiteral("\n\n") + qs(e.getError()));
-	}
-
-	handleSelectionChanged();
 }
 
 void PluginPage::handleDisable() {
-	if(!hasSelection()) {
-		return;
+	if(hasSelection()) {
+		disablePlugin(sel());
+		handleSelectionChanged();
 	}
-
-	PluginManager::getInstance()->disablePlugin(sel().toStdString());
-
-	handleSelectionChanged();
 }
 
 void PluginPage::handleMovePlugin(int delta) {

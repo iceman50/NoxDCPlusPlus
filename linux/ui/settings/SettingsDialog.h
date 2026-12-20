@@ -57,6 +57,11 @@ public:
 
 	void done(int result) override;
 
+	/** Ends the dialog as OK and asks for the Experimental window (at one of its tabs, the ExperimentalFrame::Page numbers). */
+	void closeAndOpenExperimental(int page = 0);
+	bool experimentalWindowRequested() const { return openExperimental; }
+	int experimentalPage() const { return experimentalTab; }
+
 protected:
 	void showEvent(QShowEvent* event) override;
 	bool eventFilter(QObject* watched, QEvent* event) override;
@@ -90,6 +95,8 @@ private:
 	int current;
 	QString initialPage;
 	bool shown = false;
+	bool openExperimental = false;
+	int experimentalTab = 0;
 };
 
 }

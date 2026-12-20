@@ -161,6 +161,15 @@ add_custom_target(nox_web_resources ALL
     COMMENT "Copying the browser UI")
 add_dependencies(noxdcppd nox_web_resources)
 
+# The files that come with the program (themes, icon packs, emoticon packs) sit next to the browser UI in the same way.
+set(NOX_DATA_FOLDERS Themes IconPacks Emoticons)
+add_custom_target(nox_data_files ALL COMMENT "Copying the themes and packs")
+foreach(data_folder IN LISTS NOX_DATA_FOLDERS)
+    add_custom_command(TARGET nox_data_files POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/share/noxdcpp/${data_folder}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${NOX_ROOT}/${data_folder}" "${CMAKE_BINARY_DIR}/share/noxdcpp/${data_folder}")
+endforeach()
+
 include(GNUInstallDirs)
 # The desktop interface, when Qt 6 is installed.
 option(NOX_QT "Build the Qt 6 desktop interface (nox-qt) when Qt 6 Widgets is installed" ON)
@@ -172,6 +181,9 @@ endif()
 configure_file(noxdcppd.service.in "${CMAKE_BINARY_DIR}/noxdcppd.service" @ONLY)
 install(TARGETS noxdcppd RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(DIRECTORY "${NOX_ROOT}/web-resources" DESTINATION "${CMAKE_INSTALL_DATADIR}/noxdcpp")
+foreach(data_folder IN LISTS NOX_DATA_FOLDERS)
+    install(DIRECTORY "${NOX_ROOT}/${data_folder}" DESTINATION "${CMAKE_INSTALL_DATADIR}/noxdcpp")
+endforeach()
 install(FILES "${CMAKE_BINARY_DIR}/noxdcppd.service" DESTINATION "${CMAKE_INSTALL_LIBDIR}/systemd/user")
 
 # --- tests ----------------------------------------------------------------------------------------

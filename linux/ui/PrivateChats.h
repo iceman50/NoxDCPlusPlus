@@ -57,6 +57,11 @@ public:
 	window shows nothing before it does. False, with the reason, when it could not be sent. */
 	static bool send(const QString& cid, const QString& hub, const QString& text, bool thirdPerson, QString& reason);
 
+	/** Sends Markdown as RTF0 (/rtf, /stats rtf): over the direct channel when the chat has one (a channel whose other end
+	does not take RTF0 is a failure: it never goes through a hub), else through a hub that both ends take it in. Never
+	saved in the message outbox. False, with the reason, when it was not sent. */
+	static bool sendRich(const QString& cid, const QString& hub, const QString& text, QString& reason);
+
 	/** What became of a message that was typed in a chat. */
 	struct Delivery {
 		enum class Kind {
@@ -95,6 +100,9 @@ public:
 
 	/** Tells that the window of this user was opened or closed. Closing it also closes the direct channel to the user. */
 	void setOpen(const QString& cid, bool open);
+
+	/** Gives a line that starts with a slash, typed in a private chat, to the plugins; true when one of them took it. */
+	static bool pluginCommand(const QString& cid, const QString& hub, const QString& line);
 
 	/** Writes a line of a private chat to the log, when the settings ask for it. */
 	static void log(const PmEvent& event);

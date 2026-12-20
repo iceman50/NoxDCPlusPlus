@@ -15,12 +15,18 @@
 #include <QFont>
 #include <QString>
 
+class QTextCharFormat;
+
 namespace nox {
 
 /** The font a font setting of the Windows program says ("Face,height,weight,italic,charset", then the effects such as
 underline and strike-out). A face this system lacks falls back to the default one. Remembered, so that a list may ask
 for it once per row. */
 QFont fontOfSetting(const QString& text);
+
+/** What a font setting asks for that a QFont does not have: subscript and superscript, and a baseline offset. (The capitals,
+the spacing and the lines are in the font itself; outline and shadow have no counterpart in a Qt document, and are only kept.) */
+void applyFontEffects(QTextCharFormat& format, const QString& setting);
 
 /** The font as a setting, in the same form. */
 QString settingOfFont(const QFont& font);

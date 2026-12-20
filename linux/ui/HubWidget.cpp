@@ -14,6 +14,7 @@
 #include "ChatView.h"
 #include "Convert.h"
 #include "Core.h"
+#include "HubBbs.h"
 #include "LinkActions.h"
 #include "UserActions.h"
 #include "UserCommands.h"
@@ -22,19 +23,24 @@
 #include "settings/SettingsPage.h"
 #include "UserModel.h"
 
+#include <algorithm>
+#include <iterator>
 #include <memory>
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QClipboard>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QHBoxLayout>
 #include <QHash>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSortFilterProxyModel>
@@ -47,6 +53,7 @@
 
 #include <dcpp/connectivity/ConnectivityManager.h>
 #include <dcpp/favorites/FavoriteManager.h>
+#include <dcpp/settings/HubSettings.h>
 #include <dcpp/settings/SettingsManager.h>
 
 namespace nox {
@@ -108,7 +115,19 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	usersPane = right;
 	auto* rightLayout = new QVBoxLayout(right);
 	rightLayout->setContentsMargins(0, 0, 0, 0);
-	rightLayout->addWidget(filter);
+	// The filter, and the size of the icons of the list (the hub's own, or the one the settings say).
+	auto* filterRow = new QHBoxLayout;
+	filterRow->addWidget(filter, 1);
+	filterRow->addWidget(new QLabel(tr("Icons"), this));
+	iconSizeBox = new QComboBox(this);
+	iconSizeBox->setObjectName(QStringLiteral("userIconSize"));
+	iconSizeBox->setAccessibleName(tr("Hub user icon size"));
+	iconSizeBox->addItem(tr("Default"));
+	for(const int size : dcpp::HubSettings::userIconSizes) {
+		iconSizeBox->addItem(tr("%1 px").arg(size));
+	}
+	filterRow->addWidget(iconSizeBox);
+	rightLayout->addLayout(filterRow);
 	rightLayout->addWidget(table, 1);
 
 	auto* splitter = new QSplitter(Qt::Horizontal, this);
@@ -123,13 +142,21 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	setHelp(showUsersBox, "IDH_HUB_SHOW_USERS");
 	usersPane->setVisible(showUsersBox->isChecked());
 
+	bbsBox = new QPushButton(resIcon("Chat"), QStringLiteral("BBS"), this);
+	bbsBox->setObjectName(QStringLiteral("bbsButton"));
+	bbsBox->setVisible(false);
+	auto* top = new QHBoxLayout;
+	top->addWidget(header, 1);
+	top->addWidget(bbsBox, 0, Qt::AlignTop);
+
 	auto* layout = new QVBoxLayout(this);
 	layout->setContentsMargins(6, 6, 6, 6);
-	layout->addWidget(header);
+	layout->addLayout(top);
 	layout->addWidget(splitter, 1);
 	layout->addWidget(showUsersBox);
 
 	connect(filter, &QLineEdit::textChanged, proxy, &QSortFilterProxyModel::setFilterFixedString);
+	connect(iconSizeBox, &QComboBox::currentIndexChanged, this, &HubWidget::userIconSizeChosen);
 	connect(input, &QLineEdit::returnPressed, this, &HubWidget::onReturn);
 	connect(chat, &QTextBrowser::anchorClicked, this, &HubWidget::onAnchor);
 	connect(input, &ChatInput::completionRequested, this, &HubWidget::completeNick);
@@ -148,8 +175,75 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	connect(hub, &HubSession::privateMessage, this, &HubWidget::privateMessage);
 	connect(hub, &HubSession::redirectRequested, this, &HubWidget::onRedirect);
 
+	connect(bbsBox, &QPushButton::clicked, this, &HubWidget::openBbs);
+
 	stateText = tr("Connecting...");
 	refreshHeader();
+	bbs = std::make_unique<HubBbs>(this);
+	readUserIconSize();
+}
+
+int HubWidget::userIconSizeOverride() const {
+	const int selected = iconSizeBox->currentIndex();
+	return selected > 0 && static_cast<size_t>(selected - 1) < std::size(dcpp::HubSettings::userIconSizes) ?
+		dcpp::HubSettings::userIconSizes[selected - 1] : dcpp::HubSettings::getMinInt();
+}
+
+void HubWidget::readUserIconSize() {
+	if(const auto* favorite = dcpp::FavoriteManager::getInstance()->getFavoriteHubEntry(ss(hub->url()))) {
+		int selected = 0;
+		for(size_t i = 0; i < std::size(dcpp::HubSettings::userIconSizes); ++i) {
+			if(favorite->get(dcpp::HubSettings::UserIconSize) == dcpp::HubSettings::userIconSizes[i]) {
+				selected = static_cast<int>(i + 1);
+			}
+		}
+		const QSignalBlocker blocker(iconSizeBox);
+		iconSizeBox->setCurrentIndex(selected);
+	}
+	updateUserIconSize();
+}
+
+void HubWidget::updateUserIconSize() {
+	auto settings = dcpp::SettingsManager::getInstance()->getHubSettings();
+	if(const auto* favorite = dcpp::FavoriteManager::getInstance()->getFavoriteHubEntry(ss(hub->url()))) {
+		dcpp::FavoriteManager::getInstance()->mergeHubSettings(*favorite, settings);
+	}
+	const int chosen = userIconSizeOverride();
+	iconPixels = dcpp::HubSettings::isUserIconSize(chosen) ? chosen : settings.get(dcpp::HubSettings::UserIconSize);
+	table->setIconSize(QSize(iconPixels, iconPixels));
+	table->verticalHeader()->setDefaultSectionSize(std::max(table->fontMetrics().height() + 6, iconPixels + 4));
+	table->viewport()->update();
+}
+
+void HubWidget::userIconSizeChosen() {
+	auto* favorites = dcpp::FavoriteManager::getInstance();
+	if(auto* favorite = favorites->getFavoriteHubEntry(ss(hub->url()))) {
+		// Kept with the favorite; every window of the hub reads it again when the favorites say they changed.
+		const int size = userIconSizeOverride();
+		favorites->editFavorite(favorite, [size](dcpp::FavoriteHubEntry& entry) { entry.get(dcpp::HubSettings::UserIconSize) = size; });
+	} else {
+		// A hub that is not a favorite keeps the choice for this window only.
+		updateUserIconSize();
+	}
+}
+
+void HubWidget::openBbs() {
+	if(bbs && bbs->canOpen()) {
+		Q_EMIT bbsRequested(hub->url());
+	}
+}
+
+void HubWidget::addDocument(const QString& plain, const QString& markup, qint64 time) {
+	ChatLine line;
+	line.kind = ChatLine::Status;
+	line.text = plain;
+	line.markup = markup;
+	line.time = time;
+	chat->add(line);
+	if(hub->logsMainChat()) {
+		hub->log(false, plain);
+	}
+	Q_EMIT activity();
 }
 
 HubWidget::~HubWidget() = default;
@@ -186,7 +280,7 @@ QString HubWidget::chatText() const {
 
 void HubWidget::clearChat(int linesToKeep) {
 	if(linesToKeep <= 0) {
-		chat->clear();
+		chat->clearChat();
 		return;
 	}
 	// Only the last lines stay.
@@ -243,6 +337,10 @@ void HubWidget::showPrivate(const PmEvent& event) {
 	line.nick = event.nick;
 	chat->add(line);
 	Q_EMIT activity();
+}
+
+void HubWidget::refreshCountries() {
+	hub->refreshUsers();
 }
 
 void HubWidget::refreshHeader() {
@@ -378,6 +476,25 @@ void HubWidget::sendLine(const QString& text, bool thirdPerson) {
 	}
 }
 
+void HubWidget::sendRichLine(const QString& text, bool report) {
+	switch(hub->sayRich(text)) {
+	case HubSession::RichResult::Sent:
+		break;
+	case HubSession::RichResult::Unsupported:
+		note(ChatLine::Status, report ? tr("RTF0 is disabled or unsupported by this hub. The message was not sent; use the command without rtf for plain text.")
+			: tr("RTF0 is disabled or unsupported by this hub. The message was not sent."));
+		break;
+	case HubSession::RichResult::Invalid:
+		note(ChatLine::Status, report ? tr("The RTF0 message is too large or has no formatting, so it was not sent. Check the -rich layouts in StatsTemplates.txt.")
+			: tr("The RTF0 message has no formatting, exceeds the size limit, contains non-magnet inline media, or references an attachment that is not available in this hub's share. It was not sent."));
+		break;
+	case HubSession::RichResult::Failed:
+		note(ChatLine::Status, report ? tr("The message could not be sent because the hub connection changed.")
+			: tr("The RTF0 message or one of its attachments became unavailable before it could be sent."));
+		break;
+	}
+}
+
 void HubWidget::command(const QString& line) {
 	QString cmd, param;
 	ChatCommands::split(line, cmd, param);
@@ -394,8 +511,19 @@ void HubWidget::command(const QString& line) {
 		if(!result.search.isEmpty()) {
 			Q_EMIT searchRequested(result.search, hub->url());
 		}
+		if(result.lock) {
+			Q_EMIT lockRequested();
+		}
+		if(!result.frame.isEmpty()) {
+			Q_EMIT frameRequested(result.frame);
+		}
 		if(!result.message.isEmpty()) {
-			sendLine(result.message, result.thirdPerson);
+			if(result.richText) {
+				// A report written in Markdown (/stats rtf): the same checks as /rtf.
+				sendRichLine(result.message, true);
+			} else {
+				sendLine(result.message, result.thirdPerson);
+			}
 		}
 		if(!result.status.isEmpty()) {
 			note(ChatLine::Status, result.status);
@@ -464,7 +592,7 @@ void HubWidget::command(const QString& line) {
 			note(ChatLine::Status, tr("Keyboard commands:") + QLatin1Char('\n') + ChatCommands::briefCommands()
 				+ QStringLiteral(", /join <hub-ip>, /showjoins, /favshowjoins, /close, /userlist, /conn[ection], /fav[orite], /removefav[orite], /info, "
 					"/pm <user> [message], /getlist <user>, /ignore <user>, /unignore <user>, /log <status, system, downloads, uploads>, /topic, "
-					"/reconnect, /disconnect"));
+					"/rtf <message>, /bbs, /reconnect, /disconnect"));
 		} else {
 			note(ChatLine::Status, tr("Keyboard commands:") + QLatin1Char('\n') + ChatCommands::descriptiveCommands()
 				+ QStringLiteral("\n/join <hub-ip>\n\t") + tr("Joins <hub-ip>. See also Open new window when using /join.")
@@ -479,8 +607,18 @@ void HubWidget::command(const QString& line) {
 				+ QStringLiteral("\n/ignore <user>\n\t") + tr("Adds a user matching definition (or modifies an existing one, if possible) to ignore chat messages from the specified user.")
 				+ QStringLiteral("\n/unignore <user>\n\t") + tr("Adds a user matching definition (or modifies an existing one, if possible) to stop ignoring chat messages from the specified user.")
 				+ QStringLiteral("\n/topic\n\t") + tr("Prints the current hub's topic. Useful if you want to copy the topic or it contains a link you'd like to easily open.")
+				+ QStringLiteral("\n/rtf <message>\n\t") + tr("Sends CommonMark rich text when this hub has negotiated ADC RTF0. Attachments and inline media must use ADC magnet URIs.")
+				+ QStringLiteral("\n/bbs [help|<board>|read|post|reply|withdraw|subscribe|leave]\n\t") + tr("Lists and interacts with durable ADC BBS0 bulletin boards. Use /bbs help for syntax.")
 				+ QStringLiteral("\n/reconnect, /rc\n\t") + tr("Connects to the hub again.")
 				+ QStringLiteral("\n/disconnect\n\t") + tr("Leaves the hub."));
+		}
+	} else if(is("bbs")) {
+		bbs->command(param);
+	} else if(is("rtf")) {
+		if(param.trimmed().isEmpty()) {
+			note(ChatLine::Status, tr("Usage: /rtf <message>"));
+		} else {
+			sendRichLine(param, false);
 		}
 	} else if(is("pm")) {
 		const auto space = param.indexOf(QLatin1Char(' '));
@@ -521,6 +659,7 @@ void HubWidget::addAsFavorite() {
 	entry.setName(ss(hub->hubName()));
 	entry.setTabText(ss(temporaryTabText));
 	entry.setHubDescription(ss(hub->hubDescription()));
+	entry.get(dcpp::HubSettings::UserIconSize) = userIconSizeOverride();
 	if(!hub->password().isEmpty()) {
 		entry.setPassword(ss(hub->password()));
 	}

@@ -57,10 +57,6 @@ const int PANEL_PADDING = 14;
 const int MIN_PANE_WIDTH = 200;
 const int SPLITTER_HIT_RADIUS = 5;
 
-QColor colorOf(int colorref) {
-	return QColor(colorref & 0xFF, (colorref >> 8) & 0xFF, (colorref >> 16) & 0xFF);
-}
-
 /** The color `foreground` has over `background` at a share of it (win32/util/ColorUtil::blend). */
 QColor blend(const QColor& foreground, const QColor& background, int foregroundPercent) {
 	const auto mix = [foregroundPercent](int a, int b) { return (a * foregroundPercent + b * (100 - foregroundPercent)) / 100; };

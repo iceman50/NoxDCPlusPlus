@@ -19,13 +19,17 @@
 
 #include "Convert.h"
 #include "Core.h"
+#include "LockPassword.h"
+#include "SystemStats.h"
 
 #include <cstdlib>
+#include <cstring>
 
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QObject>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QUrl>
 
 #include <dcpp/connection/ThrottleManager.h>
@@ -34,6 +38,7 @@
 #include <dcpp/hash/HashManager.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/share/ShareManager.h>
+#include <dcpp/util/StatsTemplate.h>
 #include <dcpp/util/Util.h>
 
 namespace nox {
@@ -68,9 +73,16 @@ struct Description {
 	const char* text;
 };
 
-// The commands of the Windows program, in the order it lists them. The reports that read the Windows system
-// (/stats and its relatives) are listed in the part of the help that says they are not in this version.
+// The commands of the Windows program, in the order it lists them.
 const Description descriptions[] = {
+	{ "/stats [rtf] [preview], /sysinfo, /si", QT_TRANSLATE_NOOP("ChatCommands", "Sends client, system and library information in the BDC++ layout to this chat. Add rtf to send it as RTF0 (Markdown tables) where the chat supports that, or preview to display it locally without sending. /stats edit opens StatsTemplates.txt, where you can change the layout of every report; /stats reset restores the original layout and keeps your file as .bak.") },
+	{ "/netstat, /ns", QT_TRANSLATE_NOOP("ChatCommands", "Sends upload and download statistics: this session, lifetime totals, running transfers, speeds and ratio. Accepts rtf and preview like /stats.") },
+	{ "/diskinfo, /di", QT_TRANSLATE_NOOP("ChatCommands", "Sends every local drive, including removable ones, with free and total space. Accepts rtf and preview like /stats.") },
+	{ "/diskfree, /df", QT_TRANSLATE_NOOP("ChatCommands", "Sends the free and total space of the fixed drives on one line. Accepts rtf and preview like /stats.") },
+	{ "/uptime, /ut", QT_TRANSLATE_NOOP("ChatCommands", "Sends how long the client and the system have been running. Accepts rtf and preview like /stats.") },
+	{ "/osinfo, /os", QT_TRANSLATE_NOOP("ChatCommands", "Sends the operating system version, processor, memory, drives, graphics adapters and screen size. Accepts rtf and preview like /stats.") },
+	{ "/cinfo, /ci", QT_TRANSLATE_NOOP("ChatCommands", "Sends the client's name, version, compiler and build date. Accepts rtf and preview like /stats.") },
+	{ "/libs", QT_TRANSLATE_NOOP("ChatCommands", "Sends the versions of the libraries the client uses. Accepts rtf and preview like /stats.") },
 	{ "/me", QT_TRANSLATE_NOOP("ChatCommands", "Speak as a third person.") },
 	{ "/refresh", QT_TRANSLATE_NOOP("ChatCommands", "Manually refreshes NoxDC++'s share list by going through the shared directories and adding new folders and files. NoxDC++ automatically refreshes once an hour by default, and also refreshes after the list of shared directories is changed.") },
 	{ "/slots #", QT_TRANSLATE_NOOP("ChatCommands", "Sets the current number of upload slots to the number you specify. If this is less than the current number of slots, no uploads are canceled.") },
@@ -80,6 +92,7 @@ const Description descriptions[] = {
 	{ "/dc++", QT_TRANSLATE_NOOP("ChatCommands", "Sends a random NoxDC++ advertising message to the chat, including a link to the NoxDC++ homepage and the version number.") },
 	{ "/away [message]", QT_TRANSLATE_NOOP("ChatCommands", "Sets Away status. New private message windows will be responded to, once, with the message you specified, or the default away message configured in the Personal information settings page.") },
 	{ "/back", QT_TRANSLATE_NOOP("ChatCommands", "Un-sets Away status.") },
+	{ "/lock", QT_TRANSLATE_NOOP("ChatCommands", "Locks NoxDC++ until the lock password is entered. Set the password in the Experimental window, on the Other tab, in Password lock.") },
 	{ "/d <search string>", QT_TRANSLATE_NOOP("ChatCommands", "Launches your default web browser to the DuckDuckGo search engine with the specified search.") },
 	{ "/g <search string>", QT_TRANSLATE_NOOP("ChatCommands", "Launches your default web browser to the Google search engine with the specified search.") },
 	{ "/imdb <imdb query>", QT_TRANSLATE_NOOP("ChatCommands", "Launches your default web browser to the Internet Movie Database (imdb) with the specified query.") },
@@ -91,6 +104,7 @@ const Description descriptions[] = {
 	{ "/download #", QT_TRANSLATE_NOOP("ChatCommands", "Set the download speed limit in KiBs. Zero or omitted value disables the limit.") },
 	{ "/upload #", QT_TRANSLATE_NOOP("ChatCommands", "Set the upload speed limit in KiBs. Zero or omitted value disables the limit.") },
 	{ "/close", QT_TRANSLATE_NOOP("ChatCommands", "Closes the current window.") },
+	{ "/about:config, /a:c, /ac", QT_TRANSLATE_NOOP("ChatCommands", "Opens the internal settings list debugging tool window.") },
 };
 
 QString openUrl(const QString& base, const QString& query) {
@@ -111,15 +125,83 @@ QString speedStatus(int setting, const QString& parameter, bool upload) {
 	return number ? QObject::tr("Download limit set to %1 KiB/s").arg(number) : QObject::tr("Download limit disabled");
 }
 
-bool isReport(const QString& command) {
-	static const char* const names[] = { "stats", "sysinfo", "si", "netstat", "ns", "diskinfo", "di", "diskfree", "df", "uptime", "ut",
-		"osinfo", "os", "cinfo", "ci", "libs" };
-	for(const char* name : names) {
-		if(command.compare(QLatin1String(name), Qt::CaseInsensitive) == 0) {
-			return true;
+struct ReportCommand {
+	const char* command;
+	const char* report;
+};
+
+// The commands of the statistics reports, with the shorter names BDC++ had.
+const ReportCommand reportCommands[] = {
+	{ "stats", "stats" }, { "sysinfo", "stats" }, { "si", "stats" },
+	{ "netstat", "netstat" }, { "ns", "netstat" },
+	{ "diskinfo", "diskinfo" }, { "di", "diskinfo" },
+	{ "diskfree", "diskfree" }, { "df", "diskfree" },
+	{ "uptime", "uptime" }, { "ut", "uptime" },
+	{ "osinfo", "osinfo" }, { "os", "osinfo" },
+	{ "cinfo", "cinfo" }, { "ci", "cinfo" },
+	{ "libs", "libs" }
+};
+
+const char* reportOf(const QString& command) {
+	for(const auto& entry : reportCommands) {
+		if(command.compare(QLatin1String(entry.command), Qt::CaseInsensitive) == 0) {
+			return entry.report;
 		}
 	}
-	return false;
+	return nullptr;
+}
+
+// /stats edit and /stats reset: the layout file is created when it is first wanted, so that there is something to edit,
+// and a reset keeps what was there.
+QString manageStatsTemplates(bool reset) {
+	const auto path = qs(dcpp::StatsTemplate::filePath());
+	try {
+		if(reset) {
+			SystemStats::resetTemplates();
+			return QObject::tr("The report layouts were reset. Your previous file was kept as %1.bak").arg(path);
+		}
+		SystemStats::openTemplateFile();
+		return QObject::tr("Opened %1. Save it, and the next report uses it. /stats reset restores the original layouts.").arg(path);
+	} catch(const dcpp::Exception& e) {
+		return QObject::tr("The report layout file could not be written: %1").arg(qs(e.getError()));
+	}
+}
+
+void handleReport(const char* report, const QString& parameter, CommandResult& result) {
+	bool rich = false, preview = false, edit = false, reset = false, understood = true;
+	for(const auto& word : parameter.split(QRegularExpression(QStringLiteral("[ \t]+")), Qt::SkipEmptyParts)) {
+		if(word.compare(QLatin1String("rtf"), Qt::CaseInsensitive) == 0) rich = true;
+		else if(word.compare(QLatin1String("preview"), Qt::CaseInsensitive) == 0) preview = true;
+		else if(word.compare(QLatin1String("edit"), Qt::CaseInsensitive) == 0) edit = true;
+		else if(word.compare(QLatin1String("reset"), Qt::CaseInsensitive) == 0) reset = true;
+		else understood = false;
+	}
+	// The layout file is shared by every report, so it is managed through the main one.
+	const bool manage = edit || reset;
+	if(!understood || (manage && (std::strcmp(report, "stats") != 0 || rich || preview || (edit && reset)))) {
+		result.status = QObject::tr("Usage: /stats [rtf] [preview] - send the report, send it as RTF0, or show it locally. /stats edit changes the layout of the reports, /stats reset restores it. The other report commands (/netstat, /diskinfo, /diskfree, /uptime, /osinfo, /cinfo, /libs) take rtf and preview.");
+		return;
+	}
+	if(manage) {
+		result.status = manageStatsTemplates(reset);
+		return;
+	}
+
+	const auto made = SystemStats::report(report, rich);
+	const auto warning = qs(made.warning);
+	if(!made.ok) {
+		result.status = warning.isEmpty() ? QObject::tr("The report could not be made.") : warning;
+		return;
+	}
+	const auto text = qs(made.text);
+	if(preview) {
+		result.status = warning.isEmpty() ? text : warning + QLatin1Char('\n') + text;
+		return;
+	}
+	result.message = text;
+	result.richText = rich;
+	// goes after the report
+	result.status = warning;
 }
 
 } // namespace
@@ -143,8 +225,8 @@ CommandResult check(const QString& line, const QString& hubUrl) {
 	auto is = [&command](const char* name) { return command.compare(QLatin1String(name), Qt::CaseInsensitive) == 0; };
 	result.handled = true;
 
-	if(isReport(command)) {
-		result.status = QObject::tr("The system reports (/stats, /netstat, /diskinfo, /diskfree, /uptime, /osinfo, /cinfo, /libs) are not in the Linux version yet.");
+	if(const auto* report = reportOf(command)) {
+		handleReport(report, parameter, result);
 	} else if(is("log")) {
 		auto* logs = dcpp::LogManager::getInstance();
 		const QString which = parameter.trimmed();
@@ -235,8 +317,14 @@ CommandResult check(const QString& line, const QString& hubUrl) {
 		result.status = speedStatus(dcpp::SettingsManager::MAX_UPLOAD_SPEED_MAIN, parameter, true);
 	} else if(is("download")) {
 		result.status = speedStatus(dcpp::SettingsManager::MAX_DOWNLOAD_SPEED_MAIN, parameter, false);
-	} else if(is("lock") || is("about:config") || is("ac") || is("a:c")) {
-		result.status = QObject::tr("This command is not in the Linux version yet.");
+	} else if(is("lock")) {
+		if(!lockpassword::isSet()) {
+			result.status = QObject::tr("Set a lock password first, in the Experimental window, on the Other tab, in Password lock");
+		} else {
+			result.lock = true;
+		}
+	} else if(is("about:config") || is("ac") || is("a:c")) {
+		result.frame = QStringLiteral("AboutConfig");
 	} else {
 		result.handled = false;
 	}
@@ -252,9 +340,10 @@ QString descriptiveCommands() {
 }
 
 QString briefCommands() {
-	return QStringLiteral("/refresh, /me <msg>, /slots #, /dslots #, /search <string>, /clear [lines to keep], /dc++, /away <msg>, /back, "
+	return QStringLiteral("/stats [rtf] [preview], /netstat, /diskinfo, /diskfree, /uptime, /osinfo, /cinfo, /libs, "
+		"/refresh, /me <msg>, /slots #, /dslots #, /search <string>, /clear [lines to keep], /dc++, /away <msg>, /back, /lock, "
 		"/d <searchstring>, /g <searchstring>, /imdb <imdbquery>, /rebuild, /log [type], /help [brief], /u <url>, /f <string>, "
-		"/download [#], /upload [#], /close");
+		"/download [#], /upload [#], /close, /a[bout][:]c[onfig]");
 }
 
 } // namespace ChatCommands

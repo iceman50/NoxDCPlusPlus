@@ -30,6 +30,9 @@ struct CoreOptions {
 	/** For this run only: no listening port and no asking the router to open one, whatever the profile says. The
 	profile's own settings are put back before it is saved. */
 	bool passive = false;
+	/** Called once the profile folder is known and locked, before anything of it is read: the place to bring the settings of
+	DC++ over. Returning false ends the start without an error (the user closed the program). */
+	std::function<bool (const QString& config, const QString& local)> beforeLoad;
 };
 
 class CoreHost : public QObject {

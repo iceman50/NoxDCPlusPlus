@@ -13,6 +13,8 @@
 
 #include "HelpViewer.h"
 #include "Icons.h"
+#include "SettingsDialog.h"
+#include "frames/ExperimentalFrame.h"
 
 #include <dcpp/core/version.h>
 #include <dcpp/user/UserMatchManager.h>
@@ -305,10 +307,14 @@ dirty(false)
 	}
 
 	{
-		// the styles are edited in the Experimental window, which this version doesn't have yet
+		// the styles are edited in the Themes tab of the Experimental window
 		auto button = makeButton(tr("Edit user-match appearance in the Experimental window"), "IDH_SETTINGS_USER_MATCH_STYLES", this);
 		button->setIcon(resIcon("Users"));
-		button->setEnabled(false);
+		connect(button, &QPushButton::clicked, this, [this] {
+			if(auto* dialog = qobject_cast<SettingsDialog*>(window())) {
+				dialog->closeAndOpenExperimental(ExperimentalFrame::Themes);
+			}
+		});
 		cur->addWidget(button, 0, Qt::AlignLeft);
 	}
 

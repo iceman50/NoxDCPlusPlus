@@ -31,6 +31,10 @@ public:
 
 	/** After apply(): the interval of the periodic save of the settings is not the one it was. */
 	bool saveIntervalChanged() const;
+	/** After apply(): the country database was turned on or off, or the format of countries changed (the lists show them again). */
+	bool countriesChanged() const;
+	/** After apply(): what decides where the country database is downloaded from changed. */
+	bool geoSourceChanged() const;
 
 private:
 	struct Before;

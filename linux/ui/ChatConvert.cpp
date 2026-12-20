@@ -31,6 +31,7 @@ ChatLine chatLine(const ChatMessage& message, bool mine) {
 	const auto pos = message.message.find(prefix);
 	line.text = qs(pos == std::string::npos ? message.message : message.message.substr(pos + prefix.size()));
 	line.kind = message.thirdPerson ? ChatLine::ThirdPerson : ChatLine::Message;
+	line.markup = qs(message.htmlMessage);
 	return line;
 }
 

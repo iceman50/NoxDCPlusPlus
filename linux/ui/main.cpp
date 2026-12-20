@@ -10,14 +10,21 @@
 // nox-qt: the NoxDC++ desktop interface for Linux, in Qt 6. The core runs in this process; the windows reach it
 // through the classes that include Core.h: CoreHost, HubSession, PrivateChats and UserActions.
 
+#include "AboutDialog.h"
 #include "Core.h"
 #include "Convert.h"
 #include "CoreHost.h"
 #include "HubSession.h"
 #include "MainWindow.h"
+#include "frames/ExperimentalFrame.h"
+#include "theme/Appearance.h"
+#include "theme/DataFolder.h"
+#include "ProfileImportUi.h"
 #include "Smoke.h"
 #include "SingleInstance.h"
+#include "SplashWindow.h"
 #include "UserStyle.h"
+#include "settings/Icons.h"
 #include "frames/FramesSmoke.h"
 #include "settings/SettingsSmoke.h"
 
@@ -36,13 +43,15 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPixmap>
+#include <QProcess>
 #include <QSocketNotifier>
 #include <QRandomGenerator>
 #include <QRegularExpression>
-#include <QSplashScreen>
 
 #include <dcpp/core/version.h>
+#include <dcpp/message/EmoticonManager.h>
 #include <dcpp/settings/SettingsManager.h>
+#include <dcpp/util/Util.h>
 
 namespace {
 
@@ -74,7 +83,8 @@ void watchSignals(QApplication& app, nox::MainWindow*& window) {
 			return;
 		}
 		if(window) {
-			window->close();
+			// A signal says to end, not to ask.
+			window->closeNow();
 		} else {
 			app.quit();
 		}
@@ -100,19 +110,6 @@ void ensureNick(const QString& wanted, bool canAsk) {
 	// What NMDC hubs cannot carry in a nick.
 	nick.remove(QRegularExpression(QStringLiteral("[$|<>\\s]")));
 	settings->set(dcpp::SettingsManager::NICK, nox::ss(nick));
-}
-
-QPixmap splashPicture() {
-	QPixmap pixmap(420, 130);
-	pixmap.fill(QColor(0x22, 0x28, 0x30));
-	QPainter painter(&pixmap);
-	painter.setPen(QColor(0xe8, 0xec, 0xf0));
-	QFont font = painter.font();
-	font.setPointSize(26);
-	font.setBold(true);
-	painter.setFont(font);
-	painter.drawText(QRect(0, 14, pixmap.width(), 60), Qt::AlignCenter, QStringLiteral("NoxDC++"));
-	return pixmap;
 }
 
 } // namespace
@@ -141,6 +138,10 @@ int main(int argc, char** argv) {
 		QApplication::translate("main", "Do not listen for connections or ask the router to open ports during this run."));
 	const QCommandLineOption connectTo(QStringLiteral("connect"),
 		QApplication::translate("main", "Open this hub as well (can be given more than once)."), QStringLiteral("address"));
+	const QCommandLineOption importOption(QStringLiteral("import"),
+		QApplication::translate("main", "Copy the settings of DC++ from this folder (the one with DCPlusPlus.xml) into the profile."), QStringLiteral("folder"));
+	const QCommandLineOption replaceOption(QStringLiteral("replace"),
+		QApplication::translate("main", "With --import: replace the settings this profile has, without asking."));
 	parser.addPositionalArgument(QStringLiteral("link"),
 		QApplication::translate("main", "A magnet link or the address of a hub (adc://, adcs://, dchub://, nmdcs://) to open."), QStringLiteral("[link...]"));
 	parser.addOption(config);
@@ -148,6 +149,8 @@ int main(int argc, char** argv) {
 	parser.addOption(nickOption);
 	parser.addOption(passive);
 	parser.addOption(connectTo);
+	parser.addOption(importOption);
+	parser.addOption(replaceOption);
 	// The self-test (see Smoke.h); not for people.
 	const QCommandLineOption smokeHub(QStringLiteral("smoke-hub"), QString(), QStringLiteral("address"));
 	const QCommandLineOption smokeSay(QStringLiteral("smoke-say"), QString(), QStringLiteral("text"));
@@ -175,7 +178,9 @@ int main(int argc, char** argv) {
 	const QCommandLineOption smokeHubList(QStringLiteral("smoke-hublist"), QString(), QStringLiteral("url"));
 	const QCommandLineOption smokeWindows(QStringLiteral("smoke-windows"), QString(), QStringLiteral("windows"));
 	const QCommandLineOption smokeFramesHub(QStringLiteral("smoke-frames-hub"), QString(), QStringLiteral("address"));
-	for(const auto* option: { &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
+	const QCommandLineOption smokeGeoUrl(QStringLiteral("smoke-geo-url"), QString(), QStringLiteral("address"));
+	const QCommandLineOption smokeImportAuto(QStringLiteral("smoke-import-auto"));
+	for(const auto* option: { &smokeImportAuto, &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeGeoUrl, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
 		parser.addOption(*option);
 	}
 	parser.process(app);
@@ -203,42 +208,84 @@ int main(int argc, char** argv) {
 	coreOptions.config = parser.value(config);
 	coreOptions.downloads = parser.value(downloads);
 	coreOptions.passive = parser.isSet(passive);
+	// The settings of DC++ are offered at the first start, and --import brings them over on request, before the profile is read.
+	// With nobody to ask (a run with no screen) only --import does something, and answers for itself.
+	coreOptions.beforeLoad = [&](const QString& config, const QString& local) {
+		nox::ImportRequest request;
+		request.requested = parser.isSet(importOption);
+		request.folder = parser.value(importOption);
+		request.replace = parser.isSet(replaceOption);
+		const bool canAsk = QGuiApplication::platformName() != QStringLiteral("offscreen") && !parser.isSet(smokeImportAuto);
+		if(!request.requested && !canAsk) {
+			return true;
+		}
+		auto prompts = nox::ImportPrompts::boxes();
+		if(!canAsk) {
+			prompts.tell = [](const QString& text, bool) { std::fprintf(stderr, "nox-qt: %s\n", qPrintable(text)); };
+			prompts.ask = [](const QString&, bool, bool) { return nox::ImportPrompts::Yes; };
+			prompts.retry = [](const QString&) { return false; };
+		}
+		return nox::importProfile(request, config, local, nox::qs(dcpp::Util::getPath(dcpp::Util::PATH_GLOBAL_CONFIG)), prompts);
+	};
 
 	QString error;
+	const bool visible = QGuiApplication::platformName() != QStringLiteral("offscreen");
+	// The splash of the Windows program: shown when the start takes a while, until the main window is up.
+	nox::SplashWindow splash(visible);
 	{
-		QSplashScreen splash(splashPicture());
-		const bool visible = QGuiApplication::platformName() != QStringLiteral("offscreen");
-		const auto say = [&splash, visible](const QString& text) {
-			if(visible) {
-				splash.showMessage(text, Qt::AlignBottom | Qt::AlignHCenter, QColor(0xe8, 0xec, 0xf0));
+		bool settingsReported = false;
+		const bool started = core.start(coreOptions, error, [&splash, &settingsReported](const QString& step, int percent) {
+			if(!settingsReported) {
+				// The first report is made after the settings were loaded.
+				settingsReported = true;
+				splash.settingsLoaded();
 			}
+			splash.setStage(step);
+			// Leave room for the creation of the window after the core is loaded.
+			splash.setProgress(percent / 100.0f * 0.9f);
 			QApplication::processEvents();
-		};
-		if(visible) {
-			splash.show();
-		}
-		say(QStringLiteral("NoxDC++"));
-		const bool started = core.start(coreOptions, error, [&say](const QString& step, int percent) {
-			say(QStringLiteral("%1 (%2%)").arg(step).arg(percent));
 		});
+		if(!started && error.isEmpty()) {
+			// The user closed the program (the question of the import).
+			splash.finish();
+			return 0;
+		}
 		if(!started) {
 			std::fprintf(stderr, "nox-qt: %s\n", qPrintable(error));
+			splash.finish();
 			if(visible) {
-				splash.hide();
 				QMessageBox::critical(nullptr, QStringLiteral("NoxDC++"), error);
 			}
 			return 2;
 		}
 	}
+	// The about window shows the TTH of the program file, which is read now, on a thread of its own.
+	nox::AboutDialog::startHashingProgram();
+	splash.setStage(QApplication::translate("main", "Starting user interface"));
+	QApplication::processEvents();
 
+	// The first start asks for a nick: the splash does not stay in front of the question.
+	if(parser.value(nickOption).trimmed().isEmpty() && dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::NICK).empty()) {
+		splash.finish();
+	}
 	ensureNick(parser.value(nickOption), QGuiApplication::platformName() != QStringLiteral("offscreen"));
+	// The emoticon packages that come with the program are in its data folder.
+	if(!nox::dataFolder().empty()) {
+		dcpp::EmoticonManager::setSharedDirectory(nox::dataFolder() + "Emoticons" PATH_SEPARATOR_STR);
+	}
+	nox::Appearance::instance().start();
+	// The icon of every window of the program (the main window, the dialogs), as the Windows program's.
+	QApplication::setWindowIcon(nox::resIcon("DCPlusPlus"));
 	nox::ensureUserMatching();
 
 	nox::MainWindow* window = nullptr;
 	watchSignals(app, window);
 	window = new nox::MainWindow(&core);
+	// With --passive the program does not download the country database on its own either (File > GeoIP database update does).
+	window->setGeoAutoUpdate(!coreOptions.passive);
 	window->show();
 	window->restoreWindows();
+	splash.finish();
 	for(const auto& address: parser.values(connectTo)) {
 		window->openHub(address);
 	}
@@ -261,12 +308,17 @@ int main(int argc, char** argv) {
 		}
 	});
 
-	// For the self-test: windows to open, separated by commas (a frame id, "OwnList", or "Text:<file>").
+	// For the self-test: windows to open, separated by commas (a frame id, "OwnList", "Text:<file>" or "Experimental:<tab>").
 	for(const auto& wanted: parser.value(smokeWindows).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
 		if(wanted == QLatin1String("OwnList")) {
 			window->openOwnList();
 		} else if(wanted.startsWith(QLatin1String("Text:"))) {
 			window->openText(wanted.mid(5), false);
+		} else if(wanted.startsWith(QLatin1String("Experimental:"))) {
+			// the Experimental window at one of its tabs (the numbers of ExperimentalFrame::Page)
+			if(auto* experimental = qobject_cast<nox::ExperimentalFrame*>(window->openFrame(QStringLiteral("Experimental")))) {
+				experimental->showPage(static_cast<nox::ExperimentalFrame::Page>(wanted.mid(13).toInt()));
+			}
 		} else {
 			window->openFrame(wanted);
 		}
@@ -280,6 +332,7 @@ int main(int argc, char** argv) {
 		nox::FramesSmokeOptions frameOptions;
 		frameOptions.hubList = parser.value(smokeHubList);
 		frameOptions.hub = parser.value(smokeFramesHub);
+		frameOptions.geoServer = parser.value(smokeGeoUrl);
 		settingsResult = nox::runFramesSmoke(window, parser.value(smokeFrames), frameOptions);
 	}
 
@@ -313,11 +366,25 @@ int main(int argc, char** argv) {
 
 	const int result = settingsResult >= 0 ? settingsResult : app.exec();
 
+	// File > Import DC++ settings: this run saves everything and closes, and the program starts again to copy them.
+	const QString importFolder = window->pendingImport();
+	const QString profile = core.configDir();
+
 	// The windows (and with them the hubs) go before the core does.
 	single.reset();
 	smoke.reset();
 	delete window;
 	window = nullptr;
 	core.stop();
+	if(!importFolder.isEmpty()) {
+		const QStringList arguments { QStringLiteral("--config"), profile, QStringLiteral("--import"), importFolder, QStringLiteral("--replace") };
+		if(!QProcess::startDetached(QApplication::applicationFilePath(), arguments)) {
+			const auto text = QApplication::translate("main", "NoxDC++ could not be started again. To import the settings, start it with --import \"%1\".").arg(importFolder);
+			std::fprintf(stderr, "nox-qt: %s\n", qPrintable(text));
+			if(visible) {
+				QMessageBox::warning(nullptr, QStringLiteral("NoxDC++"), text);
+			}
+		}
+	}
 	return result;
 }

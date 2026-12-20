@@ -29,6 +29,7 @@
 #include <dcpp/hub/ClientManager.h>
 #include <dcpp/hub/user_command/UserCommand.h>
 #include <dcpp/message/ChatMessage.h>
+#include <dcpp/message/RichText.h>
 #include <dcpp/plugins/PluginManager.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/user/OnlineUser.h>
@@ -281,6 +282,34 @@ bool HubSession::say(const QString& text, bool thirdPerson) {
 		return false;
 	}
 	return client->hubMessage(ss(text), thirdPerson);
+}
+
+bool HubSession::supportsRichText() const {
+	return client->isConnected() && client->supportsRichText();
+}
+
+HubSession::RichResult HubSession::sayRich(const QString& text) {
+	if(!SETTING(ENABLE_RICH_TEXT) || !supportsRichText()) {
+		return RichResult::Unsupported;
+	}
+	auto message = ss(text);
+	if(!dcpp::RichText::prepareOutgoingMessage(message, true, client->getHubUrl())) {
+		return RichResult::Invalid;
+	}
+	return client->hubMessage(message, false, true) ? RichResult::Sent : RichResult::Failed;
+}
+
+void HubSession::refreshUsers() {
+	QVector<UserOp> ops;
+	for(const auto* user: client->getOnlineUsers()) {
+		UserOp op;
+		op.kind = UserOp::Upsert;
+		op.row = rowOf(*user);
+		ops.push_back(std::move(op));
+	}
+	if(!ops.isEmpty()) {
+		Q_EMIT usersChanged(ops);
+	}
 }
 
 void HubSession::reconnect() {

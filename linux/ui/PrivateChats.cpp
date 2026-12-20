@@ -28,13 +28,16 @@
 #include <dcpp/hub/AdcHub.h>
 #include <dcpp/hub/NmdcHub.h>
 #include <dcpp/message/ChatMessage.h>
+#include <dcpp/message/RichText.h>
 #include <dcpp/protocol/AdcCommand.h>
+#include <dcpp/plugins/PluginManager.h>
 #include <dcpp/private_chat/MessageOutboxManager.h>
 #include <dcpp/private_chat/PrivateChatManager.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/user/OnlineUser.h>
 #include <dcpp/user/User.h>
 #include <dcpp/util/text/Text.h>
+#include <dcpp/web/WebServerManager.h>
 
 namespace nox {
 
@@ -85,6 +88,10 @@ public:
 
 private:
 	void on(PrivateMessage, const ChatMessage& message, const HintedUser& user, const string& token, bool fromBot) noexcept override {
+		// The web API's chats have the messages of direct channels too.
+		if(auto* web = web::WebServerManager::getInstance()) {
+			web->privateChatDirectMessage(message, user);
+		}
 		if(user.user) {
 			std::lock_guard<std::mutex> lock(mutex);
 			tokens[user.user->getCID().toBase32()] = token;
@@ -171,6 +178,11 @@ void PrivateChats::setOpen(const QString& cid, bool open) {
 	if(!open && user) {
 		listener->closeChannel(user);
 	}
+}
+
+bool PrivateChats::pluginCommand(const QString& cid, const QString& hub, const QString& line) {
+	const auto user = ClientManager::getInstance()->findUser(CID(ss(cid)));
+	return user && PluginManager::getInstance()->onChatCommandPM(HintedUser(user, ss(hub)), ss(line));
 }
 
 void PrivateChats::complete(PmEvent& event) {
@@ -283,6 +295,46 @@ bool PrivateChats::send(const QString& cidText, const QString& hubText, const QS
 		return true;
 	}
 	reason = hubs.empty() ? tr("The user is not in any of your hubs.") : tr("The message could not be sent: the user has left the hub, or the hub is not connected.");
+	return false;
+}
+
+bool PrivateChats::sendRich(const QString& cidText, const QString& hubText, const QString& text, QString& reason) {
+	auto* cm = ClientManager::getInstance();
+	const auto user = cm->findUser(CID(ss(cidText)));
+	if(!user) {
+		reason = tr("The user is not known.");
+		return false;
+	}
+	if(!SETTING(ENABLE_RICH_TEXT)) {
+		reason = tr("RTF0 is switched off (Experimental > Chat and sharing), so the message was not sent.");
+		return false;
+	}
+	const auto message = ss(text);
+	const auto hubs = hubsOf(cm, user, hubText);
+	// The direct channel decides, as in the Windows program: it takes the message, or the message is not sent.
+	if(peer(cidText, hubText).direct) {
+		const auto sent = std::any_of(hubs.begin(), hubs.end(), [&](const string& hub) {
+			return PrivateChatManager::getInstance()->outboxDirectMessage(HintedUser(user, hub), message, false, false, true);
+		});
+		if(!sent) {
+			reason = tr("RTF0 is unsupported or invalid, or the message is too large. The message was not sent; use the command without rtf for plain text.");
+		}
+		return sent;
+	}
+	for(const auto& hub: hubs) {
+		const HintedUser target(user, hub);
+		if(!cm->supportsRichText(target)) {
+			continue;
+		}
+		auto checked = message;
+		if(!RichText::prepareOutgoingMessage(checked, true, hub, user->getCID())) {
+			continue;
+		}
+		if(cm->privateMessage(target, message, false, true, true)) {
+			return true;
+		}
+	}
+	reason = tr("RTF0 is unsupported or invalid, contains non-magnet inline media, or references an attachment that is not available in this hub's share. The message was not sent; use the command without rtf for plain text.");
 	return false;
 }
 

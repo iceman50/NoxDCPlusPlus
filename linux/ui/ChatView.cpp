@@ -7,9 +7,15 @@
  * (at your option) any later version.
  */
 
+#include "Core.h"
 #include "ChatView.h"
 
+#include "ChatMarkup.h"
+#include "Convert.h"
 #include "LinkActions.h"
+#include "settings/Icons.h"
+#include "theme/Appearance.h"
+#include "theme/EmoticonImages.h"
 
 #include <algorithm>
 #include <memory>
@@ -24,20 +30,18 @@
 #include <QTextCursor>
 #include <QTextDocument>
 
+#include <dcpp/core/io/xml/SimpleXML.h>
+#include <dcpp/message/ChatMessage.h>
+#include <dcpp/message/Tagger.h>
+#include <dcpp/settings/SettingsManager.h>
+#include <dcpp/util/Util.h>
+
 namespace nox {
 
 namespace {
 
 constexpr int maxChatLines = 5000;
 
-QString timeText(const ChatLine& line) {
-	if(line.time <= 0) {
-		return QString();
-	}
-	return QDateTime::fromSecsSinceEpoch(line.time).toString(QStringLiteral("[HH:mm:ss] "));
-}
-
-/** The text as HTML, with the addresses that the program can open made into links. */
 QString linkedText(const QString& text) {
 	static const QRegularExpression address(
 		QStringLiteral("((?:https?|adcs?|nmdcs?|dchub|magnet|dchubs):(?://)?[^\\s<>\"]+)"));
@@ -64,16 +68,90 @@ QString linkedText(const QString& text) {
 
 } // namespace
 
-ChatView::ChatView(QWidget* parent) : QTextBrowser(parent) {
+ChatView::ChatView(QWidget* parent) : QTextBrowser(parent), maxLines(maxChatLines) {
 	setOpenLinks(false);
 	document()->setMaximumBlockCount(maxChatLines);
 	setUndoRedoEnabled(false);
+	// What was said is drawn again when the look of the chat changes: the colors and fonts are part of what was drawn.
+	connect(&Appearance::instance(), &Appearance::changed, this, &ChatView::redraw);
+}
+
+MarkupOptions ChatView::markupOptions() const {
+	MarkupOptions options;
+	options.font = font();
+	options.text = palette().color(QPalette::Text);
+	options.background = palette().color(QPalette::Base);
+	options.hubUrl = ss(hub);
+	options.links = dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::CLICKABLE_CHAT_LINKS);
+	// The icons of the program (the system log's levels) come from its own set; a window may offer what else it shows.
+	options.icon = [](const std::string& name, int size) {
+		return resIcon(name.c_str()).pixmap(size, size).toImage();
+	};
+	// The emoticons of the package in use, at the size and color depth of the settings.
+	options.emoticon = [](const std::string& name, int size) {
+		return emoticonImage(name, size, dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::EMOTICON_BIT_DEPTH));
+	};
+	if(imageSource) {
+		if(imageSource->emoticon) options.emoticon = imageSource->emoticon;
+		if(imageSource->icon) options.icon = imageSource->icon;
+		options.media = imageSource->media;
+	}
+	return options;
+}
+
+void ChatView::appendLine(const std::string& markup) {
+	history.push_back(markup);
+	while(static_cast<int>(history.size()) > maxLines) {
+		history.pop_front();
+	}
+	auto* bar = verticalScrollBar();
+	const bool atEnd = bar->value() >= bar->maximum() - 4;
+	paint(markup);
+	if(atEnd) {
+		bar->setValue(bar->maximum());
+	}
+}
+
+void ChatView::paint(const std::string& markup) {
+	QTextCursor cursor(document());
+	cursor.movePosition(QTextCursor::End);
+	if(document()->blockCount() > 1 || !document()->firstBlock().text().isEmpty()) {
+		// A new block that has nothing of the format of the last one (its alignment, a table's cell).
+		cursor.insertBlock(QTextBlockFormat(), QTextCharFormat());
+	}
+	insertMarkup(cursor, markup, markupOptions());
+}
+
+void ChatView::redraw() {
+	auto* bar = verticalScrollBar();
+	const bool atEnd = bar->value() >= bar->maximum() - 4;
+	const int position = bar->value();
+	const auto kept = history;
+	clear();
+	document()->clear();
+	for(const auto& markup: kept) {
+		paint(markup);
+	}
+	bar->setValue(atEnd ? bar->maximum() : position);
+}
+
+void ChatView::clearChat() {
+	history.clear();
+	clear();
+}
+
+void ChatView::setImageSource(std::shared_ptr<ImageSource> source) {
+	imageSource = std::move(source);
 }
 
 QString ChatView::searchText() const {
 	const auto selected = textCursor().selectedText();
 	if(!selected.isEmpty()) {
 		return selected;
+	}
+	const auto link = anchorAt(menuPoint);
+	if(!link.isEmpty()) {
+		return link;
 	}
 	const auto cursor = cursorForPosition(menuPoint);
 	return linkAt(cursor.block().text(), cursor.positionInBlock());
@@ -98,42 +176,50 @@ void ChatView::contextMenuEvent(QContextMenuEvent* event) {
 	}
 }
 
-void ChatView::add(const ChatLine& line) {
-	const QString stamp = QStringLiteral("<span style=\"color:gray\">") + timeText(line).toHtmlEscaped() + QStringLiteral("</span>");
-	QString html;
-	switch(line.kind) {
-	case ChatLine::Message: {
-		const auto color = line.mine ? palette().color(QPalette::Link).name() : palette().color(QPalette::Text).name();
-		html = stamp + QStringLiteral("<b style=\"color:") + color + QStringLiteral("\">&lt;") + line.nick.toHtmlEscaped()
-			+ QStringLiteral("&gt;</b> ") + linked(line.text);
-		break;
+std::string ChatView::markupOf(const ChatLine& line) {
+	// What the core made of a message is what the Windows program shows; the lines the program makes itself are made the
+	// way the Windows program makes them: a system message, with its time.
+	if(!line.markup.isEmpty() && line.kind != ChatLine::Private) {
+		return ss(line.markup);
 	}
-	case ChatLine::ThirdPerson:
-		html = stamp + QStringLiteral("<i>* ") + line.nick.toHtmlEscaped() + QLatin1Char(' ') + linked(line.text)
-			+ QStringLiteral("</i>");
-		break;
-	case ChatLine::Private:
-		html = stamp + QStringLiteral("<span style=\"color:#b36bd6\">[") + tr("private message from %1").arg(line.nick).toHtmlEscaped()
-			+ QStringLiteral("] ") + linked(line.text) + QStringLiteral("</span>");
-		break;
-	case ChatLine::Status:
-		if(!line.link.isEmpty()) {
-			html = stamp + QStringLiteral("*** <a href=\"") + line.link.toHtmlEscaped() + QStringLiteral("\">") + line.text.toHtmlEscaped() + QStringLiteral("</a>");
-		} else {
-			html = stamp + QStringLiteral("<i style=\"color:gray\">*** ") + linked(line.text) + QStringLiteral("</i>");
+	std::string tmp;
+	const auto text = [&tmp](const QString& value) {
+		dcpp::Tagger tags(ss(value));
+		dcpp::ChatMessage::format(tags, tmp);
+		return tags.merge(tmp);
+	};
+	const auto stamp = [&tmp, &line](const char* id) {
+		if(line.time <= 0) {
+			return std::string();
 		}
-		break;
+		return "<span id=\"" + std::string(id) + "\">" + dcpp::SimpleXML::escape("[" + dcpp::Util::getShortTimeString(static_cast<time_t>(line.time)) + "]", tmp, false) + "</span> ";
+	};
+	switch(line.kind) {
+	case ChatLine::Message:
+	case ChatLine::ThirdPerson: {
+		const bool own = line.mine;
+		const auto nick = line.kind == ChatLine::Message ? "<" + dcpp::SimpleXML::escape(ss(line.nick), tmp, false) + ">" : "* " + dcpp::SimpleXML::escape(ss(line.nick), tmp, false);
+		return "<span id=\"message\" style=\"white-space: pre-wrap;\">" + stamp(own ? "ownTimestamp" : "timestamp") +
+			"<span id=\"" + std::string(own ? "ownNick" : "nick") + "\">" + nick + "</span> <span id=\"" + std::string(own ? "ownText" : "text") + "\">" +
+			text(line.text) + "</span></span>";
+	}
+	case ChatLine::Private:
+		return "<span id=\"systemMessage\" style=\"white-space: pre-wrap;\">" + stamp("timestamp") + "<span id=\"text\">" +
+			dcpp::SimpleXML::escape("[" + ss(tr("private message from %1").arg(line.nick)) + "] ", tmp, false) + text(line.text) + "</span></span>";
+	case ChatLine::Status:
 	case ChatLine::Error:
-		html = stamp + QStringLiteral("<span style=\"color:#d9534f\">*** ") + linked(line.text) + QStringLiteral("</span>");
-		break;
+	default:
+		if(!line.link.isEmpty()) {
+			return "<span id=\"systemMessage\" style=\"white-space: pre-wrap;\">" + stamp("timestamp") + "<a href=\"" +
+				dcpp::SimpleXML::escape(ss(line.link), tmp, true) + "\">" + dcpp::SimpleXML::escape(ss(line.text), tmp, false) + "</a></span>";
+		}
+		return "<span id=\"systemMessage\" style=\"white-space: pre-wrap;\">" + stamp("timestamp") + "<span id=\"text\">" +
+			text(line.text) + "</span></span>";
 	}
+}
 
-	auto* bar = verticalScrollBar();
-	const bool atEnd = bar->value() >= bar->maximum() - 4;
-	append(html);
-	if(atEnd) {
-		bar->setValue(bar->maximum());
-	}
+void ChatView::add(const ChatLine& line) {
+	appendLine(markupOf(line));
 }
 
 QString ChatView::linked(const QString& text) {
@@ -143,10 +229,14 @@ QString ChatView::linked(const QString& text) {
 void ChatView::addHtml(const QString& html) {
 	auto* bar = verticalScrollBar();
 	const bool atEnd = bar->value() >= bar->maximum() - 4;
-	append(html);
+	QTextBrowser::append(html);
 	if(atEnd) {
 		bar->setValue(bar->maximum());
 	}
+}
+
+void ChatView::addMarkup(const std::string& markup) {
+	appendLine(markup);
 }
 
 void ChatView::addLogTail(const QString& path, int lines) {
@@ -168,13 +258,22 @@ void ChatView::addLogTail(const QString& path, int lines) {
 	if(!all.isEmpty() && all.last().isEmpty()) {
 		all.removeLast();
 	}
+	// As the Windows program does: one block, in the style of the logs.
+	std::string tmp, body;
 	for(int i = std::max<int>(0, static_cast<int>(all.size()) - lines); i < all.size(); ++i) {
-		addHtml(QStringLiteral("<span style=\"white-space:pre-wrap\">") + all.at(i).toHtmlEscaped() + QStringLiteral("</span>"));
+		body += dcpp::SimpleXML::escape(ss(all.at(i)), tmp, false) + "<br/>";
+	}
+	if(!body.empty()) {
+		appendLine("<span id=\"log\" style=\"white-space: pre-wrap;\">" + body + "</span>");
 	}
 }
 
 void ChatView::setMaxLines(int lines) {
+	maxLines = lines;
 	document()->setMaximumBlockCount(lines);
+	while(static_cast<int>(history.size()) > maxLines) {
+		history.pop_front();
+	}
 }
 
 void ChatView::addNote(ChatLine::Kind kind, const QString& text) {

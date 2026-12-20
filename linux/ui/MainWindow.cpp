@@ -9,15 +9,21 @@
 
 #include "MainWindow.h"
 
-#include "ClickLabel.h"
+#include "AboutDialog.h"
 #include "Core.h"
 #include "Convert.h"
 #include "CoreHost.h"
+#include "GeoIpUpdate.h"
 #include "Limiter.h"
+#include "LockPanel.h"
+#include "LockPassword.h"
 #include "MainToolBar.h"
 #include "Notifications.h"
 #include "Tray.h"
 #include "frames/ADLSearchFrame.h"
+#include "frames/AboutConfigFrame.h"
+#include "frames/BbsFrame.h"
+#include "frames/ExperimentalFrame.h"
 #include "frames/FavHubsFrame.h"
 #include "frames/FavoriteEvents.h"
 #include "frames/FileListFrame.h"
@@ -27,6 +33,7 @@
 #include "frames/SystemLogFrame.h"
 #include "frames/UsersFrame.h"
 #include "settings/HashProgressDialog.h"
+#include "settings/PluginPage.h"
 #include "frames/Frame.h"
 #include "frames/MagnetDialog.h"
 #include "frames/MessageOutboxDialog.h"
@@ -35,10 +42,17 @@
 #include "frames/SearchFrame.h"
 #include "frames/TextFrame.h"
 #include "TabStyle.h"
+#include <QShortcut>
+#include "theme/Appearance.h"
+#include "theme/ThemeManager.h"
 #include "TransferView.h"
 #include "HubWidget.h"
 #include "PmWidget.h"
 #include "PrivateChats.h"
+#include "PrivateSendDialog.h"
+#include "PrivateSendNotifications.h"
+#include "PrivateSendSource.h"
+#include "StatusCell.h"
 #include "settings/Dialogs.h"
 #include "settings/Icons.h"
 #include "settings/SettingsApply.h"
@@ -46,13 +60,20 @@
 #include "UserActions.h"
 #include "UserModel.h"
 
+#include <algorithm>
+#include <limits>
+#include <vector>
+
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QFileInfo>
 #include <QKeyEvent>
 #include <QGuiApplication>
 #include <QPointer>
+#include <QScopeGuard>
+#include <QStackedWidget>
 #include <QWindowStateChangeEvent>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -72,8 +93,15 @@
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTimer>
+#include <QToolBar>
 
+#include <dcpp/connection/ThrottleManager.h>
+#include <dcpp/connection/socket/Socket.h>
+#include <dcpp/core/timer/TimerManager.h>
+#include <dcpp/core/geo/GeoManager.h>
 #include <dcpp/core/version.h>
+#include <dcpp/hub/Client.h>
+#include <dcpp/transfer/private/DirectTransferManager.h>
 #include <dcpp/events/LogMessage.h>
 #include <dcpp/core/io/File.h>
 #include <dcpp/events/LogManager.h>
@@ -83,12 +111,16 @@
 #include <dcpp/queue/QueueManager.h>
 #include <dcpp/recents/WindowManager.h>
 #include <dcpp/search/SearchManager.h>
+#include <dcpp/plugins/PluginManager.h>
+#include <dcpp/settings/ProfileImport.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/share/ShareManager.h>
 #include <dcpp/transfer/download/Download.h>
 #include <dcpp/transfer/download/DownloadManager.h>
 #include <dcpp/transfer/upload/UploadManager.h>
+#include <dcpp/user/HintedUser.h>
 #include <dcpp/util/Util.h>
+#include <dcpp/web/WebServerManager.h>
 
 namespace nox {
 
@@ -172,7 +204,13 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	tabs->setMovable(true);
 	tabs->setDocumentMode(true);
 	MarkedTabStyle::install(tabs->tabBar());
-	setCentralWidget(tabs);
+	// The lock panel takes the place of the tabs while the client is locked.
+	centralStack = new QStackedWidget(this);
+	centralStack->addWidget(tabs);
+	lockWidget = new LockPanel(centralStack);
+	centralStack->addWidget(lockWidget);
+	connect(lockWidget, &LockPanel::submitted, this, &MainWindow::tryUnlock);
+	setCentralWidget(centralStack);
 
 	chats = std::make_unique<PrivateChats>();
 	connect(chats.get(), &PrivateChats::direct, this, &MainWindow::onDirectMessage);
@@ -196,11 +234,15 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	favoriteEvents = std::make_unique<FavoriteEvents>();
 	connect(favoriteEvents.get(), &FavoriteEvents::favoritesChanged, this, &MainWindow::refreshHubTabs);
 
+	// The order of the Windows program's File menu; what only this program has (a private message, closing a tab) is set off.
 	auto* file = menuBar()->addMenu(tr("&File"));
 	auto* connectAction = file->addAction(resIcon("HubOn"), tr("&Quick connect..."), this, &MainWindow::connectToHub);
 	connectAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Q));
 	auto* groupAction = file->addAction(resIcon("FavoriteHubs"), tr("Connect to a favorite hub &group..."), this, &MainWindow::connectToGroup);
 	groupAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_G));
+	file->addSeparator();
+	auto* reconnect = file->addAction(resIcon("Reconnect"), tr("&Reconnect"), this, &MainWindow::reconnectCurrentHub);
+	reconnect->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_R));
 	file->addSeparator();
 	auto* openList = file->addAction(resIcon("OpenFileList"), tr("Open file list..."), this, &MainWindow::chooseFileList);
 	openList->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_L));
@@ -211,17 +253,19 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	file->addSeparator();
 	file->addAction(resIcon("OpenDLDir"), tr("Open downloads directory"), this, &MainWindow::openDownloads);
 	file->addSeparator();
-	auto* reconnect = file->addAction(resIcon("Reconnect"), tr("&Reconnect"), this, &MainWindow::reconnectCurrentHub);
-	reconnect->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_R));
-	file->addSeparator();
 	auto* privateChat = file->addAction(resIcon("TrayPM"), tr("Send a &private message..."), this, &MainWindow::privateChatWith);
 	privateChat->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P));
+	auto* close = file->addAction(tr("&Close tab"), this, &MainWindow::closeCurrentTab);
+	close->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_W));
 	file->addSeparator();
 	auto* settingsAction = file->addAction(resIcon("Settings"), tr("Settings"), this, &MainWindow::openSettings);
 	settingsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_F3));
+	file->addAction(tr("Import DC++ settings..."), this, &MainWindow::importSettings);
 	file->addSeparator();
-	auto* close = file->addAction(tr("&Close tab"), this, &MainWindow::closeCurrentTab);
-	close->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_W));
+	file->addAction(tr("GeoIP database update"), this, &MainWindow::updateGeo);
+	file->addSeparator();
+	pluginMenu = file->addMenu(resIcon("Plugins"), tr("Plugins"));
+	connect(pluginMenu, &QMenu::aboutToShow, this, &MainWindow::fillPluginMenu);
 	file->addSeparator();
 	auto* quit = file->addAction(resIcon("Exit"), tr("E&xit"), this, &QWidget::close);
 	quit->setShortcut(QKeySequence(Qt::ALT | Qt::Key_F4));
@@ -249,6 +293,7 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	addFrameAction(tr("&Notepad"), "Notepad", QString::fromLatin1(NotepadFrame::id), QKeySequence(Qt::CTRL | Qt::Key_N));
 	addFrameAction(tr("System Log"), "Logs", QString::fromLatin1(SystemLogFrame::id), QKeySequence(Qt::CTRL | Qt::Key_O));
 	addFrameAction(tr("Network Statistics"), "NetStats", QString::fromLatin1(StatsFrame::id), QKeySequence());
+	addFrameAction(tr("E&xperimental"), "Expert", QString::fromLatin1(ExperimentalFrame::id), QKeySequence());
 	view->addSeparator();
 	view->addAction(resIcon("Indexing"), tr("Indexing progress"), this, &MainWindow::showIndexing);
 	view->addSeparator();
@@ -292,36 +337,27 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	windows->addAction(resIcon("Search"), tr("Close all search windows"), this, &MainWindow::closeSearches);
 
 	auto* help = menuBar()->addMenu(tr("&Help"));
-	help->addAction(tr("&About NoxDC++"), this, &MainWindow::about);
+	// F1 shows the help of the window in front, and the contents when it has none: the menu item only names the key.
+	help->addAction(resIcon("Help"), tr("Help &Contents") + QStringLiteral("\tF1"), this, [this] { showHelpPage(QStringLiteral("IDH_INDEX")); });
+	help->addAction(resIcon("GetStarted"), tr("Get started"), this, [this] { showHelpPage(QStringLiteral("IDH_GET_STARTED")); });
+	help->addSeparator();
+	help->addAction(resIcon("Changelog"), tr("Change Log"), this, [this] { showHelpPage(QStringLiteral("IDH_CHANGELOG")); });
+	help->addAction(resIcon("DCPlusPlus"), tr("About NoxDC++"), this, &MainWindow::about);
+	help->addSeparator();
+	auto* links = help->addMenu(resIcon("Links"), tr("Links"));
+	const auto addLink = [this, links](const QString& text, const QString& address) {
+		links->addAction(text, this, [this, address] { urlOpener(QUrl(address)); });
+	};
+	addLink(tr("Homepage"), QStringLiteral("https://github.com/iceman50/NoxDCPlusPlus"));
+	addLink(tr("Report a bug"), QStringLiteral("https://github.com/iceman50/NoxDCPlusPlus/issues"));
+	addLink(tr("DC Network Foundation community"), QStringLiteral("https://www.dcbase.org/"));
+	addLink(tr("Plugin repository"), QStringLiteral("https://dcplusplus.sourceforge.io/plugins/"));
+	connect(new QShortcut(QKeySequence(Qt::Key_F1), this), &QShortcut::activated, this, &MainWindow::showContextHelp);
 
-	awayLabel = new ClickLabel(this);
-	awayLabel->setCursor(Qt::ArrowCursor);
-	awayLabel->setObjectName(QStringLiteral("awayLabel"));
-	connect(awayLabel, &ClickLabel::doubleClicked, this, [this] {
-		dcpp::Util::switchAway();
-		refreshTotals();
-	});
-	// A double click on the message of the status bar opens the system log file, as in the Windows program.
-	statusBar()->installEventFilter(this);
-	hubsLabel = new QLabel(this);
-	shareLabel = new QLabel(this);
-	downLabel = new ClickLabel(this);
-	upLabel = new ClickLabel(this);
-	downLabel->setToolTip(tr("Click to set the download limit"));
-	upLabel->setToolTip(tr("Click to set the upload limit"));
-	for(auto* label: { downLabel, upLabel }) {
-		const bool upload = label == upLabel;
-		connect(label, &ClickLabel::clicked, this, [this, upload](const QPoint& at) {
-			QMenu menu(this);
-			fillLimiterMenu(&menu, upload, this);
-			menu.exec(at);
-		});
-	}
-	statusBar()->addPermanentWidget(awayLabel);
-	statusBar()->addPermanentWidget(hubsLabel);
-	statusBar()->addPermanentWidget(shareLabel);
-	statusBar()->addPermanentWidget(downLabel);
-	statusBar()->addPermanentWidget(upLabel);
+	geoUpdate = std::make_unique<GeoIpUpdate>();
+	// A license key that was typed before keys were protected is protected now.
+	GeoIpUpdate::protectStoredKey();
+	initStatusBar();
 
 	connect(tabs, &QTabWidget::tabCloseRequested, this, [this](int tab) { closeTab(tab); });
 	tabs->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -330,9 +366,18 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	connect(core, &CoreHost::logMessage, this, &MainWindow::onLog);
 
 	timer = new QTimer(this);
-	connect(timer, &QTimer::timeout, this, &MainWindow::refreshTotals);
+	connect(timer, &QTimer::timeout, this, &MainWindow::updateStatus);
 	timer->start(1000);
-	refreshTotals();
+	updateStatus();
+	// The country database is looked at once a minute and after the start (the update itself happens when it is due).
+	auto* geoTimer = new QTimer(this);
+	connect(geoTimer, &QTimer::timeout, this, &MainWindow::checkGeoUpdate);
+	geoTimer->start(60 * 1000);
+	QTimer::singleShot(0, this, [this] {
+		if(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::GET_USER_COUNTRY)) {
+			checkGeoUpdate();
+		}
+	});
 
 	saveTimer = new QTimer(this);
 	connect(saveTimer, &QTimer::timeout, this, [] { dcpp::SettingsManager::getInstance()->save(); });
@@ -363,16 +408,36 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	menuBar()->setVisible(manager->get(dcpp::SettingsManager::SHOW_MENU_BAR));
 	menuBarAction->setChecked(manager->get(dcpp::SettingsManager::SHOW_MENU_BAR));
 	toolbar->setVisible(manager->get(dcpp::SettingsManager::SHOW_TOOLBAR));
+	themeBar->setVisible(manager->get(dcpp::SettingsManager::SHOW_TOOLBAR));
 	toolbarAction->setChecked(manager->get(dcpp::SettingsManager::SHOW_TOOLBAR));
 	statusBar()->setVisible(manager->get(dcpp::SettingsManager::SHOW_STATUSBAR));
 	statusAction->setChecked(manager->get(dcpp::SettingsManager::SHOW_STATUSBAR));
 	transfersDock->setVisible(manager->get(dcpp::SettingsManager::SHOW_TRANSFERVIEW));
-	connect(transfersAction, &QAction::toggled, this, [](bool shown) {
-		dcpp::SettingsManager::getInstance()->set(dcpp::SettingsManager::SHOW_TRANSFERVIEW, shown);
+	// Only a change the user makes is kept: closing, minimizing or hiding the window (in the tray) hides the transfers with it,
+	// which must not turn the setting off. The user's change is the dock's own state (hidden or not); what the window does to
+	// it is not, and neither is what the lock does.
+	connect(transfersDock, &QDockWidget::visibilityChanged, this, [this] {
+		auto* manager = dcpp::SettingsManager::getInstance();
+		const bool wanted = !transfersDock->isHidden();
+		if(!closing && !locked && manager->get(dcpp::SettingsManager::SHOW_TRANSFERVIEW) != wanted) {
+			manager->set(dcpp::SettingsManager::SHOW_TRANSFERVIEW, wanted);
+		}
 	});
+
+	attachWebServer();
+	lastInputAt = QDateTime::currentMSecsSinceEpoch();
+	qApp->installEventFilter(this);
+
+	// Lock before the window first shows, and before anything opened from the command line can.
+	if(manager->get(dcpp::SettingsManager::LOCK_ON_STARTUP)) {
+		lock();
+	}
 }
 
 MainWindow::~MainWindow() {
+	// The window's own destruction hides the dock, whose signal would reach a window that is half gone.
+	QObject::disconnect(transfersDock, nullptr, this, nullptr);
+	detachWebServer();
 	notifications::setBalloon(nullptr, nullptr);
 	useractions::setOwnListOpener(nullptr);
 	for(auto& matcher : matchers) {
@@ -456,7 +521,20 @@ HubWidget* MainWindow::openHub(const QString& address) {
 	connect(hub, &HubWidget::userCountChanged, this, [this, hub] { updateTab(hub); });
 	connect(hub, &HubWidget::linkActivated, this, [this, hub](const QUrl& url) { openLink(url, hub->url()); });
 	connect(hub, &HubWidget::privateMessage, this, [this, hub](const PmEvent& event) { showPrivate(hub, event); });
+	connect(hub, &HubWidget::bbsRequested, this, [this, hub](const QString& address) { openBbs(address, hub); });
+	// The window of the boards follows the hub: its connection, and what the hub offers.
+	const auto bbsFollows = [this, hub] {
+		for(auto* frame: frames()) {
+			if(auto* bbs = qobject_cast<BbsFrame*>(frame); bbs && bbs->hub() == hub) {
+				bbs->hubChanged();
+			}
+		}
+	};
+	connect(hub, &HubWidget::stateChanged, this, bbsFollows);
+	connect(hub, &HubWidget::bbsChanged, this, bbsFollows);
 	connect(hub, &HubWidget::searchRequested, this, &MainWindow::openSearch);
+	connect(hub, &HubWidget::lockRequested, this, [this] { QTimer::singleShot(0, this, [this] { lock(); }); });
+	connect(hub, &HubWidget::frameRequested, this, [this](const QString& frame) { openFrame(frame); });
 	connect(hub, &HubWidget::searchTextRequested, this, [this](const QString& text, int type, const QString& where) { openSearchFor(text, where, type); });
 	connect(hub, &HubWidget::fileListRequested, this, [](const UserRow& user, const QString& url) { useractions::getList(user.cid, url, false); });
 	// The /close command is an explicit order: no question.
@@ -476,7 +554,45 @@ HubWidget* MainWindow::openHub(const QString& address) {
 	tabs->setCurrentIndex(tab);
 	updateTab(hub);
 	addRecent(hub);
+	// The boards of this hub that are open were reading what was kept: now there is a connection to follow.
+	for(auto* frame: frames()) {
+		if(auto* bbs = qobject_cast<BbsFrame*>(frame); bbs && bbs->url().compare(hub->url(), Qt::CaseInsensitive) == 0) {
+			bbs->setHub(hub);
+		}
+	}
 	return hub;
+}
+
+BbsFrame* MainWindow::openBbs(const QString& address, HubWidget* hub, bool activate) {
+	auto url = ss(address.trimmed());
+	dcpp::Util::sanitizeUrl(url);
+	if(url.empty() || (!dcpp::Util::isAdcUrl(url) && !dcpp::Util::isAdcsUrl(url))) {
+		return nullptr;
+	}
+	if(!hub) {
+		for(auto* each: hubs()) {
+			if(dcpp::hubHintsEqual(ss(each->url()), url)) {
+				hub = each;
+				break;
+			}
+		}
+	}
+	for(auto* frame: frames()) {
+		if(auto* existing = qobject_cast<BbsFrame*>(frame); existing && dcpp::hubHintsEqual(ss(existing->url()), url)) {
+			if(hub) {
+				existing->setHub(hub);
+			}
+			if(activate) {
+				tabs->setCurrentWidget(existing);
+			}
+			return existing;
+		}
+	}
+	auto* bbs = new BbsFrame(qs(url), hub, tabs);
+	connect(bbs, &BbsFrame::openHubRequested, this, [this](const QString& target) { openHub(target); });
+	connect(bbs, &BbsFrame::linkActivated, this, [this, bbs](const QUrl& link) { openLink(link, bbs->url()); });
+	addFrame(bbs, activate);
+	return bbs;
 }
 
 PmWidget* MainWindow::openPrivate(const QString& cid, const QString& hub, const QString& nick) {
@@ -491,14 +607,24 @@ PmWidget* MainWindow::openPrivate(const QString& cid, const QString& hub, const 
 	connect(chat, &PmWidget::activity, this, [this, chat] { markTab(chat, dcpp::SettingsManager::BOLD_PM); });
 	connect(chat, &PmWidget::linkActivated, this, &MainWindow::onLink);
 	connect(chat, &PmWidget::searchRequested, this, &MainWindow::openSearch);
+	// Locked once the chat has finished with the command, so it can't take the focus back.
+	connect(chat, &PmWidget::lockRequested, this, [this] { QTimer::singleShot(0, this, [this] { lock(); }); });
+	connect(chat, &PmWidget::frameRequested, this, [this](const QString& frame) { openFrame(frame); });
 	connect(chat, &PmWidget::searchTextRequested, this, [this](const QString& text, int type, const QString& where) { openSearchFor(text, where, type); });
 	connect(chat, &PmWidget::closeRequested, this, [this, chat] { closeTab(tabs->indexOf(chat)); });
 	connect(chat, &PmWidget::outboxRequested, this, &MainWindow::showOutbox);
+	connect(chat, &PmWidget::privateSendRequested, this, [this](const QString& cid, const QString& hub) { openPrivateSend(cid, hub); });
 	connect(chat, &PmWidget::logRequested, this, [this, chat] {
 		QDesktopServices::openUrl(QUrl::fromLocalFile(PrivateChats::logPath(chat->cid(), chat->nick(), chat->hub())));
 	});
 	chats->setOpen(cid, true);
 	tabs->addTab(chat, dot(QColor(0xb3, 0x6b, 0xd6)), chat->title());
+	// The web API's chats follow the private chat tabs.
+	if(auto* web = dcpp::web::WebServerManager::getInstance()) {
+		if(const auto user = dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(cid)))) {
+			web->privateChatWindowOpened(dcpp::HintedUser(user, ss(hub)));
+		}
+	}
 	updateTab(chat);
 	addRecent(chat);
 	return chat;
@@ -550,6 +676,10 @@ bool MainWindow::isTabMarked(QWidget* page) const {
 }
 
 void MainWindow::onCurrentChanged() {
+	if(locked) {
+		// Nothing of what is in front is read or named while the client is locked.
+		return;
+	}
 	// What is in front has been seen.
 	MarkedTabStyle::setMarked(tabs->tabBar(), tabs->currentIndex(), false);
 	QString title;
@@ -563,7 +693,7 @@ void MainWindow::onCurrentChanged() {
 		title = chat->title();
 	}
 	setWindowTitle(title.isEmpty() ? QStringLiteral("NoxDC++") : title + QStringLiteral(" - NoxDC++"));
-	refreshTotals();
+	updateStatus();
 }
 
 void MainWindow::closeTab(int tab, bool confirm) {
@@ -577,8 +707,21 @@ void MainWindow::closeTab(int tab, bool confirm) {
 	{
 		return;
 	}
+	if(auto* closingHub = qobject_cast<HubWidget*>(page)) {
+		// The boards of the hub go on from what was kept.
+		for(auto* frame: frames()) {
+			if(auto* bbs = qobject_cast<BbsFrame*>(frame); bbs && bbs->hub() == closingHub) {
+				bbs->setHub(nullptr);
+			}
+		}
+	}
 	if(auto* chat = qobject_cast<PmWidget*>(page)) {
 		chats->setOpen(chat->cid(), false);
+		if(auto* web = dcpp::web::WebServerManager::getInstance()) {
+			if(const auto user = dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(chat->cid())))) {
+				web->privateChatWindowClosed(user);
+			}
+		}
 	}
 	tabs->removeTab(tab);
 	// A hub's session leaves the hub as the page is deleted (a little later: the page may be what asked to be closed).
@@ -672,7 +815,7 @@ void MainWindow::closeCurrentTab() {
 void MainWindow::privateChatWith() {
 	auto* hub = qobject_cast<HubWidget*>(tabs->currentWidget());
 	if(!hub) {
-		statusBar()->showMessage(tr("Open the tab of a hub first: private chats start with a user of a hub."), 5000);
+		setStatusText(tr("Open the tab of a hub first: private chats start with a user of a hub."));
 		return;
 	}
 	bool ok = false;
@@ -840,6 +983,8 @@ void MainWindow::tabMenu(const QPoint& position) {
 	} else if(auto* chat = privateAt(tab)) {
 		chat->fillTabMenu(&menu);
 		menu.addSeparator();
+	} else if(auto* bbs = qobject_cast<BbsFrame*>(tabs->widget(tab))) {
+		bbs->fillTabMenu(&menu);
 	}
 	menu.addAction(tr("&Close"), this, [this, tab] { closeTab(tab); });
 	menu.exec(tabs->tabBar()->mapToGlobal(position));
@@ -875,7 +1020,7 @@ void MainWindow::requestFileList(const QString& cid, const QString& hub, const Q
 	} catch(const dcpp::QueueSelfException&) {
 		openOwnList(directory);
 	} catch(const dcpp::Exception& e) {
-		statusBar()->showMessage(qs(e.getError()), 5000);
+		setStatusText(qs(e.getError()));
 	}
 }
 
@@ -1038,6 +1183,7 @@ void MainWindow::openHubs(const QStringList& urls) {
 void MainWindow::refreshHubTabs() {
 	for(auto* hub : hubs()) {
 		updateTab(hub);
+		hub->readUserIconSize();
 	}
 }
 
@@ -1053,7 +1199,7 @@ QVector<Frame*> MainWindow::frames() const {
 
 void MainWindow::addFrame(Frame* frame, bool activate) {
 	connect(frame, &Frame::titleChanged, this, [this, frame] { updateTab(frame); });
-	connect(frame, &Frame::statusMessage, this, [this](const QString& text) { statusBar()->showMessage(text, 5000); });
+	connect(frame, &Frame::statusMessage, this, [this](const QString& text) { setStatusText(text); });
 	connect(frame, &Frame::dirty, this, [this, frame](int boldSetting) { markTab(frame, boldSetting); });
 	tabs->addTab(frame, frame->icon(), frame->title());
 	if(activate) {
@@ -1101,11 +1247,18 @@ Frame* MainWindow::openFrame(const QString& id) {
 		frame = users;
 	} else if(id == QLatin1String(StatsFrame::id)) {
 		frame = new StatsFrame(tabs);
+	} else if(id == QLatin1String(ExperimentalFrame::id)) {
+		auto* experimental = new ExperimentalFrame(tabs);
+		connect(experimental, &ExperimentalFrame::settingApplied, this, &MainWindow::experimentalSettingApplied);
+		connect(experimental, &ExperimentalFrame::userMatchingRequested, this, [this] { openSettingsPage(QStringLiteral("UserMatchPage")); });
+		frame = experimental;
 	} else if(id == QLatin1String(NotepadFrame::id)) {
 		auto* notepad = new NotepadFrame(tabs);
 		connect(notepad, &NotepadFrame::searchRequested, this, [this](const QString& text, int type, const QString& hub) { openSearchFor(text, hub, type); });
 		connect(notepad, &NotepadFrame::linkRequested, this, [this](const QUrl& url) { openLink(url, QString()); });
 		frame = notepad;
+	} else if(id == QLatin1String(AboutConfigFrame::id)) {
+		frame = new AboutConfigFrame(tabs);
 	} else if(id == QLatin1String(SystemLogFrame::id)) {
 		auto* systemLog = new SystemLogFrame(tabs);
 		connect(systemLog, &SystemLogFrame::searchRequested, this, [this](const QString& text, int type, const QString& hub) { openSearchFor(text, hub, type); });
@@ -1200,11 +1353,14 @@ bool MainWindow::isLink(const QString& argument) {
 
 void MainWindow::openLinks(const QStringList& arguments) {
 	restoreFromTray();
-	for(const auto& argument: arguments) {
-		if(isLink(argument)) {
-			openLink(QUrl(argument), QString());
+	// A locked client opens them once it is unlocked.
+	runUnlocked([this, arguments] {
+		for(const auto& argument: arguments) {
+			if(isLink(argument)) {
+				openLink(QUrl(argument), QString());
+			}
 		}
-	}
+	});
 }
 
 void MainWindow::onLog(qint64 time, int severity, const QString& area, const QString& text) {
@@ -1221,6 +1377,7 @@ void MainWindow::onLog(qint64 time, int severity, const QString& area, const QSt
 		line += QLatin1Char('[') + area + QStringLiteral("] ");
 	}
 	logLines.push_back(line + text);
+	setStatusText(text, time);
 	// The log of this run for the self-test (the window of the system log keeps what the settings say).
 	while(logLines.size() > 3000) {
 		logLines.removeFirst();
@@ -1232,41 +1389,320 @@ QString MainWindow::logText() const {
 }
 
 QString MainWindow::hubsText() {
-	refreshTotals();
-	return hubsLabel->text();
+	updateCounts();
+	return countsCell->text();
+}
+
+QString MainWindow::statusText() const {
+	return messageCell->text();
+}
+
+void MainWindow::setStatusText(const QString& text, qint64 time) {
+	// The status bar of the Windows program shows the last message with the time it was said.
+	const auto at = time > 0 ? time : static_cast<qint64>(::time(nullptr));
+	messageCell->setText(QStringLiteral("[") + qs(dcpp::Util::getShortTimeString(static_cast<time_t>(at))) + QStringLiteral("] ") + text);
 }
 
 void MainWindow::showPage(QWidget* page) {
 	tabs->setCurrentWidget(page);
 }
 
-void MainWindow::updateAwayStatus() {
-	awayLabel->setPixmap(resIcon(away ? "UserAway" : "User").pixmap(16, 16));
-	awayLabel->setToolTip(away ? tr("Status: Away - Double-click to switch to Available") : tr("Status: Available - Double-click to switch to Away"));
+void MainWindow::initStatusBar() {
+	// The message cell shows the last message of the log and of the windows; a double click opens the system log file.
+	messageCell = new QLabel(this);
+	messageCell->setObjectName(QStringLiteral("statusMessage"));
+	messageCell->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+	messageCell->setMinimumWidth(120);
+	messageCell->setIndent(4);
+	messageCell->installEventFilter(this);
+	statusBar()->addWidget(messageCell, 1);
+
+	auto cell = [this](const char* name, const char* icon, const QString& sample) {
+		auto* separator = new QFrame(this);
+		separator->setFrameShape(QFrame::VLine);
+		separator->setFrameShadow(QFrame::Sunken);
+		statusBar()->addPermanentWidget(separator);
+		auto* result = new StatusCell(this);
+		result->setObjectName(QString::fromLatin1(name));
+		if(icon) {
+			result->setIcon(resIcon(icon));
+		}
+		result->reserve(sample);
+		statusBar()->addPermanentWidget(result);
+		return result;
+	};
+	awayCell = cell("awayCell", "User", QString());
+	privateSendCell = cell("privateSendCell", "File", QStringLiteral("00"));
+	countsCell = cell("countsCell", "HubOn", QStringLiteral("00/00/00"));
+	slotsCell = cell("slotsCell", "Slots", QStringLiteral("00/00"));
+	shareSizeCell = cell("shareSizeCell", "Up", QStringLiteral("000.00 GiB"));
+	filesSharedCell = cell("filesSharedCell", "File", QStringLiteral("000000"));
+	downTotalCell = cell("downTotalCell", "Download", QStringLiteral("000.00 GiB"));
+	upTotalCell = cell("upTotalCell", "Upload", QStringLiteral("000.00 GiB"));
+	downDiffCell = cell("downDiffCell", "Download", QStringLiteral("000.00 MiB/s"));
+	upDiffCell = cell("upDiffCell", "Upload", QStringLiteral("000.00 MiB/s"));
+	downLimitCell = cell("downLimitCell", "DLimit", QStringLiteral("000.00 MiB/s"));
+	upLimitCell = cell("upLimitCell", "ULimit", QStringLiteral("000.00 MiB/s"));
+
+	privateSend = std::make_unique<PrivateSendNotifications>();
+	privateSendCell->setToolTip(tr("No pending private files"));
+	connect(privateSendCell, &StatusCell::clicked, this, [this] { handlePrivateSend(); });
+
+	connect(awayCell, &StatusCell::doubleClicked, this, [this] {
+		dcpp::Util::switchAway();
+		updateStatus();
+	});
+	updateAwayStatus();
+
+	connect(slotsCell, &StatusCell::clicked, this, &MainWindow::slotsMenu);
+	connect(slotsCell, &StatusCell::rightClicked, this, &MainWindow::slotsMenu);
+	connect(downLimitCell, &StatusCell::clicked, this, [this](const QPoint& at) { limiterMenu(false, at); });
+	connect(downLimitCell, &StatusCell::rightClicked, this, [this](const QPoint& at) { limiterMenu(false, at); });
+	connect(upLimitCell, &StatusCell::clicked, this, [this](const QPoint& at) { limiterMenu(true, at); });
+	connect(upLimitCell, &StatusCell::rightClicked, this, [this](const QPoint& at) { limiterMenu(true, at); });
+	// The totals and the speeds open the window of the network statistics.
+	for(auto* each : { downTotalCell, upTotalCell, downDiffCell, upDiffCell }) {
+		connect(each, &StatusCell::doubleClicked, this, [this] { openFrame(QString::fromLatin1(StatsFrame::id)); });
+	}
+
+	lastTick = dcpp::GET_TICK();
 }
 
-void MainWindow::refreshTotals() {
-	if(dcpp::Util::getAway() != away || awayLabel->toolTip().isEmpty()) {
-		away = dcpp::Util::getAway();
-		updateAwayStatus();
+void MainWindow::updateAwayStatus() {
+	awayCell->setIcon(resIcon(away ? "UserAway" : "User"));
+	awayCell->setToolTip(away ? tr("Status: Away - Double-click to switch to Available") : tr("Status: Available - Double-click to switch to Away"));
+}
+
+void MainWindow::slotsMenu(const QPoint& at) {
+	QMenu menu(this);
+	menu.setTitle(tr("Upload slots"));
+	menu.setIcon(resIcon("Slots"));
+	const int setting = dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::SLOTS);
+	for(int i = 1; i < setting + 10; ++i) {
+		auto* action = menu.addAction(QString::number(i), &menu, [this, i] {
+			dcpp::SettingsManager::getInstance()->set(dcpp::SettingsManager::SLOTS, i);
+			dcpp::ThrottleManager::setSetting(dcpp::ThrottleManager::getCurSetting(dcpp::SettingsManager::SLOTS), i);
+			updateStatus();
+		});
+		action->setCheckable(true);
+		action->setChecked(i == setting);
 	}
-	int connected = 0;
-	for(auto* hub: hubs()) {
-		if(hub->session()->state() == HubSession::Connected) {
-			++connected;
+	menu.exec(at);
+}
+
+void MainWindow::limiterMenu(bool upload, const QPoint& at) {
+	QMenu menu(this);
+	fillLimiterMenu(&menu, upload, this);
+	menu.exec(at);
+}
+
+void MainWindow::updatePrivateSend() {
+	if(closing) {
+		return;
+	}
+	privateSend->update(privatesend::snapshot());
+	if(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::ENABLE_PRIVATE_SEND)) {
+		for(const auto& row: privateSend->notices()) {
+			const auto text = tr("*** Private Send: %1 file \"%2\" (%3) - %4. Open Private Send from the chat menu to view it.").arg(
+				row.incoming ? tr("Incoming") : tr("Outgoing"), qs(row.name), qs(dcpp::Util::formatBytes(static_cast<int64_t>(row.size))), qs(row.status));
+			const auto cid = qs(row.contact.user->getCID().toBase32());
+			auto* chat = privateTab(cid);
+			if(!chat) {
+				// The window limit holds here too: the notice waits (it is tried again a second later).
+				if(privateChats().size() >= PrivateChats::maxWindows()) {
+					continue;
+				}
+				chat = openPrivate(cid, qs(row.contact.hint), PrivateChats::peer(cid, qs(row.contact.hint)).nick);
+				if(!chat) {
+					continue;
+				}
+			}
+			// A line of status, not a message: the file names are never commands or links, and stay out of the log of the chat.
+			chat->privateSendNotice(text);
+			markTab(chat, dcpp::SettingsManager::BOLD_PM);
+			privateSend->delivered(row.id);
 		}
 	}
-	hubsLabel->setText(tr("Hubs: %1 of %2 connected").arg(connected).arg(hubs().size()));
-	shareLabel->setText(tr("Share: %1").arg(UserModel::sizeText(dcpp::ShareManager::getInstance()->getShareSize())));
-	downLabel->setText(tr("Down: %1").arg(speedText(dcpp::DownloadManager::getInstance()->getRunningAverage())));
-	upLabel->setText(tr("Up: %1").arg(speedText(dcpp::UploadManager::getInstance()->getRunningAverage())));
+	const auto pending = privateSend->pending();
+	privateSendBlink = !privateSendBlink;
+	const bool visible = pending.empty() || !privateSend->needsAttention() || privateSendBlink;
+	privateSendCell->setIcon(visible ? resIcon("File") : QIcon());
+	privateSendCell->setText(pending.empty() ? QString() : QString::number(pending.size()));
+	privateSendCell->setToolTip(pending.empty() ? tr("No pending private files") : tr("%1 private file offer(s) - click to review").arg(pending.size()));
+}
+
+QMenu* MainWindow::privateSendMenu() {
+	const auto pending = privateSend->pending();
+	if(pending.empty()) {
+		return nullptr;
+	}
+	auto* menu = new QMenu(this);
+	for(const auto& row: pending) {
+		const auto cid = qs(row.contact.user->getCID().toBase32());
+		const auto hub = qs(row.contact.hint);
+		const auto transfer = qs(row.id);
+		const auto nicks = qs(dcpp::Util::toString(dcpp::ClientManager::getInstance()->getNicks(row.contact.user->getCID())));
+		menu->addAction(nicks + QStringLiteral(": ") + qs(row.name), this, [this, cid, hub, transfer] { openPrivateSend(cid, hub, transfer); });
+	}
+	return menu;
+}
+
+void MainWindow::handlePrivateSend() {
+	if(closing || privateSendOpen) {
+		return;
+	}
+	updatePrivateSend();
+	const auto pending = privateSend->pending();
+	if(pending.size() == 1) {
+		openPrivateSend(qs(pending.front().contact.user->getCID().toBase32()), qs(pending.front().contact.hint), qs(pending.front().id));
+	} else if(!pending.empty()) {
+		std::unique_ptr<QMenu> menu(privateSendMenu());
+		menu->exec(privateSendCell->mapToGlobal(QPoint(0, 0)));
+	}
+}
+
+void MainWindow::setPrivateSendOpener(PrivateSendOpener opener) {
+	privateSendOpener = std::move(opener);
+}
+
+void MainWindow::openPrivateSend(const QString& cid, const QString& hub, const QString& transfer) {
+	if(closing || privateSendOpen) {
+		return;
+	}
+	privateSendOpen = true;
+	const auto reset = qScopeGuard([this] { privateSendOpen = false; });
+	privateSend->update(privatesend::snapshot());
+	privateSend->acknowledge(privatesend::peerOf(cid, hub));
+	updatePrivateSend();
+	if(privateSendOpener) {
+		privateSendOpener(this, cid, hub, transfer);
+	} else {
+		PrivateSendDialog dialog(this, cid, hub, transfer);
+		dialog.exec();
+	}
+	updatePrivateSend();
+}
+
+void MainWindow::checkGeoUpdate() {
+	if(geoAuto && !closing) {
+		geoUpdate->startUpdate(false);
+	}
+}
+
+void MainWindow::updateGeo() {
+	if(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::GET_USER_COUNTRY)) {
+		geoUpdate->startUpdate(true);
+	} else {
+		QMessageBox::warning(this, QStringLiteral("NoxDC++"), tr("IP -> country mappings are disabled. Turn them back on via Settings > Appearance."));
+	}
+}
+
+void MainWindow::geoSettingsChanged() {
+	geoUpdate->stop();
+	if(geoAuto) {
+		geoUpdate->startUpdate(true);
+	}
+}
+
+void MainWindow::refreshGeo() {
+	for(auto* hub: hubs()) {
+		hub->refreshCountries();
+	}
+	for(auto* frame: frames()) {
+		if(auto* search = qobject_cast<SearchFrame*>(frame)) {
+			search->refreshCountries();
+		}
+	}
+	if(transferView) {
+		transferView->refreshCountries();
+	}
+}
+
+void MainWindow::updateCounts() {
+	const auto counts = qs(dcpp::Client::getCounts());
+	countsCell->setText(counts);
+	countsCell->setToolTip(tr("Hubs: %1").arg(counts));
+}
+
+void MainWindow::updateStatus() {
+	const auto now = dcpp::GET_TICK();
+	const auto since = now - lastTick;
+	const auto up = dcpp::Socket::getTotalUp();
+	const auto down = dcpp::Socket::getTotalDown();
+	// A second call soon after the last one (the menu of the slots) would show the speeds of a few milliseconds.
+	const bool traffic = since >= 100;
+	const quint64 upDiff = up - lastUp;
+	const quint64 downDiff = down - lastDown;
+	if(traffic) {
+		lastTick = now;
+		lastUp = up;
+		lastDown = down;
+		// The totals of all runs: what Windows does in the same place.
+		auto* settings = dcpp::SettingsManager::getInstance();
+		settings->set(dcpp::SettingsManager::TOTAL_UPLOAD, dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::TOTAL_UPLOAD) + static_cast<int64_t>(upDiff));
+		settings->set(dcpp::SettingsManager::TOTAL_DOWNLOAD, dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::TOTAL_DOWNLOAD) + static_cast<int64_t>(downDiff));
+	}
+
+	checkIdle();
+	updatePrivateSend();
+	if(geoUpdate && geoUpdate->poll()) {
+		refreshGeo();
+	}
+	if(dcpp::Util::getAway() != away) {
+		away = !away;
+		updateAwayStatus();
+	}
+
+	updateCounts();
+
+	const auto freeSlots = dcpp::UploadManager::getInstance()->getFreeSlots();
+	const auto totalSlots = dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::SLOTS);
+	slotsCell->setText(QStringLiteral("%1/%2").arg(freeSlots).arg(totalSlots));
+	slotsCell->setToolTip(tr("%1 free slots of %2 total upload slots - Click to adjust").arg(freeSlots).arg(totalSlots));
+	if(!freeSlots != fullSlots) {
+		fullSlots = !freeSlots;
+		slotsCell->setIcon(resIcon(fullSlots ? "SlotsFull" : "Slots"));
+	}
+
+	if(!lastShareRead || static_cast<qint64>(now) > lastShareRead + 60 * 1000) {
+		lastShareRead = static_cast<qint64>(now);
+		const auto size = qs(dcpp::Util::formatBytes(dcpp::ShareManager::getInstance()->getShareSize()));
+		shareSizeCell->setText(size);
+		shareSizeCell->setToolTip(tr("Share size: %1").arg(size));
+	}
+
+	const auto files = QString::number(dcpp::ShareManager::getInstance()->getSharedFiles());
+	filesSharedCell->setText(files);
+	filesSharedCell->setToolTip(tr("Files shared: %1").arg(files));
+
+	auto bytes = [](quint64 value) { return qs(dcpp::Util::formatBytes(static_cast<int64_t>(value))); };
+	const auto downTotal = bytes(down);
+	downTotalCell->setText(downTotal);
+	downTotalCell->setToolTip(tr("D: %1").arg(downTotal));
+	const auto upTotal = bytes(up);
+	upTotalCell->setText(upTotal);
+	upTotalCell->setToolTip(tr("U: %1").arg(upTotal));
+
+	if(traffic || downDiffCell->text().isEmpty()) {
+		const auto downSpeed = bytes(traffic ? downDiff * 1000 / since : 0);
+		downDiffCell->setText(tr("%1/s").arg(downSpeed));
+		downDiffCell->setToolTip(tr("D: %1/s (%2)").arg(downSpeed).arg(dcpp::DownloadManager::getInstance()->getDownloadCount()));
+		const auto upSpeed = bytes(traffic ? upDiff * 1000 / since : 0);
+		upDiffCell->setText(tr("%1/s").arg(upSpeed));
+		upDiffCell->setToolTip(tr("U: %1/s (%2)").arg(upSpeed).arg(dcpp::UploadManager::getInstance()->getUploadCount()));
+	}
+
+	const auto downLimit = bytes(static_cast<quint64>(dcpp::ThrottleManager::getDownLimitBytes()));
+	downLimitCell->setText(tr("%1/s").arg(downLimit));
+	downLimitCell->setToolTip(tr("Download limit: %1/s - Click to adjust").arg(downLimit));
+	const auto upLimit = bytes(static_cast<quint64>(dcpp::ThrottleManager::getUpLimitBytes()));
+	upLimitCell->setText(tr("%1/s").arg(upLimit));
+	upLimitCell->setToolTip(tr("Upload limit: %1/s - Click to adjust").arg(upLimit));
+
 	if(tray) {
 		tray->setToolTip(tr("D: %1 (%2)\nU: %3 (%4)")
 			.arg(speedText(dcpp::DownloadManager::getInstance()->getRunningAverage())).arg(dcpp::DownloadManager::getInstance()->getDownloadCount())
 			.arg(speedText(dcpp::UploadManager::getInstance()->getRunningAverage())).arg(dcpp::UploadManager::getInstance()->getUploadCount()));
-	}
-	if(auto* hub = qobject_cast<HubWidget*>(tabs->currentWidget())) {
-		statusBar()->setToolTip(hub->summary());
 	}
 }
 
@@ -1279,26 +1715,194 @@ void MainWindow::setSaveTimer() {
 	}
 }
 
+std::string MainWindow::withExperimentalButton(const std::string& layout) {
+	// Empty items are separators, so the layout is split by hand to keep them.
+	std::vector<std::string> items;
+	std::string::size_type start = 0;
+	for(;;) {
+		const auto end = layout.find(',', start);
+		items.push_back(layout.substr(start, end == std::string::npos ? std::string::npos : end - start));
+		if(end == std::string::npos) {
+			break;
+		}
+		start = end + 1;
+	}
+	const std::string button = ExperimentalFrame::id;
+	if(std::find(items.begin(), items.end(), button) != items.end()) {
+		return layout;
+	}
+	const auto settings = std::find(items.begin(), items.end(), "Settings");
+	if(settings != items.end()) {
+		items.insert(settings + 1, button);
+	} else if(layout.empty()) {
+		items.front() = button;
+	} else {
+		items.push_back(button);
+	}
+	std::string result;
+	for(size_t i = 0; i < items.size(); ++i) {
+		result += (i ? "," : "") + items[i];
+	}
+	return result;
+}
+
+void MainWindow::addExperimentalToolbarButton() {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	if(settings->get(dcpp::SettingsManager::TOOLBAR_EXPERIMENTAL_ADDED)) {
+		return;
+	}
+	// The default layout has it; a layout saved before the button existed gets it once, and keeps it removed if it is taken off
+	// afterwards.
+	if(!settings->isDefault(dcpp::SettingsManager::TOOLBAR)) {
+		settings->set(dcpp::SettingsManager::TOOLBAR, withExperimentalButton(settings->get(dcpp::SettingsManager::TOOLBAR)));
+	}
+	settings->set(dcpp::SettingsManager::TOOLBAR_EXPERIMENTAL_ADDED, true);
+}
+
+void MainWindow::experimentalSettingApplied(int setting) {
+	// What follows a setting that is changed here is added with the parts that show it (the icon pack, the emoticons ...).
+	switch(setting) {
+	case dcpp::SettingsManager::THEME_MODE:
+		// the themes (a saved one, a changed style) and the picker's selection
+		reloadThemes();
+		break;
+	case dcpp::SettingsManager::GEOIP_DOWNLOAD_URL:
+	case dcpp::SettingsManager::GEOIP_USE_MAXMIND:
+	case dcpp::SettingsManager::MAXMIND_ACCOUNT_ID:
+	case dcpp::SettingsManager::MAXMIND_LICENSE_KEY:
+		geoSettingsChanged();
+		break;
+	default:
+		break;
+	}
+}
+
 void MainWindow::openSettings() {
+	openSettingsPage(QString());
+}
+
+void MainWindow::openSettingsPage(const QString& page) {
 	SettingsApply apply;
 	SettingsDialog dialog(this);
+	if(!page.isEmpty()) {
+		dialog.setInitialPage(page);
+	}
 	if(dialog.exec() == QDialog::Accepted) {
 		const auto error = apply.apply();
 		if(apply.saveIntervalChanged()) {
 			setSaveTimer();
 		}
+		if(!dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::GET_USER_COUNTRY)) {
+			geoUpdate->stop();
+		}
+		if(apply.geoSourceChanged()) {
+			geoSettingsChanged();
+		} else {
+			checkGeoUpdate();
+		}
+		if(apply.countriesChanged()) {
+			refreshGeo();
+		}
 		updateTrayVisibility();
+		reloadThemes();
+		// The Experimental window shows what the dialog changed.
+		for(auto* frame: frames()) {
+			if(auto* experimental = qobject_cast<ExperimentalFrame*>(frame)) {
+				experimental->refresh();
+			}
+		}
 		if(!error.isEmpty()) {
 			QMessageBox::critical(this, tr("NoxDC++"),
 				tr("Unable to open %1 port. Searching or file transfers will not work correctly until you change settings or turn off any application that might be using that port.").arg(error));
 		}
 	}
+	if(dialog.experimentalWindowRequested()) {
+		if(auto* experimental = qobject_cast<ExperimentalFrame*>(openFrame(QString::fromLatin1(ExperimentalFrame::id)))) {
+			experimental->showPage(static_cast<ExperimentalFrame::Page>(dialog.experimentalPage()));
+		}
+	}
+}
+
+void MainWindow::fillPluginMenu() {
+	pluginMenu->clear();
+	pluginMenu->addAction(tr("Add"), this, [this] { PluginPage::addPlugin(this); });
+	pluginMenu->addAction(tr("Configure"), this, [this] { openSettingsPage(QStringLiteral("PluginPage")); });
+
+	auto* manager = dcpp::PluginManager::getInstance();
+	const auto plugins = manager->getPluginList();
+	if(!plugins.empty()) {
+		pluginMenu->addSeparator();
+	}
+	for(const auto& guid: plugins) {
+		const auto enabled = manager->isLoaded(guid);
+		const auto plugin = manager->getPlugin(guid);
+		const auto name = qs(plugin.name + (enabled && !plugin.enabled ? " (disabled after restart)" : ""));
+		const auto id = qs(guid);
+
+		auto* sub = pluginMenu->addMenu(resIcon(enabled ? "BallGreen" : "BallRed"), name);
+		sub->addAction(resIcon("BallGreen"), tr("Enable"), this, [this, id] { PluginPage::enablePlugin(id, this); })->setEnabled(!plugin.enabled || !enabled);
+		sub->addAction(resIcon("BallRed"), tr("Disable after restart"), this, [id] { PluginPage::disablePlugin(id); })->setEnabled(plugin.enabled);
+		sub->addSeparator();
+		sub->addAction(tr("Configure"), this, [this, id] { PluginPage::configurePlugin(id, this); })->setEnabled(enabled);
+	}
+}
+
+bool MainWindow::requestImport(const QString& folder) {
+	if(!dcpp::ProfileImport::isProfile(ss(folder))) {
+		importPrompts.tell(tr("There are no DC++ settings in \"%1\". Give the folder that holds DCPlusPlus.xml.").arg(folder), true);
+		return false;
+	}
+	const auto answer = importPrompts.ask(tr("Import the settings of DC++ from %1?\n\n"
+		"NoxDC++ closes, copies them and starts again. The settings, favorite hubs, download queue, certificate and file "
+		"hashes of DC++ replace those of NoxDC++; each file that is replaced is kept with .bak added to its name.\n\n"
+		"Don't use DC++ and NoxDC++ on the same hub at the same time: they are the same user there.").arg(folder), false, false);
+	return answer == ImportPrompts::Yes;
+}
+
+void MainWindow::importSettings() {
+	// Start where the settings of DC++ are likely to be.
+	auto source = dcpp::ProfileImport::describe(dcpp::Util::getPath(dcpp::Util::PATH_GLOBAL_CONFIG));
+	if(source.empty()) {
+		source = dcpp::ProfileImport::findDefault();
+	}
+	const auto file = QFileDialog::getOpenFileName(this, tr("Choose the DCPlusPlus.xml of DC++"), source.empty() ? QString() : qs(source.config),
+		tr("Settings of DC++") + QStringLiteral(" (DCPlusPlus.xml)"));
+	if(file.isEmpty()) {
+		return;
+	}
+	const auto folder = QFileInfo(file).absolutePath();
+	if(requestImport(folder)) {
+		// main() copies them once this run has saved everything and closed, and starts the program again.
+		importFolder = folder;
+		close();
+	}
+}
+
+void MainWindow::showHelpPage(const QString& id) {
+	helpOpener(this, id);
+}
+
+void MainWindow::showContextHelp() {
+	if(locked) {
+		return;
+	}
+	// The window in front has the help of its own: a frame its page, a hub or a private chat the page of those windows.
+	QString id = QStringLiteral("IDH_INDEX");
+	auto* page = tabs->currentWidget();
+	if(auto* frame = qobject_cast<Frame*>(page); frame && frame->helpId()) {
+		id = QString::fromLatin1(frame->helpId());
+	} else if(qobject_cast<HubWidget*>(page)) {
+		id = QStringLiteral("IDH_HUB");
+	} else if(qobject_cast<PmWidget*>(page)) {
+		id = QStringLiteral("IDH_PM");
+	}
+	showHelpPage(id);
 }
 
 void MainWindow::about() {
-	QMessageBox::about(this, tr("About NoxDC++"),
-		tr("<b>NoxDC++</b> %1<br>The Qt 6 interface for Linux.<br><br>Qt %2<br>Licensed under the GNU General Public License, version 3 or later.")
-			.arg(qs(dcpp::fullVersionString), QString::fromLatin1(qVersion())));
+	AboutDialog dialog(this);
+	dialog.setUrlOpener(urlOpener);
+	dialog.exec();
 }
 
 namespace {
@@ -1332,6 +1936,9 @@ bool windowParamsOf(QWidget* page, std::string& id, dcpp::WindowParams& params) 
 		}
 		params["Hub"] = dcpp::WindowParam(ss(list->hub()));
 		params["Speed"] = dcpp::WindowParam(std::to_string(list->listSpeed()));
+	} else if(auto* bbs = qobject_cast<BbsFrame*>(page)) {
+		id = BbsFrame::id;
+		params["Address"] = dcpp::WindowParam(ss(bbs->url()), dcpp::WindowParam::FLAG_IDENTIFIES);
 	} else {
 		return false;
 	}
@@ -1374,13 +1981,18 @@ QWidget* openFromParams(MainWindow* window, const std::string& id, const dcpp::W
 				}
 			}
 		}
+	} else if(id == BbsFrame::id) {
+		if(!param("Address").isEmpty()) {
+			return window->openBbs(param("Address"), nullptr, false);
+		}
 	} else if(id == TextFrame::id) {
 		if(QFileInfo::exists(param("Path"))) {
 			return window->openText(param("Path"), false);
 		}
 	} else if(id == FavHubsFrame::id || id == PublicHubsFrame::id || id == QueueFrame::id ||
 		id == FinishedFrame::idOf(false) || id == FinishedFrame::idOf(true) || id == ADLSearchFrame::id ||
-		id == NotepadFrame::id || id == SystemLogFrame::id || id == StatsFrame::id || id == UsersFrame::id)
+		id == NotepadFrame::id || id == SystemLogFrame::id || id == StatsFrame::id || id == UsersFrame::id ||
+		id == ExperimentalFrame::id || id == AboutConfigFrame::id)
 	{
 		return window->openFrame(QString::fromStdString(id));
 	}
@@ -1436,6 +2048,8 @@ QStringList MainWindow::windowSummary() const {
 			line = QStringLiteral("list ") + (list->isOwn() ? QStringLiteral("own") : list->listPath());
 		} else if(auto* text = qobject_cast<TextFrame*>(page)) {
 			line = QStringLiteral("text ") + text->path();
+		} else if(auto* bbs = qobject_cast<BbsFrame*>(page)) {
+			line = QStringLiteral("bbs ") + bbs->url();
 		} else if(auto* frame = qobject_cast<Frame*>(page)) {
 			line = frame->frameId();
 		}
@@ -1470,7 +2084,8 @@ void MainWindow::rememberWindows() {
 			if(frameId == QLatin1String(FavHubsFrame::id) || frameId == QLatin1String(PublicHubsFrame::id) || frameId == QLatin1String(QueueFrame::id) ||
 				frameId == QLatin1String(FinishedFrame::idOf(false)) || frameId == QLatin1String(FinishedFrame::idOf(true)) ||
 				frameId == QLatin1String(ADLSearchFrame::id) || frameId == QLatin1String(NotepadFrame::id) || frameId == QLatin1String(SystemLogFrame::id) ||
-				frameId == QLatin1String(StatsFrame::id) || frameId == QLatin1String(UsersFrame::id))
+				frameId == QLatin1String(StatsFrame::id) || frameId == QLatin1String(UsersFrame::id) ||
+				frameId == QLatin1String(ExperimentalFrame::id) || frameId == QLatin1String(AboutConfigFrame::id))
 			{
 				add(ss(frameId), dcpp::WindowParams());
 			}
@@ -1556,6 +2171,11 @@ void MainWindow::configureRecent(const QString& id, const QString& title) {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
+	if(!closing && !confirmExit()) {
+		event->ignore();
+		return;
+	}
+	closing = true;
 	rememberWindows();
 	QSettings settings(settingsPath(), QSettings::IniFormat);
 	settings.setValue(QStringLiteral("geometry"), saveGeometry());
@@ -1572,6 +2192,9 @@ void MainWindow::changeEvent(QEvent* event) {
 		// A menu bar that is in view for one use goes when the window is left.
 		menuTemporary = false;
 		menuBar()->hide();
+	}
+	if(event->type() == QEvent::ActivationChange && locked && isActiveWindow()) {
+		lockWidget->focusPassword();
 	}
 	if(event->type() != QEvent::WindowStateChange || !tray) {
 		return;
@@ -1613,6 +2236,7 @@ void MainWindow::initToolbar() {
 	toolbar->addButton(QStringLiteral("Settings"), resIcon("Settings"), tr("Settings"), [this] { openSettings(); });
 	frameButton(NotepadFrame::id, "Notepad", tr("Notepad"));
 	frameButton(StatsFrame::id, "NetStats", tr("Network Statistics"));
+	frameButton(ExperimentalFrame::id, "Expert", tr("Experimental"));
 
 	// The layout of the Windows program; the buttons of windows that do not exist here yet are in it, and not shown.
 	const QStringList defaults = {
@@ -1623,6 +2247,7 @@ void MainWindow::initToolbar() {
 		QStringLiteral("Recents"), QString(), QStringLiteral("Settings"), QStringLiteral("Experimental"), QStringLiteral("Notepad"), QString(),
 		QStringLiteral("Plugins"), QString(), QStringLiteral("CSHelp")
 	};
+	addExperimentalToolbarButton();
 	toolbar->setDefaultLayout(defaults);
 	if(settings->isDefault(dcpp::SettingsManager::TOOLBAR)) {
 		settings->setDefault(dcpp::SettingsManager::TOOLBAR, ss(defaults.join(QLatin1Char(','))));
@@ -1636,7 +2261,81 @@ void MainWindow::initToolbar() {
 		std::unique_ptr<QMenu> menu(createToolbarMenu());
 		menu->exec(at);
 	});
+	initThemeSelector();
 	updateToolbar();
+}
+
+void MainWindow::initThemeSelector() {
+	// In the Windows program the picker is a band of the toolbar's rebar, without a grip: a second toolbar on the same line.
+	themeBar = new QToolBar(this);
+	themeBar->setObjectName(QStringLiteral("themeBar"));
+	themeBar->setMovable(false);
+	themeBar->setFloatable(false);
+	themeBar->setContextMenuPolicy(Qt::CustomContextMenu);
+	addToolBar(Qt::TopToolBarArea, themeBar);
+	auto* label = new QLabel(tr("Theme"), themeBar);
+	label->setContentsMargins(6, 0, 4, 0);
+	themeBar->addWidget(label);
+	themePicker = new QComboBox(themeBar);
+	themePicker->setObjectName(QStringLiteral("themePicker"));
+	themePicker->setAccessibleName(tr("Theme"));
+	themePicker->setMaxVisibleItems(12);
+	themePicker->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+	themePicker->setMinimumWidth(200);
+	themeBar->addWidget(themePicker);
+	reloadThemes();
+	connect(themePicker, QOverload<int>::of(&QComboBox::activated), this, [this](int index) {
+		// A named theme: the last entry is the current settings and stands for nothing to apply.
+		const auto name = themePicker->itemData(index).toString();
+		if(name.isEmpty()) {
+			return;
+		}
+		// Let the list close before the whole interface is restyled.
+		QTimer::singleShot(0, this, [this, name] { applyThemeNamed(name); });
+	});
+	connect(themeBar, &QToolBar::customContextMenuRequested, this, [this](const QPoint& at) {
+		std::unique_ptr<QMenu> menu(createToolbarMenu());
+		menu->exec(themeBar->mapToGlobal(at));
+	});
+}
+
+void MainWindow::reloadThemes() {
+	if(!themePicker) {
+		return;
+	}
+	const QSignalBlocker blocker(themePicker);
+	themePicker->clear();
+	const auto themes = ThemeManager::getThemes();
+	int selected = static_cast<int>(themes.size());
+	for(size_t i = 0; i < themes.size(); ++i) {
+		themePicker->addItem(qs(themes[i].name), qs(themes[i].name));
+		if(selected == static_cast<int>(themes.size()) && ThemeManager::isCurrent(themes[i])) {
+			selected = static_cast<int>(i);
+		}
+	}
+	themePicker->addItem(tr("Custom / current settings"), QString());
+	themePicker->setCurrentIndex(selected);
+}
+
+void MainWindow::applyThemeNamed(const QString& name) {
+	for(const auto& theme: ThemeManager::getThemes()) {
+		if(qs(theme.name) != name) {
+			continue;
+		}
+		if(!ThemeManager::isCurrent(theme)) {
+			ThemeManager::apply(theme);
+			Appearance::instance().refresh();
+			dcpp::SettingsManager::getInstance()->save();
+			// The Experimental window shows the new theme.
+			for(auto* frame: frames()) {
+				if(auto* experimental = qobject_cast<ExperimentalFrame*>(frame)) {
+					experimental->refresh();
+				}
+			}
+		}
+		break;
+	}
+	reloadThemes();
 }
 
 void MainWindow::updateToolbar() {
@@ -1731,6 +2430,7 @@ void MainWindow::switchToolbar() {
 	const bool show = !settings->get(dcpp::SettingsManager::SHOW_TOOLBAR);
 	settings->set(dcpp::SettingsManager::SHOW_TOOLBAR, show);
 	toolbar->setVisible(show);
+	themeBar->setVisible(show);
 	toolbarAction->setChecked(show);
 }
 
@@ -1748,6 +2448,9 @@ void MainWindow::switchStatus() {
 }
 
 void MainWindow::showMenuTemporarily() {
+	if(locked) {
+		return;
+	}
 	if(menuBar()->isHidden()) {
 		menuTemporary = true;
 		menuBar()->show();
@@ -1790,10 +2493,48 @@ void MainWindow::keyReleaseEvent(QKeyEvent* event) {
 	QMainWindow::keyReleaseEvent(event);
 }
 
+qint64 MainWindow::idleMilliseconds() const {
+	return QDateTime::currentMSecsSinceEpoch() - lastInputAt;
+}
+
+void MainWindow::setLastInputAgo(qint64 milliseconds) {
+	lastInputAt = QDateTime::currentMSecsSinceEpoch() - milliseconds;
+}
+
+void MainWindow::checkIdle() {
+	const int minutes = dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::AWAY_IDLE);
+	if(!minutes) {
+		return;
+	}
+	const quint64 limit = static_cast<quint64>(minutes) * 60 * 1000;
+	// Somebody using the web interface counts as being at the computer.
+	auto* web = dcpp::web::WebServerManager::getInstance();
+	const quint64 webIdle = web ? web->getUserIdleMillis() : std::numeric_limits<uint64_t>::max();
+	const bool idle = idleMilliseconds() > static_cast<qint64>(limit) && webIdle > limit;
+	if(idle != awayIdle) {
+		awayIdle = idle;
+		dcpp::Util::setIdleAway(awayIdle);
+	}
+}
+
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
-	if(watched == statusBar() && event->type() == QEvent::MouseButtonDblClick &&
-		!statusBar()->childAt(static_cast<QMouseEvent*>(event)->position().toPoint()))
-	{
+	switch(event->type()) {
+	case QEvent::KeyPress:
+	case QEvent::MouseButtonPress:
+	case QEvent::Wheel:
+	case QEvent::TouchBegin:
+		lastInputAt = QDateTime::currentMSecsSinceEpoch();
+		break;
+	case QEvent::MouseMove:
+		// A move that Qt made up (after the layout changed) is not the user's.
+		if(static_cast<QMouseEvent*>(event)->source() == Qt::MouseEventNotSynthesized) {
+			lastInputAt = QDateTime::currentMSecsSinceEpoch();
+		}
+		break;
+	default:
+		break;
+	}
+	if(watched == messageCell && event->type() == QEvent::MouseButtonDblClick) {
 		openLocalFile(qs(dcpp::Util::validateFileName(dcpp::LogManager::getInstance()->getPath(dcpp::LogManager::SYSTEM))));
 		return true;
 	}
@@ -1835,6 +2576,9 @@ void MainWindow::updateTrayVisibility() {
 
 void MainWindow::windowMinimized() {
 	auto* settings = dcpp::SettingsManager::getInstance();
+	if(settings->get(dcpp::SettingsManager::LOCK_ON_MINIMIZE)) {
+		lock();
+	}
 	if(settings->get(dcpp::SettingsManager::AUTO_AWAY)) {
 		dcpp::Util::incAway();
 	}
@@ -1878,33 +2622,38 @@ void MainWindow::fillTrayMenu() {
 	QFont bold = show->font();
 	bold.setBold(true);
 	show->setFont(bold);
-	menu->addAction(resIcon("OpenDLDir"), tr("Open downloads directory"), this, &MainWindow::openDownloads);
-	menu->addSeparator();
-	menu->addAction(resIcon("Settings"), tr("Settings"), this, [this] {
-		restoreFromTray();
-		openSettings();
-	});
-	fillLimiterMenu(menu->addMenu(QString()), false, this);
-	fillLimiterMenu(menu->addMenu(QString()), true, this);
+	// While the client is locked, the tray offers only what the lock panel and exiting already allow.
+	if(!locked) {
+		menu->addAction(resIcon("OpenDLDir"), tr("Open downloads directory"), this, &MainWindow::openDownloads);
+		menu->addSeparator();
+		menu->addAction(resIcon("Settings"), tr("Settings"), this, [this] {
+			restoreFromTray();
+			openSettings();
+		});
+		fillLimiterMenu(menu->addMenu(QString()), false, this);
+		fillLimiterMenu(menu->addMenu(QString()), true, this);
+	}
 	menu->addSeparator();
 	menu->addAction(resIcon("Exit"), tr("Exit"), this, &QWidget::close);
 }
 
 void MainWindow::showBalloon(const QString& title, const QString& text, const std::function<void ()>& clicked, const char* icon) {
 	const auto heading = tr("NoxDC++ - %1").arg(title);
-	const auto shown = text.size() > 400 ? text.left(400) + QStringLiteral("...") : text;
+	// While the client is locked a balloon says what happened but not what was said.
+	const auto shown = locked ? tr("Unlock NoxDC++ to see it.") : text.size() > 400 ? text.left(400) + QStringLiteral("...") : text;
 	balloonShown = heading + QLatin1Char('\n') + shown;
 	balloonsShown << balloonShown;
 	if(tray && Tray::available()) {
 		tray->message(heading, shown, [this, clicked] {
 			restoreFromTray();
 			if(clicked) {
-				clicked();
+				// Opens what the balloon is about, once the client is unlocked.
+				runUnlocked(clicked);
 			}
 		}, resIcon(icon));
 	} else {
 		// No tray to show it with: the status bar tells.
-		statusBar()->showMessage(heading + QStringLiteral(": ") + shown, 8000);
+		setStatusText(heading + QStringLiteral(": ") + shown);
 	}
 }
 

@@ -19,7 +19,9 @@
 
 #include "Convert.h"
 #include "Core.h"
+#include "UserStyle.h"
 #include "settings/Icons.h"
+#include "theme/Appearance.h"
 #include "settings/SettingsPage.h"
 
 #include <QApplication>
@@ -41,16 +43,9 @@ const char* const TextFrame::id = "Text";
 const int TextFrame::maxBytes = 64 * 1024;
 
 QFont TextFrame::viewerFont() {
-	QFont font = QApplication::font();
-	const auto saved = qs(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::TEXT_VIEWER_FONT));
-	// A setting that the Windows program wrote is not a font here; it stays unused rather than breaking the window.
-	if(!saved.isEmpty()) {
-		QFont chosen;
-		if(chosen.fromString(saved)) {
-			font = chosen;
-		}
-	}
-	return font;
+	// The setting is in the Windows program's form (name,height,weight,italic,charset), so a theme and a profile of either
+	// program give the same font.
+	return Appearance::font(dcpp::SettingsManager::TEXT_VIEWER_FONT);
 }
 
 TextFrame::TextFrame(const QString& path, bool temporary, QWidget* parent) :
@@ -132,7 +127,7 @@ void TextFrame::chooseFont() {
 	const QFont chosen = QFontDialog::getFont(&ok, view->font(), this, tr("Change the text viewer font"));
 	if(ok) {
 		view->setFont(chosen);
-		dcpp::SettingsManager::getInstance()->set(dcpp::SettingsManager::TEXT_VIEWER_FONT, ss(chosen.toString()));
+		dcpp::SettingsManager::getInstance()->set(dcpp::SettingsManager::TEXT_VIEWER_FONT, ss(settingOfFont(chosen)));
 	}
 }
 

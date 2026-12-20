@@ -114,6 +114,12 @@ bool CoreHost::start(const CoreOptions& options, QString& error,
 		return false;
 	}
 
+	if(options.beforeLoad && !options.beforeLoad(qs(Util::getPath(Util::PATH_USER_CONFIG)), qs(Util::getPath(Util::PATH_USER_LOCAL)))) {
+		lock.reset();
+		error.clear();
+		return false;
+	}
+
 	startup();
 	{
 		// The colors of the bars of the transfers and of the system log have defaults only in the Windows part of the core;

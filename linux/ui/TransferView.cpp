@@ -26,6 +26,7 @@
 #include "frames/MagnetDialog.h"
 #include "frames/TableState.h"
 #include "settings/Icons.h"
+#include "theme/Appearance.h"
 
 #include <QAbstractItemModel>
 #include <QApplication>
@@ -115,10 +116,6 @@ QString bytes(qint64 value) {
 
 QString perSecond(qint64 value) {
 	return tr("%1/s").arg(bytes(value));
-}
-
-QColor colorOf(int colorref) {
-	return QColor(colorref & 0xFF, (colorref >> 8) & 0xFF, (colorref >> 16) & 0xFF);
 }
 
 } // namespace
@@ -692,9 +689,11 @@ public:
 
 		const QString text = index.data(Qt::DisplayRole).toString();
 		const QRect textRect = rect.adjusted(6, 0, -2, 0);
-		const QFontMetrics metrics(option.font);
+		// The status has its own font (the Themes tab of the Experimental window), the program's when there is none.
+		const QFont rowFont = Appearance::font(download ? dcpp::SettingsManager::DOWNLOAD_FONT : dcpp::SettingsManager::UPLOAD_FONT);
+		const QFontMetrics metrics(rowFont);
 		const QString shown = metrics.elidedText(text, Qt::ElideRight, textRect.width());
-		painter->setFont(option.font);
+		painter->setFont(rowFont);
 		// What is over the bar is in the color of the text for the bar, the rest in the one of the window.
 		painter->setClipRect(QRect(rect.left(), rect.top(), bar.right() - rect.left() + 1, rect.height()));
 		painter->setPen(barText);
@@ -997,6 +996,8 @@ TransferView::TransferView(QWidget* parent) : QWidget(parent) {
 	list->setUniformRowHeights(true);
 	list->setAllColumnsShowFocus(true);
 	list->setItemDelegate(new TransferDelegate(list));
+	// The colors and fonts of the bars come from the theme: draw them again when it changes.
+	connect(&Appearance::instance(), &Appearance::changed, list->viewport(), QOverload<>::of(&QWidget::update));
 	for(int i = 0; i < ColumnCount; ++i) {
 		list->header()->resizeSection(i, columnWidth[i]);
 	}

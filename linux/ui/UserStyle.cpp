@@ -20,6 +20,7 @@
 #include <QHash>
 #include <QPalette>
 #include <QStringList>
+#include <QTextCharFormat>
 
 #include <dcpp/core/version.h>
 #include <dcpp/message/FontStyle.h>
@@ -58,9 +59,26 @@ QFont fontOfSetting(const QString& text) {
 	const auto effects = FontStyle::decode(ss(text));
 	font.setUnderline(effects.underline != 0);
 	font.setStrikeOut(effects.strike != 0);
+	font.setCapitalization((effects.effects & FontStyle::AllCaps) ? QFont::AllUppercase :
+		(effects.effects & FontStyle::SmallCaps) ? QFont::SmallCaps : QFont::MixedCase);
+	if(effects.spacing != 0) {
+		// the spacing is in twentieths of a point; Qt's absolute spacing is in pixels
+		font.setLetterSpacing(QFont::AbsoluteSpacing, effects.spacing / 20.0 * 96.0 / 72.0);
+	}
 
 	made.insert(text, font);
 	return font;
+}
+
+void applyFontEffects(QTextCharFormat& format, const QString& setting) {
+	const auto effects = FontStyle::decode(ss(setting));
+	if(effects.script != 0) {
+		format.setVerticalAlignment(effects.script > 0 ? QTextCharFormat::AlignSuperScript : QTextCharFormat::AlignSubScript);
+	} else if(effects.offset != 0) {
+		// the offset is in half points, raised when positive; Qt's is a share of the height of the font
+		const double points = format.font().pointSizeF() > 0 ? format.font().pointSizeF() : 10.0;
+		format.setBaselineOffset(effects.offset / 2.0 / points * 100.0);
+	}
 }
 
 QString settingOfFont(const QFont& font) {

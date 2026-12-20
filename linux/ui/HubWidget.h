@@ -17,10 +17,14 @@
 #include <QUrl>
 #include <QWidget>
 
+#include <memory>
+
 class QCheckBox;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QMenu;
+class QPushButton;
 class QSortFilterProxyModel;
 class QTableView;
 
@@ -28,6 +32,7 @@ namespace nox {
 
 class ChatInput;
 class ChatView;
+class HubBbs;
 class UserModel;
 
 class HubWidget : public QWidget {
@@ -39,6 +44,8 @@ public:
 	~HubWidget() override;
 
 	HubSession* session() const { return hub; }
+	/** The countries of the users are looked up again (the country database or the way countries are written changed). */
+	void refreshCountries();
 	QString url() const { return hub->url(); }
 	/** The name the hub gave itself, or its address until it has. */
 	QString title() const;
@@ -84,6 +91,23 @@ public:
 	void note(ChatLine::Kind kind, const QString& text);
 	/** Shows a private message in the chat, for the ones that get no window of their own. */
 	void showPrivate(const PmEvent& event);
+	/** Writes a text of the program's own that must be seen (what /bbs lists, a post that was read): `markup` is how it looks, `plain`
+	what the log keeps. Unlike a status, it is shown also when the settings keep statuses out of the chat. */
+	void addDocument(const QString& plain, const QString& markup, qint64 time);
+	/** The "BBS" button, which is there while the hub has bulletin boards. */
+	QPushButton* bbsButton() const { return bbsBox; }
+	/** The click on it: the window of the boards (the main window opens it). */
+	void openBbs();
+	/** What the window does for the bulletin boards (for the self-test). */
+	HubBbs* bbsHelper() const { return bbs.get(); }
+	/** The box that chooses the size of the icons of the user list: Default, or one of the sizes a hub can have. */
+	QComboBox* userIconSizeBox() const { return iconSizeBox; }
+	/** The size of the icons that the user list has now, in pixels. */
+	int userIconSize() const { return iconPixels; }
+	/** The table of users (for the self-test). */
+	QTableView* userTable() const { return table; }
+	/** Reads the size from the hub's favorite (and the settings) again; used when a favorite changed. */
+	void readUserIconSize();
 
 	/** The menu of the users with these nicks (what the right button gives on them); the caller deletes it. For the
 	self-test, which cannot click. */
@@ -102,6 +126,14 @@ Q_SIGNALS:
 	void searchTextRequested(const QString& text, int type, const QString& hub);
 	/** /close: the window is to be closed. */
 	void closeRequested();
+	/** The window of the bulletin boards of this hub is to be shown (the button, or the tab menu). */
+	void bbsRequested(const QString& url);
+	/** The hub got or lost its bulletin boards, or the boards changed: what follows the hub looks again. */
+	void bbsChanged();
+	/** /lock was typed (and a lock password is set): the client locks. */
+	void lockRequested();
+	/** A command opens a window that exists once (/about:config). */
+	void frameRequested(const QString& id);
 	/** /join: another hub, in a window of its own. */
 	void joinRequested(const QString& url);
 	/** /getlist: the file list of a user. */
@@ -133,6 +165,9 @@ private:
 	void refreshHeader();
 	void command(const QString& line);
 	void sendLine(const QString& text, bool thirdPerson);
+	/** Sends Markdown as RTF0 (/rtf, /stats rtf), or says why it was not sent; `report` is a report of the program (its
+	messages say what to check in the layouts). */
+	void sendRichLine(const QString& text, bool report);
 	QStringList nicks() const;
 	/** The users that are chosen in the table, in the order of the model. */
 	QVector<UserRow> selectedUsers() const;
@@ -149,6 +184,13 @@ private:
 	ChatInput* input;
 	QLineEdit* filter;
 	QTableView* table;
+	QPushButton* bbsBox = nullptr;
+	QComboBox* iconSizeBox = nullptr;
+	int iconPixels = 16;
+	std::unique_ptr<HubBbs> bbs;
+	int userIconSizeOverride() const;
+	void updateUserIconSize();
+	void userIconSizeChosen();
 	QString stateText;
 	/** The text of the tab of a hub that is not a favorite. */
 	QString temporaryTabText;

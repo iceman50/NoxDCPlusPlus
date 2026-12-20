@@ -380,6 +380,12 @@ void SettingsDialog::write() {
 	}
 }
 
+void SettingsDialog::closeAndOpenExperimental(int page) {
+	openExperimental = true;
+	experimentalTab = page;
+	accept();
+}
+
 void SettingsDialog::done(int result) {
 	// the size and page are kept however the dialog ends
 	auto settings = SettingsManager::getInstance();

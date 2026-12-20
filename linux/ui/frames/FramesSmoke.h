@@ -24,6 +24,8 @@ struct FramesSmokeOptions {
 	QString hubList;
 	/** A hub to open in a window and drive (the fake hub of the test: it makes users join and leave when told to). */
 	QString hub;
+	/** The address (https://127.0.0.1:port) of a local server that has the country database to download; empty for none. */
+	QString geoServer;
 };
 
 /** Returns 0 when every check passed. */

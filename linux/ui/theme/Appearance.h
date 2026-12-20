@@ -1,0 +1,77 @@
+/*
+ * Copyright (C) 2026 iceman50
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// How the program looks, as the Windows program's AppAppearance and dwt::Appearance do it: the mode (follow the
+// system, light, or dark), the seven colors of the interface (THEME_*_COLOR), the main font, and the defaults of the
+// colors of the content (chat, logs, lists) that follow from them. Whatever draws content asks here, and redraws on
+// changed().
+
+#pragma once
+
+#include <QColor>
+#include <QFont>
+#include <QObject>
+#include <QPalette>
+
+namespace nox {
+
+class Appearance : public QObject {
+	Q_OBJECT
+
+public:
+	static Appearance& instance();
+
+	/** Reads the settings and applies them; the first call also takes the style. Needs the core's settings and the
+	 * application. */
+	void start();
+
+	/** The settings changed (a theme was applied, the mode was changed, the main font was changed): apply them again and
+	 * tell everyone. */
+	void refresh();
+
+	/** Whether the interface is drawn dark. */
+	bool isDark() const { return dark; }
+	/** Whether the colors of the interface come from the theme's palette (the dark mode, or the system's when it is dark)
+	 * and not from the platform. */
+	bool isCustom() const { return custom; }
+
+	/** The font a font setting asks for, or the application's font when it is empty. */
+	static QFont font(int setting);
+	/** The color of a color setting (SettingsManager::IntSetting). */
+	static QColor color(int setting);
+
+	/** The color of text and of the ground of the content, the way the settings have them. */
+	QColor textColor() const;
+	QColor backgroundColor() const;
+
+Q_SIGNALS:
+	void changed();
+
+private:
+	Appearance() = default;
+
+	void applyDefaults();
+	void apply();
+
+	bool started = false;
+	bool dark = false;
+	bool custom = false;
+	QFont platformFont;
+	QPalette platformPalette;
+};
+
+} // namespace nox

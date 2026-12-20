@@ -16,6 +16,7 @@
 #include "Frame.h"
 
 #include <memory>
+#include <string>
 
 #include <QUrl>
 
@@ -56,7 +57,7 @@ private:
 	/** Shows the new messages that came from the core. */
 	void flush();
 	void refresh();
-	QString line(int index) const;
+	std::string line(int index) const;
 
 	ChatView* log;
 	std::unique_ptr<Data> data;

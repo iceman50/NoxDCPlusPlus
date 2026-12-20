@@ -59,6 +59,9 @@ public:
 	void submit(const QString& line);
 	/** Sends a text to the user, as the program does of its own (an away message): no commands, no outbox. */
 	bool sendText(const QString& text);
+	/** Sends a message the web API wrote, as the window does for what is typed (the outbox applies; a failure is told in the chat
+	and in the result). */
+	bool sendFromWeb(const QString& text, bool thirdPerson);
 	/** What the other client told over the direct channel: typing, that it has seen the messages, that it closed the window. */
 	void peerEvent(PrivateChats::PeerEvent event);
 	/** Whether the other client is typing (it tells so over a direct channel). */
@@ -76,6 +79,15 @@ public:
 	void openDirect();
 	/** Adds the items of the tab's menu: the menu of the user, and the user commands of the hub. */
 	void fillTabMenu(QMenu* menu);
+	/** Whether Private Send is on and running: its menu items and button are shown. */
+	static bool privateSendReady();
+	/** "Private Send...": starts a direct channel to the user when one can be (Private Send goes over it), and asks for the
+	Private Send window of the contact. */
+	void requestPrivateSend();
+	/** A line about a private file (an offer, its progress): plain status text, never a command, a link or a message to send,
+	and not in the log of the chat. */
+	void privateSendNotice(const QString& text);
+	QPushButton* privateSendButton() const { return sendButton; }
 
 Q_SIGNALS:
 	/** Something was added to the chat: the tab is marked when the window is not in front. */
@@ -90,10 +102,16 @@ Q_SIGNALS:
 	void searchTextRequested(const QString& text, int type, const QString& hub);
 	/** /close */
 	void closeRequested();
+	/** /lock was typed (and a lock password is set): the client locks. */
+	void lockRequested();
+	/** A command opens a window that exists once (/about:config). */
+	void frameRequested(const QString& id);
 	/** /log: the log of the chat is to be opened. */
 	void logRequested();
 	/** /outbox, or "Message outbox..." of the menu: the window of the queued messages is to be shown. */
 	void outboxRequested();
+	/** "Private Send...": the window of the files exchanged with this user is to be shown. */
+	void privateSendRequested(const QString& cid, const QString& hub);
 
 protected:
 	bool eventFilter(QObject* watched, QEvent* event) override;
@@ -112,7 +130,10 @@ private:
 	/** The user commands of the hub for users, added to a menu. */
 	void addCommands(QMenu* menu);
 	/** Sends what was typed, or queues it in the outbox; tells what became of it. False: it stays in the box. */
-	bool deliverText(const QString& text, bool thirdPerson, bool fromCommand);
+	bool deliverText(const QString& text, bool thirdPerson, bool fromCommand, bool fromWeb = false);
+	/** Sends Markdown as RTF0 (/rtf, /stats rtf): to a user that is here, never saved for later. False: it was not sent,
+	and the window said why. */
+	bool deliverRichText(const QString& text);
 	bool requireDirect = false;
 	bool localTyping = false;
 	bool remoteTyping = false;
@@ -126,9 +147,12 @@ private:
 	int unreadCount = 0;
 	int directCount = 0;
 	qint64 directAttemptStarted = 0;
+	/** When the last message came or went (the start of the window until there is one), for /lastmessage. */
+	qint64 lastMessageTime = 0;
 	bool wasDirect = false;
 	QLabel* header;
 	QPushButton* directButton;
+	QPushButton* sendButton;
 	ChatView* chat;
 	ChatInput* input;
 	QTimer* timer;

@@ -13,6 +13,7 @@
 
 #include <string>
 
+#include <QColor>
 #include <QString>
 
 namespace nox {
@@ -24,6 +25,16 @@ inline QString qs(const std::string& text) {
 inline std::string ss(const QString& text) {
 	const QByteArray bytes = text.toUtf8();
 	return std::string(bytes.constData(), static_cast<size_t>(bytes.size()));
+}
+
+/** A color of the core (0x00BBGGRR) as a Qt color. */
+inline QColor colorOf(int colorref) {
+	return QColor(colorref & 0xFF, (colorref >> 8) & 0xFF, (colorref >> 16) & 0xFF);
+}
+
+/** A Qt color as a color of the core. */
+inline int colorRefOf(const QColor& color) {
+	return color.red() | (color.green() << 8) | (color.blue() << 16);
 }
 
 } // namespace nox

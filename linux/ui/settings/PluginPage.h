@@ -27,6 +27,13 @@ class PluginPage : public SettingsPage {
 public:
 	explicit PluginPage(QWidget* parent);
 
+	/** What the page's buttons do, for the File > Plugins menu as well: they ask and tell as the page does, and return
+	 * after they did (or could not). `addPlugin` asks for the file; false when nothing was installed. */
+	static bool addPlugin(QWidget* parent);
+	static void enablePlugin(const QString& guid, QWidget* parent);
+	static void disablePlugin(const QString& guid);
+	static void configurePlugin(const QString& guid, QWidget* parent);
+
 private:
 	void handleSelectionChanged();
 	void handleContextMenu(const QPoint& position);

@@ -12,6 +12,8 @@
 #pragma once
 
 #include "HubSession.h"
+#include "ProfileImportUi.h"
+#include "settings/HelpViewer.h"
 
 #include <functional>
 #include <memory>
@@ -20,6 +22,7 @@
 
 #include <QDesktopServices>
 #include <QHash>
+#include <QList>
 #include <QMainWindow>
 #include <QString>
 #include <QUrl>
@@ -27,25 +30,32 @@
 
 class QDockWidget;
 class QAction;
+class QComboBox;
 class QKeyEvent;
 class QLabel;
 class QMenu;
+class QStackedWidget;
 class QTabWidget;
 class QTimer;
+class QToolBar;
 
 namespace nox {
 
-class ClickLabel;
+class BbsFrame;
 class CoreHost;
 class FavoriteEvents;
 class FileListFrame;
 class Frame;
+class GeoIpUpdate;
 class HubWidget;
+class LockPanel;
 class MainToolBar;
 class MessageOutboxDialog;
 class PmWidget;
 class PrivateChats;
+class PrivateSendNotifications;
 class SearchFrame;
+class StatusCell;
 class TextFrame;
 class Tray;
 class TransferView;
@@ -64,6 +74,26 @@ public:
 	seen; `nick` is what they are called there. */
 	PmWidget* openPrivate(const QString& cid, const QString& hub, const QString& nick);
 	QVector<PmWidget*> privateChats() const;
+	/** What the web API does with windows: a hub, or a private chat, opens in a tab that does not take the focus (marked as new
+	text is), as it would if the user opened it. False when the address is empty. */
+	bool openHubInBackground(const QString& url);
+	PmWidget* openPrivateInBackground(const QString& cid, const QString& hub);
+	/** The bulletin boards of an ADC hub, in a tab of their own (one for each hub): `hub` is the window that is connected to it, when
+	there is one (found by the address when null). Null for an address that is not an ADC hub's. */
+	BbsFrame* openBbs(const QString& url, HubWidget* hub = nullptr, bool activate = true);
+	/** The menu of the offers that wait for an answer (the status bar's cell when there are several): one item per offer, with the
+	nicks and the file name. The caller deletes it. Null when none waits. */
+	QMenu* privateSendMenu();
+	/** What shows the window of the files of a contact (`transfer` is the offer to have chosen): the real one runs the dialog; the
+	self-test puts one that records the call. */
+	using PrivateSendOpener = std::function<void (QWidget* parent, const QString& cid, const QString& hub, const QString& transfer)>;
+	void setPrivateSendOpener(PrivateSendOpener opener);
+	/** Shows the window of the files exchanged with a contact (`transfer` is the offer to have chosen). Does nothing while one is
+	open. */
+	void openPrivateSend(const QString& cid, const QString& hub, const QString& transfer = QString());
+	/** The cell's click, as the user does it. */
+	void clickPrivateSend() { handlePrivateSend(); }
+	StatusCell* privateSendStatusCell() const { return privateSendCell; }
 	/** Opens a search window for a kind of search (a SearchManager::TypeModes: a file hash for TYPE_TTH); `hub` is the hub
 	it is limited to (all the hubs for none). */
 	SearchFrame* openSearchFor(const QString& text, const QString& hub, int type);
@@ -87,6 +117,11 @@ public:
 	void openLink(const QUrl& url, const QString& hub);
 	/** Whether an argument of the command line is a link that this program opens (a hub or a magnet link). */
 	static bool isLink(const QString& argument);
+	/** A toolbar layout (comma separated button ids, an empty one is a separator) with the Experimental button: after Settings, or
+	at the end; a layout that has it is returned as it is. */
+	static std::string withExperimentalButton(const std::string& layout);
+	/** A layout saved before the button existed gets it once (the default layout has it); it stays off when it is taken off after. */
+	static void addExperimentalToolbarButton();
 	/** Opens the links that the desktop gave (those that are not links of this program are left out) and brings the window
 	to the front, also from the tray. */
 	void openLinks(const QStringList& arguments);
@@ -97,7 +132,19 @@ public:
 	their window, anything else with the program the system has for it. */
 	void openLocalFile(const QString& path);
 	/** What opens a file that no window of the program takes (the desktop's program for it); the self-test puts its own. */
-	void setUrlOpener(std::function<void (const QUrl&)> opener) { urlOpener = std::move(opener); }
+	void setUrlOpener(std::function<void (const QUrl&)> opener) {
+		urlOpener = opener ? std::move(opener) : [](const QUrl& url) { QDesktopServices::openUrl(url); };
+	}
+	/** The folder of the DC++ settings that the program is to copy once it has closed (File > Import DC++ settings); empty for none. */
+	QString pendingImport() const { return importFolder; }
+	/** After a folder was chosen for File > Import DC++ settings: checks it holds DCPlusPlus.xml and asks the user; true when the user
+	agreed (the program then closes and imports). The questions go through `prompts` (the self-test answers them). */
+	bool requestImport(const QString& folder);
+	void setImportPrompts(ImportPrompts prompts) { importPrompts = std::move(prompts); }
+	/** What shows a page of the help (the help window; the self-test puts its own here). */
+	void setHelpOpener(std::function<void (QWidget*, const QString&)> opener) {
+		helpOpener = opener ? std::move(opener) : [](QWidget* parent, const QString& id) { showHelp(parent, id); };
+	}
 	QVector<Frame*> frames() const;
 	/** The windows that were open when the program ended last time, in their order (the Windows program's start): hubs,
 	private chats, file lists, the windows of the View menu and text windows; the one that was in front is in front. */
@@ -116,9 +163,24 @@ public:
 	TransferView* transfers() const { return transferView; }
 	/** What the log shows (for the self-test). */
 	QString logText() const;
-	/** What the status bar says of the hubs (for the self-test). */
+	/** What the status bar says of the hubs, as "normal/registered/op" (for the self-test). */
 	QString hubsText();
-	/** The open windows in the order of the tabs, one line each ("hub <address>", "pm <nick>", "list <path or own>", "text <path>" or
+	/** File > GeoIP database update: downloads the country database now (the program does it on its own once a day when it
+	is older, unless it was started with --passive). */
+	void updateGeo();
+	/** The country database or the way countries are shown changed: the lists of users, search results and transfers show them again. */
+	void refreshGeo();
+	/** What decides where the country database comes from changed: the download starts again. */
+	void geoSettingsChanged();
+	/** The country database updater (for the self-test). */
+	GeoIpUpdate* geoUpdater() const { return geoUpdate.get(); }
+	/** Whether the program downloads the country database on its own (when it is due, and when its settings change). */
+	void setGeoAutoUpdate(bool on) { geoAuto = on; }
+	/** The message cell of the status bar: the last message of the log, or what a window says (for the self-test). */
+	QString statusText() const;
+	/** Tells the status bar's message cell (with the time in front, as the Windows status bar does). */
+	void setStatusText(const QString& text, qint64 time = 0);
+	/** The open windows in the order of the tabs, one line each ("hub <address>", "pm <nick>", "list <path or own>", "text <path>", "bbs <address>" or
 	the id of the window), and the one in front marked with a "*" in front (for the self-test). */
 	QStringList windowSummary() const;
 	/** Shows the tab of a page (for the self-test). */
@@ -127,6 +189,39 @@ public:
 	goes when the tab is shown. `boldSetting` is a dcpp::SettingsManager::BoolSetting (BOLD_HUB and so on). */
 	void markTab(QWidget* page, int boldSetting);
 	bool isTabMarked(QWidget* page) const;
+
+	/** Locks the client until the lock password is typed (the menus, the toolbars, the tabs, the transfers and the status bar
+	go; a panel asks for the password). False when no lock password is set or the window is closing; true also when a dialog is
+	open, and the client locks once it is closed. */
+	bool lock();
+	bool isLocked() const { return locked; }
+	/** Reads the password box of the lock panel: the client unlocks when it holds the lock password, else the panel says so. */
+	void tryUnlock();
+	/** Runs `f` now, or once the client is unlocked (what a balloon or a link asked for while it was locked). */
+	void runUnlocked(std::function<void ()> f);
+	LockPanel* lockPanel() const { return lockWidget; }
+	/** The tabs of the window. */
+	QTabWidget* tabView() const { return tabs; }
+
+	/** What asks before the program exits, when the settings say so. The real ones are dialogs; the self-test puts its own. The
+	password is null when the question was canceled. */
+	struct ExitPrompts {
+		std::function<QString (QWidget* parent)> password;
+		std::function<void (QWidget* parent)> wrongPassword;
+		std::function<bool (QWidget* parent)> reallyExit;
+	};
+	void setExitPrompts(ExitPrompts prompts) { exitPrompts = std::move(prompts); }
+	/** Whether the program may exit now: the lock password when "Ask for the lock password before exiting" is on, else the
+	question "Really exit?" when "Confirm application exit" is on. */
+	bool confirmExit();
+	/** Closes the window without the questions of confirmExit: the program was told to end (a signal, the end of a
+	self-test), not asked by the user. */
+	void closeNow();
+
+	/** How long it is since the last key or mouse use in the program (the "inactivity" of the setting that turns the away mode on). */
+	qint64 idleMilliseconds() const;
+	/** For the self-test: pretends the last key or mouse use was `milliseconds` ago. */
+	void setLastInputAgo(qint64 milliseconds);
 
 	/** The icon in the tray of the desktop (for the self-test). */
 	Tray* trayIcon() const { return tray; }
@@ -146,6 +241,9 @@ public:
 	shown or hidden; the choice is a setting. */
 	void switchMenuBar();
 	void switchToolbar();
+	/** Fill the theme picker of the toolbar again (the themes on disk, the current settings). */
+	void reloadThemes();
+	QComboBox* themeSelector() const { return themePicker; }
 	void switchTransfers();
 	void switchStatus();
 	/** Brings the menu bar into view for one use (Alt or F10) when it is hidden; it goes when the menu is left. */
@@ -174,7 +272,11 @@ private Q_SLOTS:
 	void about();
 	/** The settings dialog (File > Settings). */
 	void openSettings();
-	void refreshTotals();
+	void openSettingsPage(const QString& page);
+	/** A setting changed in the Experimental window took effect: the parts of the program that show it follow. */
+	void experimentalSettingApplied(int setting);
+	/** The cells of the status bar are refreshed (every second, as the Windows updateStatus). */
+	void updateStatus();
 	void onLog(qint64 time, int severity, const QString& area, const QString& text);
 	void onLink(const QUrl& url);
 	void onCurrentChanged();
@@ -187,8 +289,21 @@ private:
 	HubWidget* hubAt(int tab) const;
 	PmWidget* privateAt(int tab) const;
 	PmWidget* privateTab(const QString& cid) const;
+	/** Gives the web server what it needs to use the windows (see WebServerManager::WindowHandlers), and takes it back. */
+	void attachWebServer();
+	void detachWebServer();
 	/** Closes a tab; for a hub it asks first when the setting says so (unless `confirm` is false). */
 	void closeTab(int tab, bool confirm = true);
+	/** Shows a page of the help by its id (IDH_INDEX, IDH_CHANGELOG...), and what F1 shows: the help of the window in front. */
+	void showHelpPage(const QString& id);
+	/** File > Import DC++ settings...: asks for the settings file of DC++, and when it is one and the user agrees, closes the
+	program to import it (main() starts it again with --import). `requestImport` is the part after the file was chosen: whether
+	the user agreed. */
+	void importSettings();
+	void fillPluginMenu();
+	void showContextHelp();
+	void unlock();
+	void lockWhenFree();
 	void updateTab(QWidget* page);
 	/** Closes the pages (after one question, for hubs, when there are any and the setting says so). */
 	void closePages(const QVector<QWidget*>& pages);
@@ -230,6 +345,9 @@ private:
 	/** A balloon of the notifications: through the tray when there is one, else in the status bar. */
 	void showBalloon(const QString& title, const QString& text, const std::function<void ()>& clicked, const char* icon);
 	void initToolbar();
+	void initThemeSelector();
+	/** Apply the theme of that name (the toolbar's picker). */
+	void applyThemeNamed(const QString& name);
 	/** The buttons of the windows that are open are down. */
 	void updateToolbar();
 	/** Opens all the hubs of a favorite group. */
@@ -246,27 +364,79 @@ private:
 	std::unique_ptr<FavoriteEvents> favoriteEvents;
 	std::unique_ptr<QueueListener> queueListener;
 	QTabWidget* tabs;
+	/** The tabs, and the lock panel that takes their place while the client is locked. */
+	QStackedWidget* centralStack = nullptr;
+	/** The time (milliseconds since the epoch) of the last key or mouse use, and whether the away mode is on because of the lack of it. */
+	qint64 lastInputAt = 0;
+	bool awayIdle = false;
+	void checkIdle();
+	LockPanel* lockWidget = nullptr;
+	bool locked = false;
+	/** The lock waits for the dialog that is open. */
+	bool lockPending = false;
+	/** The actions of the window itself (the shortcuts of the menus) that are taken away while it is locked. */
+	QList<QAction*> lockedActions;
+	/** What was asked for while the client was locked (a balloon was clicked, a link came). */
+	std::vector<std::function<void ()>> afterUnlock;
+	ExitPrompts exitPrompts;
+	bool exitWithoutAsking = false;
 	QDockWidget* transfersDock;
 	TransferView* transferView;
 	/** The text of the log for the self-test (the window of the system log shows what the settings say). */
 	QStringList logLines;
 	/** The items of the View menu that open a window, by the id of the window (checked while it is open). */
 	QHash<QString, QAction*> viewActions;
-	/** The status of the user, as the Windows status bar has it: available or away (a double click switches). */
 	std::function<void (const QUrl&)> urlOpener = [](const QUrl& url) { QDesktopServices::openUrl(url); };
-	ClickLabel* awayLabel;
-	bool away = false;
+	QMenu* pluginMenu = nullptr;
+	QString importFolder;
+	ImportPrompts importPrompts = ImportPrompts::boxes();
+	std::function<void (QWidget*, const QString&)> helpOpener = [](QWidget* parent, const QString& id) { showHelp(parent, id); };
+	/** The cells of the status bar in the order of the Windows status bar: message, away, Private Send, hub counts, upload slots,
+	share size, files shared, total downloaded and uploaded, speeds, limits. */
+	void initStatusBar();
 	void updateAwayStatus();
-	QLabel* hubsLabel;
-	QLabel* shareLabel;
-	ClickLabel* downLabel;
-	ClickLabel* upLabel;
+	void updateCounts();
+	void updatePrivateSend();
+	void handlePrivateSend();
+	void slotsMenu(const QPoint& at);
+	void limiterMenu(bool upload, const QPoint& at);
+	QLabel* messageCell = nullptr;
+	StatusCell* awayCell = nullptr;
+	StatusCell* privateSendCell = nullptr;
+	StatusCell* countsCell = nullptr;
+	StatusCell* slotsCell = nullptr;
+	StatusCell* shareSizeCell = nullptr;
+	StatusCell* filesSharedCell = nullptr;
+	StatusCell* downTotalCell = nullptr;
+	StatusCell* upTotalCell = nullptr;
+	StatusCell* downDiffCell = nullptr;
+	StatusCell* upDiffCell = nullptr;
+	StatusCell* downLimitCell = nullptr;
+	StatusCell* upLimitCell = nullptr;
+	/** The state of the user, as the Windows status bar has it: available or away (a double click switches). */
+	bool away = false;
+	bool fullSlots = false;
+	bool privateSendBlink = false;
+	bool privateSendOpen = false;
+	PrivateSendOpener privateSendOpener;
+	qint64 lastShareRead = 0;
+	quint64 lastTick = 0;
+	quint64 lastUp = 0;
+	quint64 lastDown = 0;
+	std::unique_ptr<PrivateSendNotifications> privateSend;
+	std::unique_ptr<GeoIpUpdate> geoUpdate;
+	bool geoAuto = true;
+	void checkGeoUpdate();
 	Tray* tray = nullptr;
 	/** The window is hidden because it was minimized to the tray. */
 	bool inTray = false;
+	/** Set while the window closes: what hides with it is not a choice of the user. */
+	bool closing = false;
 	QString balloonShown;
 	QStringList balloonsShown;
 	MainToolBar* toolbar = nullptr;
+	QToolBar* themeBar = nullptr;
+	QComboBox* themePicker = nullptr;
 	QAction* menuBarAction = nullptr;
 	QAction* toolbarAction = nullptr;
 	QAction* statusAction = nullptr;

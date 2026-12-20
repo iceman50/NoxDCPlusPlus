@@ -7,47 +7,81 @@
  * (at your option) any later version.
  */
 
+#include "Core.h"
 #include "Icons.h"
 
+#include "theme/IconPacks.h"
+
 #include <QHash>
-#include <QImageReader>
 #include <QPainter>
+#include <QPixmap>
+
+#include <dcpp/settings/HubSettings.h>
 
 namespace nox {
 
 namespace {
 
-QIcon iconOf(const QString& path) {
-	// An .ico file holds the icon in several sizes; the icon takes each of them as a size of its own.
-	QIcon icon;
-	QImageReader reader(path);
-	for(int i = 0, count = reader.imageCount(); i < count; ++i) {
-		reader.jumpToImage(i);
-		const auto image = reader.read();
-		if(!image.isNull()) {
-			icon.addPixmap(QPixmap::fromImage(image));
+/** The icons that were made, until the package they come from changes. */
+template<class Key> class Made {
+public:
+	bool find(const Key& key, QIcon& icon) {
+		refresh();
+		const auto found = icons.constFind(key);
+		if(found == icons.constEnd()) {
+			return false;
+		}
+		icon = found.value();
+		return true;
+	}
+
+	void insert(const Key& key, const QIcon& icon) {
+		refresh();
+		icons.insert(key, icon);
+	}
+
+private:
+	void refresh() {
+		if(generation != IconPacks::generation()) {
+			generation = IconPacks::generation();
+			icons.clear();
 		}
 	}
-	return icon;
-}
+
+	QHash<Key, QIcon> icons;
+	int generation = -1;
+};
 
 } // namespace
 
 QIcon resIcon(const char* name) {
-	return iconOf(QStringLiteral(":/ico/") + QString::fromLatin1(name) + QStringLiteral(".ico"));
+	static Made<QString> made;
+	const auto base = QString::fromLatin1(name);
+	QIcon icon;
+	if(made.find(base, icon)) {
+		return icon;
+	}
+	// The package in use may have its own, else the program's.
+	icon = IconPacks::icon(base + QStringLiteral(".ico"));
+	if(icon.isNull()) {
+		icon = IconPacks::fromFile(QStringLiteral(":/ico/") + base + QStringLiteral(".ico"));
+	}
+	made.insert(base, icon);
+	return icon;
 }
 
 QIcon userIcon(bool bot, bool away, bool noConnect, bool noSlot, bool op) {
-	static QHash<int, QIcon> made;
+	static Made<int> made;
 	const int key = (bot ? 1 : 0) | (away ? 2 : 0) | (noConnect ? 4 : 0) | (noSlot ? 8 : 0) | (op ? 16 : 0);
-	const auto found = made.constFind(key);
-	if(found != made.constEnd()) {
-		return found.value();
+	QIcon found;
+	if(made.find(key, found)) {
+		return found;
 	}
-	static const QIcon user = resIcon("User"), userAway = resIcon("UserAway"), userBot = resIcon("UserBot"),
+	const QIcon user = resIcon("User"), userAway = resIcon("UserAway"), userBot = resIcon("UserBot"),
 		noConnectMark = resIcon("UserNoCon"), noSlotMark = resIcon("UserNoSlot"), opMark = resIcon("UserOp");
 	QIcon icon;
-	for(const int size: { 16, 24, 32 }) {
+	// One picture for every size a hub can show its users in (and the ones the toolbars use), so none is stretched.
+	for(const int size : dcpp::HubSettings::userIconSizes) {
 		const QSize pixels(size, size);
 		QPixmap picture(pixels);
 		picture.fill(Qt::transparent);
@@ -74,14 +108,17 @@ QIcon userIcon(bool bot, bool away, bool noConnect, bool noSlot, bool op) {
 }
 
 QIcon flagIcon(const QString& code) {
-	static QHash<QString, QIcon> made;
-	const auto found = made.constFind(code);
-	if(found != made.constEnd()) {
-		return found.value();
-	}
+	static Made<QString> made;
 	QIcon icon;
+	if(made.find(code, icon)) {
+		return icon;
+	}
 	if(code.size() == 2) {
-		icon = iconOf(QStringLiteral(":/flags/") + code + QStringLiteral(".ico"));
+		// A package may bring its own flags (Flags/XX.ico).
+		icon = IconPacks::icon(QStringLiteral("Flags/") + code.toUpper() + QStringLiteral(".ico"));
+		if(icon.isNull()) {
+			icon = IconPacks::fromFile(QStringLiteral(":/flags/") + code + QStringLiteral(".ico"));
+		}
 	}
 	made.insert(code, icon);
 	return icon;
