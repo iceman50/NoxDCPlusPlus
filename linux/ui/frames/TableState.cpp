@@ -19,6 +19,7 @@
 
 #include <QHeaderView>
 #include <QStringList>
+#include <QTableView>
 #include <QTreeView>
 
 namespace nox {
@@ -84,6 +85,23 @@ void restoreSort(QTreeView* view, int setting) {
 
 int sortSetting(const QTreeView* view) {
 	const auto* header = view->header();
+	if(!header->isSortIndicatorShown() || header->sortIndicatorSection() < 0) {
+		return -1;
+	}
+	const int column = header->sortIndicatorSection();
+	return header->sortIndicatorOrder() == Qt::AscendingOrder ? column : -column - 2;
+}
+
+void restoreSort(QTableView* view, int setting) {
+	if(setting < -1) {
+		view->sortByColumn(-setting - 2, Qt::DescendingOrder);
+	} else if(setting >= 0 && setting < view->horizontalHeader()->count()) {
+		view->sortByColumn(setting, Qt::AscendingOrder);
+	}
+}
+
+int sortSetting(const QTableView* view) {
+	const auto* header = view->horizontalHeader();
 	if(!header->isSortIndicatorShown() || header->sortIndicatorSection() < 0) {
 		return -1;
 	}

@@ -25,12 +25,15 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QHelpEvent>
+#include <QPainter>
+#include <QScrollBar>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QShortcut>
 #include <QStyledItemDelegate>
 #include <QStackedWidget>
 #include <QTextBrowser>
+#include <QTimer>
 #include <QToolTip>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -70,20 +73,23 @@ current(-1)
 		"QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 8px; padding: 0 3px; }"
 		"QGroupBox[titleRight=\"true\"]::title { subcontrol-position: top right; left: 0; right: 8px; }"));
 
-	// the grid of the Windows dialog: 8 pixels around and between, a column of 170 pixels for the tree
+	// the grid of the Windows dialog: 8 pixels around and between (inside the frame drawn round the window), a column for the
+	// tree of 170 pixels or what the longest title needs
 	auto outer = new QGridLayout(this);
-	outer->setContentsMargins(8, 8, 8, 8);
+	outer->setContentsMargins(8 + borderWidth, 8 + borderWidth, 8 + borderWidth, 8 + borderWidth);
 	outer->setSpacing(8);
 	outer->setColumnStretch(1, 1);
 
 	tree = new QTreeWidget(this);
 	tree->setFixedWidth(170);
 	tree->setFrameShape(QFrame::StyledPanel);
+	// the width is taken from every title, not only from the ones in view
+	tree->header()->setResizeContentsPrecision(-1);
 	tree->setHeaderHidden(true);
 	tree->setRootIsDecorated(false);
 	tree->setItemsExpandable(false);
 	tree->setIndentation(17);
-	// a title that is too long for the tree is not cut: the tree scrolls, as the Windows one does
+	// a title is never cut: the tree is made as wide as the longest one (fitTree)
 	tree->setTextElideMode(Qt::ElideNone);
 	tree->header()->setStretchLastSection(false);
 	tree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
@@ -143,6 +149,7 @@ current(-1)
 	tree->installEventFilter(this);
 	watch(this);
 	showHelp(helpIdOf(tree));
+	fitTree();
 }
 
 SettingsDialog::~SettingsDialog() {
@@ -220,8 +227,58 @@ void SettingsDialog::selectPage(int index) {
 	tree->setCurrentItem(pages.at(static_cast<size_t>(index)).item);
 }
 
+void SettingsDialog::fitTree() {
+	if(!tree) {
+		// a change of style or font during the making of the dialog
+		return;
+	}
+	// Wide enough for the longest title with its icon and indent, in any font, so that the tree needs no bar to scroll to the
+	// side. A bar to scroll down takes room too, while there is one.
+	tree->header()->resizeSections(QHeaderView::ResizeToContents);
+	auto width = tree->header()->sectionSize(0) + 2 * tree->frameWidth() + 4;
+	if(tree->verticalScrollBar()->isVisible()) {
+		width += tree->verticalScrollBar()->width();
+	}
+	width = std::max(width, 170);
+	if(tree->minimumWidth() != width || tree->maximumWidth() != width) {
+		tree->setFixedWidth(width);
+	}
+}
+
+int SettingsDialog::treeWidth() const {
+	return tree->width();
+}
+
+bool SettingsDialog::treeScrollsSideways() const {
+	return tree->horizontalScrollBar()->maximum() > 0;
+}
+
+void SettingsDialog::paintEvent(QPaintEvent* event) {
+	QDialog::paintEvent(event);
+	// A frame round the window, so that it is told apart from what lies behind it (the window is as dark as the program).
+	QPainter painter(this);
+	const QColor color = palette().color(QPalette::Highlight);
+	painter.fillRect(0, 0, width(), borderWidth, color);
+	painter.fillRect(0, height() - borderWidth, width(), borderWidth, color);
+	painter.fillRect(0, 0, borderWidth, height(), color);
+	painter.fillRect(width() - borderWidth, 0, borderWidth, height(), color);
+}
+
+void SettingsDialog::resizeEvent(QResizeEvent* event) {
+	QDialog::resizeEvent(event);
+	fitTree();
+}
+
+void SettingsDialog::changeEvent(QEvent* event) {
+	QDialog::changeEvent(event);
+	if(event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
+		fitTree();
+	}
+}
+
 void SettingsDialog::showEvent(QShowEvent* event) {
 	QDialog::showEvent(event);
+	fitTree();
 	if(!shown) {
 		shown = true;
 		// the page of the last time (or the one asked for), chosen once the dialog has its size
@@ -320,6 +377,19 @@ bool SettingsDialog::eventFilter(QObject* watched, QEvent* event) {
 	}
 
 	switch(event->type()) {
+	case QEvent::FontChange:
+		// the titles of the tree are wider or narrower
+		if(widget == tree) {
+			fitTree();
+		}
+		break;
+	case QEvent::Show:
+	case QEvent::Hide:
+		// a bar to scroll down came or went: it takes the width of the tree's titles, or gives it back
+		if(widget == tree->verticalScrollBar()) {
+			QTimer::singleShot(0, this, [this] { fitTree(); });
+		}
+		break;
 	case QEvent::FocusIn:
 		showHelp(helpIdOf(widget));
 		break;

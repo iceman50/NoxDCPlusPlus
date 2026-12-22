@@ -62,6 +62,10 @@ public:
 	saved in the message outbox. False, with the reason, when it was not sent. */
 	static bool sendRich(const QString& cid, const QString& hub, const QString& text, QString& reason);
 
+	/** Whether Markdown can be sent to the user now as RTF0, as sendRich would: it is switched on, and the direct channel of
+	the chat (when `direct`) or one of the hubs both are in takes it. For the button of the window. */
+	static bool richTextAvailable(const QString& cid, const QString& hub, bool direct);
+
 	/** What became of a message that was typed in a chat. */
 	struct Delivery {
 		enum class Kind {

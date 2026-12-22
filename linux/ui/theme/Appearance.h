@@ -58,8 +58,17 @@ public:
 	QColor textColor() const;
 	QColor backgroundColor() const;
 
+	/** How much larger or smaller than the fonts of the settings the text of the chats is drawn, in percent (Ctrl and the
+	 * wheel of the mouse in a chat). One size for all chats, as the zoom of a browser is for its pages. */
+	static constexpr int minChatZoom = 50, maxChatZoom = 300, chatZoomStep = 10;
+	int chatZoom() const { return zoom; }
+	/** Sets it (kept within the limits) and tells the chats, which draw themselves again. A window that keeps it for the
+	 * next start listens to chatZoomChanged(). */
+	void setChatZoom(int percent);
+
 Q_SIGNALS:
 	void changed();
+	void chatZoomChanged(int percent);
 
 private:
 	Appearance() = default;
@@ -67,6 +76,7 @@ private:
 	void applyDefaults();
 	void apply();
 
+	int zoom = 100;
 	bool started = false;
 	bool dark = false;
 	bool custom = false;

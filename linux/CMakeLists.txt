@@ -31,10 +31,6 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 
 option(NOX_TESTS "Build the core's GoogleTest suite (target nox_core_tests)" OFF)
-set(NOX_BUILD_NUMBER "0" CACHE STRING "Build label shown in the version; the counter of the Windows build is not used")
-if(NOT NOX_BUILD_NUMBER MATCHES "^[0-9]+$")
-    message(FATAL_ERROR "NOX_BUILD_NUMBER must be a nonnegative integer")
-endif()
 
 find_package(Threads REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -96,27 +92,44 @@ set_property(TARGET nox_natpmp PROPERTY INTERFACE_INCLUDE_DIRECTORIES "")
 
 set(generated "${CMAKE_BINARY_DIR}/generated/dcpp")
 file(MAKE_DIRECTORY "${generated}")
-# Only this translation unit sees the generated metadata, so a new build number rebuilds one file.
-configure_file("${NOX_ROOT}/dcpp/core/version.cpp" "${generated}/version.cpp" COPYONLY)
 set(version_header "${NOX_ROOT}/dcpp/core/version-number.h")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${version_header}")
-file(READ "${version_header}" version_numbers)
-string(REGEX MATCH "#define VERSION_MAJOR ([0-9]+)" version_line "${version_numbers}")
-set(version_major "${CMAKE_MATCH_1}")
-string(REGEX MATCH "#define VERSION_MINOR ([0-9]+)" version_line "${version_numbers}")
-set(version_minor "${CMAKE_MATCH_1}")
-file(CONFIGURE OUTPUT "${generated}/version-build.inc"
-    CONTENT "#define DCPP_BUILD_NUMBER @NOX_BUILD_NUMBER@\n#define DCPP_VERSION \"@version_major@.@version_minor@.@NOX_BUILD_NUMBER@\"\n" @ONLY)
 add_custom_target(nox_revision
     COMMAND "${Python3_EXECUTABLE}" -B "${NOX_ROOT}/cmake/generate.py" revision
         "${NOX_ROOT}" "${generated}/version-rev-id.inc"
     BYPRODUCTS "${generated}/version-rev-id.inc"
     VERBATIM)
 
+# The version is built apart from the core, so that a new number recompiles one file. The build number comes
+# from build-number.txt, the counter the Windows (SCons) build uses too, and the two builds number one sequence.
+# Every build of a program takes the next number, as it does on Windows. The test programs reuse the current
+# one, so building them does not renumber anything or relink the programs.
+function(nox_version name mode)
+    set(directory "${generated}/${name}")
+    file(MAKE_DIRECTORY "${directory}")
+    # Only this copy of version.cpp sees its own version-build.inc (quoted includes look next to the file first).
+    configure_file("${NOX_ROOT}/dcpp/core/version.cpp" "${directory}/version.cpp" COPYONLY)
+    if(mode STREQUAL "reuse")
+        set(options --reuse)
+    else()
+        set(options "")
+    endif()
+    add_custom_target(${name}_number
+        COMMAND "${Python3_EXECUTABLE}" -B "${NOX_ROOT}/cmake/generate.py" build-number ${options}
+            "${NOX_ROOT}" "${directory}/version-build.inc"
+        BYPRODUCTS "${directory}/version-build.inc"
+        VERBATIM)
+    add_library(${name} OBJECT "${directory}/version.cpp")
+    add_dependencies(${name} ${name}_number nox_revision)
+    target_compile_definitions(${name} PRIVATE BUILDING_DCPP=1 NO_VIZ _REENTRANT)
+    target_include_directories(${name} PRIVATE "${directory}" "${generated}" "${NOX_ROOT}" "${NOX_ROOT}/dcpp")
+endfunction()
+nox_version(nox_version_app next)
+nox_version(nox_version_plain reuse)
+
 file(GLOB_RECURSE core_sources CONFIGURE_DEPENDS "${NOX_ROOT}/dcpp/*.cpp")
 list(REMOVE_ITEM core_sources "${NOX_ROOT}/dcpp/core/version.cpp")
-add_library(nox_core STATIC ${core_sources} "${generated}/version.cpp")
-add_dependencies(nox_core nox_revision)
+add_library(nox_core STATIC ${core_sources})
 target_compile_definitions(nox_core PRIVATE BUILDING_DCPP=1 NO_VIZ)
 target_compile_definitions(nox_core PUBLIC _REENTRANT)
 target_compile_options(nox_core PRIVATE -Wall -Wextra -Wno-missing-field-initializers
@@ -147,11 +160,11 @@ endif()
 # --- programs -------------------------------------------------------------------------------------
 
 # Starts the core on a scratch profile, loads it and shuts it down: proof that it links and runs.
-add_executable(nox-core-probe probe.cpp)
+add_executable(nox-core-probe tests/probe.cpp $<TARGET_OBJECTS:nox_version_plain>)
 target_link_libraries(nox-core-probe PRIVATE nox_core)
 
 # The core without windows; the web server and its browser UI are how it is used.
-add_executable(noxdcppd noxdcppd.cpp)
+add_executable(noxdcppd noxdcppd.cpp $<TARGET_OBJECTS:nox_version_app>)
 target_link_libraries(noxdcppd PRIVATE nox_core)
 # The browser UI sits where an installation puts it (<prefix>/share/noxdcpp/web-resources), and the program
 # looks for it relative to itself, so it runs from the build directory as it does when installed.
@@ -184,7 +197,15 @@ install(DIRECTORY "${NOX_ROOT}/web-resources" DESTINATION "${CMAKE_INSTALL_DATAD
 foreach(data_folder IN LISTS NOX_DATA_FOLDERS)
     install(DIRECTORY "${NOX_ROOT}/${data_folder}" DESTINATION "${CMAKE_INSTALL_DATADIR}/noxdcpp")
 endforeach()
-install(FILES "${CMAKE_BINARY_DIR}/noxdcppd.service" DESTINATION "${CMAKE_INSTALL_LIBDIR}/systemd/user")
+# systemd looks for user units in <prefix>/lib/systemd/user, whatever multiarch name GNUInstallDirs gives the libraries.
+install(FILES "${CMAKE_BINARY_DIR}/noxdcppd.service" DESTINATION "lib/systemd/user")
+# What a package carries as documentation: the licenses, and the change log (compressed, as Debian wants it).
+set(NOX_DOCDIR "${CMAKE_INSTALL_DATADIR}/doc/noxdcpp")
+file(ARCHIVE_CREATE OUTPUT "${CMAKE_BINARY_DIR}/changelog.gz" PATHS "${NOX_ROOT}/changelog-bfe.txt" FORMAT raw COMPRESSION GZip)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NOX_ROOT}/changelog-bfe.txt")
+install(FILES "${NOX_ROOT}/COPYING.TXT" DESTINATION "${NOX_DOCDIR}" RENAME copyright)
+install(FILES "${NOX_ROOT}/ThirdPartyLicenses.txt" DESTINATION "${NOX_DOCDIR}")
+install(FILES "${CMAKE_BINARY_DIR}/changelog.gz" DESTINATION "${NOX_DOCDIR}")
 
 # --- tests ----------------------------------------------------------------------------------------
 
@@ -194,7 +215,7 @@ if(NOX_TESTS)
     enable_testing()
     set(tests_dir "${NOX_ROOT}/test")
 
-    add_library(nox_gtest STATIC "${tests_dir}/googletest/gtest-all.cpp" gtest_main.cpp)
+    add_library(nox_gtest STATIC "${tests_dir}/googletest/gtest-all.cpp" tests/gtest_main.cpp)
     target_compile_options(nox_gtest PRIVATE -w)
     target_include_directories(nox_gtest PUBLIC "${tests_dir}/googletest/include" "${tests_dir}/support"
         PRIVATE "${tests_dir}/googletest")
@@ -208,7 +229,7 @@ if(NOX_TESTS)
     foreach(name IN LISTS opt_in_names)
         list(REMOVE_ITEM test_sources "${tests_dir}/dcpp/${name}.cpp")
     endforeach()
-    add_executable(nox_core_tests ${test_sources})
+    add_executable(nox_core_tests ${test_sources} $<TARGET_OBJECTS:nox_version_plain>)
     target_link_libraries(nox_core_tests PRIVATE nox_core nox_gtest)
 
     # The tests find their input files relative to the repository root. Mirror only the inputs, so that
@@ -227,14 +248,22 @@ if(NOX_TESTS)
     # The daemon on a scratch profile against a fake NMDC hub: accounts, web UI, hub chat, restart, shutdown.
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
-        add_test(NAME daemon COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/daemon_smoke.py"
+        add_test(NAME daemon COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/daemon_smoke.py"
             --daemon "$<TARGET_FILE:noxdcppd>")
         set_tests_properties(daemon PROPERTIES TIMEOUT 600)
         # The Qt interface without a display (Qt's offscreen platform), against the same fake hub.
         if(TARGET nox-qt)
-            add_test(NAME ui COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/ui_smoke.py"
+            add_test(NAME ui COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_smoke.py"
                 --ui "$<TARGET_FILE:nox-qt>")
             set_tests_properties(ui PROPERTIES TIMEOUT 300)
+            # The RTF... button of the chats against a fake ADC hub that takes RTF0 (and one that does not).
+            add_test(NAME rtf COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/rtf_trial.py"
+                --ui "$<TARGET_FILE:nox-qt>")
+            set_tests_properties(rtf PROPERTIES TIMEOUT 300)
         endif()
     endif()
 endif()
+
+# --- the Debian package -----------------------------------------------------------------------------
+# linux/tools/package-deb.sh builds it (cpack -G DEB), from a build configured with -DCMAKE_INSTALL_PREFIX=/usr.
+include(packaging.cmake)

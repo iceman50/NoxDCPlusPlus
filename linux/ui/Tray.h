@@ -9,18 +9,22 @@
 
 // The icon of the program in the tray of the desktop (the Windows program's notification area icon): shown always
 // or while the window is minimized, with the speeds as its tip, a menu, a click to hide and show the window, and the
-// balloons of the notifications.
+// balloons of the notifications. It also looks after the icon: a desktop forgets it when the computer sleeps or hibernates
+// (or when its panel is started again), and a desktop may have no tray yet when the program starts, so the icon is made
+// again when the computer wakes and when a tray appears, and the window is told when there has been none for long.
 
 #pragma once
 
 #include <functional>
 
+#include <QElapsedTimer>
 #include <QIcon>
 #include <QObject>
 #include <QString>
 
 class QMenu;
 class QSystemTrayIcon;
+class QTimer;
 
 namespace nox {
 
@@ -53,6 +57,14 @@ public:
 	/** The menu of the right button: the window fills it when it is about to be shown. */
 	QMenu* menu() const { return trayMenu; }
 
+	/** One look at the desktop, as the timer takes every two seconds. `slept` is time that passed without the program
+	 * running (the self-test says that the computer slept); the real clocks give the time that did. */
+	void check(qint64 slept = 0);
+	/** How many times the icon was made again, after a wake-up or when a tray appeared (for the self-test). */
+	int rebuilds() const { return rebuildCount; }
+	/** Whether the icon is wanted but the desktop has had no tray to show it in. */
+	bool isMissing() const { return wanted && missingMs > 0; }
+
 Q_SIGNALS:
 	/** A click on the icon: hide the window when it is shown, show it when it is hidden. */
 	void clicked();
@@ -62,13 +74,33 @@ Q_SIGNALS:
 	void menuAboutToShow();
 	/** A balloon was shown a while ago, with an icon that was hidden: the window may hide it again. */
 	void balloonDone();
+	/** The icon is wanted and the desktop has had no tray for a good while: a window that was hidden for the icon has
+	 * nothing to bring it back, so it should be shown. */
+	void unreachable();
 
 private:
-	QSystemTrayIcon* icon;
+	void makeIcon();
+	/** Takes the icon away and makes it again, as the desktop wants it after it forgot it. */
+	void rebuild();
+
+	QSystemTrayIcon* icon = nullptr;
 	QMenu* trayMenu;
 	QIcon normal, privateIcon;
 	bool privateMark = false;
 	std::function<void ()> onMessageClicked;
+
+	/** What the window asked for last (the icon is shown when the desktop can). */
+	bool wanted = false;
+	QTimer* watcher;
+	QElapsedTimer awake;
+	qint64 lastWall = 0, lastAwake = 0;
+	bool hadTray = false;
+	/** Looks still to pass before the icon is made again after a wake-up (the panel needs a moment to be back). */
+	int settling = 0;
+	/** How long the desktop has had no tray while the icon is wanted. */
+	qint64 missingMs = 0;
+	bool reportedMissing = false;
+	int rebuildCount = 0;
 };
 
 } // namespace nox

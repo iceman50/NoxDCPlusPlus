@@ -10,6 +10,7 @@
 #include "Core.h"
 #include "RichTextEditorDialog.h"
 
+#include "ChatInput.h"
 #include "ChatView.h"
 #include "Convert.h"
 
@@ -19,6 +20,7 @@
 #include <QFileDialog>
 #include <QGridLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
@@ -307,8 +309,31 @@ void RichTextEditorDialog::useText() {
 		validation->setText(tr("The draft changed or an attachment is no longer available for this chat route."));
 		return;
 	}
+	if(sender) {
+		QString reason;
+		if(!sender(source->toPlainText(), reason)) {
+			validation->setText(reason.isEmpty() ? tr("The message was not sent.") : reason);
+			return;
+		}
+	}
 	acceptedText = source->toPlainText();
 	accept();
+}
+
+bool RichTextEditorDialog::editAndSend(QWidget* parent, ChatInput* input, const QString& hubUrl, const QString& recipientCid, SendHandler send) {
+	// What was typed may start with the command that sends it as rich text: the editor takes what follows it.
+	auto initial = input->text();
+	const auto trimmed = initial.trimmed();
+	if(trimmed.startsWith(QLatin1String("/rtf"), Qt::CaseInsensitive) && (trimmed.size() == 4 || trimmed.at(4).isSpace())) {
+		initial = trimmed.mid(4).trimmed();
+	}
+	RichTextEditorDialog editor(parent, hubUrl, initial, tr("Send"), recipientCid);
+	editor.setSendHandler(std::move(send));
+	if(editor.exec() != QDialog::Accepted) {
+		return false;
+	}
+	input->clear();
+	return true;
 }
 
 void RichTextEditorDialog::wrapSelection(const QString& before, const QString& after, const QString& placeholder) {

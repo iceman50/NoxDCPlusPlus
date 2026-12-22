@@ -8,9 +8,11 @@ import sys
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=("revision", "help"))
+    parser.add_argument("kind", choices=("revision", "build-number", "help"))
     parser.add_argument("root", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--reuse", action="store_true",
+                        help="build-number: write the current number without taking the next one")
     args = parser.parse_args()
     root = args.root.resolve()
     output = args.output.resolve()
@@ -23,6 +25,20 @@ def main():
         # A no-op build must not relink just because Git was queried again.
         if not output.exists() or output.read_text(encoding="utf-8") != text:
             output.write_text(text, encoding="utf-8")
+    elif args.kind == "build-number":
+        # The counter is the one the SCons build takes its numbers from (build-number.txt at the root), so
+        # a build here and a build there number one sequence. An application build takes the next number; the
+        # test programs reuse the current one, so building them does not renumber or relink anything.
+        from gen_build_number import next_build_number, version_string
+        counter = root / "build-number.txt"
+        if args.reuse:
+            number = int(counter.read_text(encoding="ascii").strip()) if counter.exists() else 0
+        else:
+            number = next_build_number(counter)
+        text = ('#define DCPP_BUILD_NUMBER %d\n#define DCPP_VERSION "%s"\n'
+                % (number, version_string(root / "dcpp" / "core" / "version-number.h", number)))
+        if not output.exists() or output.read_text(encoding="ascii") != text:
+            output.write_text(text, encoding="ascii")
     else:
         from gen_cshelp import gen_cshelp
         sources = sorted(path for path in (root / "help").glob("*.html")

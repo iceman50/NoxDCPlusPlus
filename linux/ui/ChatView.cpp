@@ -23,9 +23,15 @@
 #include <QContextMenuEvent>
 #include <QDateTime>
 #include <QFile>
+#include <QAbstractTextDocumentLayout>
 #include <QMenu>
+#include <QMouseEvent>
+#include <QKeyEvent>
 #include <QRegularExpression>
 #include <QScrollBar>
+#include <QShowEvent>
+#include <QTimer>
+#include <QWheelEvent>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -74,18 +80,80 @@ ChatView::ChatView(QWidget* parent) : QTextBrowser(parent), maxLines(maxChatLine
 	setUndoRedoEnabled(false);
 	// What was said is drawn again when the look of the chat changes: the colors and fonts are part of what was drawn.
 	connect(&Appearance::instance(), &Appearance::changed, this, &ChatView::redraw);
+	// ... and when the text is made larger or smaller. The wheel gives many steps in a row: the drawing waits until it rests.
+	redrawTimer = new QTimer(this);
+	redrawTimer->setSingleShot(true);
+	redrawTimer->setInterval(60);
+	connect(redrawTimer, &QTimer::timeout, this, &ChatView::redraw);
+	connect(&Appearance::instance(), &Appearance::chatZoomChanged, this, &ChatView::zoomChanged);
+}
+
+void ChatView::zoomBy(int steps) {
+	auto& appearance = Appearance::instance();
+	appearance.setChatZoom(appearance.chatZoom() + steps * Appearance::chatZoomStep);
+}
+
+void ChatView::resetZoom() {
+	Appearance::instance().setChatZoom(100);
+}
+
+void ChatView::zoomChanged() {
+	needsRedraw = true;
+	if(isVisible()) {
+		redrawTimer->start();
+	}
+}
+
+void ChatView::showEvent(QShowEvent* event) {
+	QTextBrowser::showEvent(event);
+	if(needsRedraw) {
+		redrawTimer->start();
+	}
+}
+
+void ChatView::wheelEvent(QWheelEvent* event) {
+	if(!(event->modifiers() & Qt::ControlModifier)) {
+		QTextBrowser::wheelEvent(event);
+		return;
+	}
+	// A turn of 120 is one notch of the wheel: one step of the zoom.
+	wheelRemainder += event->angleDelta().y();
+	const int steps = wheelRemainder / 120;
+	wheelRemainder -= steps * 120;
+	if(steps != 0) {
+		zoomBy(steps);
+	}
+	event->accept();
+}
+
+void ChatView::keyPressEvent(QKeyEvent* event) {
+	if((event->modifiers() & Qt::ControlModifier) && !(event->modifiers() & (Qt::AltModifier | Qt::MetaModifier))) {
+		if(event->key() == Qt::Key_Plus || event->key() == Qt::Key_Equal) {
+			zoomBy(1);
+			event->accept();
+			return;
+		}
+		if(event->key() == Qt::Key_Minus) {
+			zoomBy(-1);
+			event->accept();
+			return;
+		}
+	}
+	QTextBrowser::keyPressEvent(event);
 }
 
 MarkupOptions ChatView::markupOptions() const {
 	MarkupOptions options;
 	options.font = font();
+	options.zoom = Appearance::instance().chatZoom();
 	options.text = palette().color(QPalette::Text);
 	options.background = palette().color(QPalette::Base);
 	options.hubUrl = ss(hub);
 	options.links = dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::CLICKABLE_CHAT_LINKS);
-	// The icons of the program (the system log's levels) come from its own set; a window may offer what else it shows.
+	// The icons of the program (the system log's levels) are its own, not the icon pack's: the Windows program draws them from its
+	// resources, so a log line has the same icon whatever the pack. A window may offer what else it shows.
 	options.icon = [](const std::string& name, int size) {
-		return resIcon(name.c_str()).pixmap(size, size).toImage();
+		return programIcon(name.c_str()).pixmap(size, size).toImage();
 	};
 	// The emoticons of the package in use, at the size and color depth of the settings.
 	options.emoticon = [](const std::string& name, int size) {
@@ -123,16 +191,28 @@ void ChatView::paint(const std::string& markup) {
 }
 
 void ChatView::redraw() {
+	redrawTimer->stop();
+	needsRedraw = false;
 	auto* bar = verticalScrollBar();
 	const bool atEnd = bar->value() >= bar->maximum() - 4;
-	const int position = bar->value();
+	// The line at the top of the view is the one that stays there: larger or smaller text makes the lines taller or shorter,
+	// so the same position in pixels is another line.
+	const int topBlock = cursorForPosition(QPoint(0, 0)).blockNumber();
 	const auto kept = history;
 	clear();
 	document()->clear();
 	for(const auto& markup: kept) {
 		paint(markup);
 	}
-	bar->setValue(atEnd ? bar->maximum() : position);
+	// The layout of a long chat is made in steps; the scroll bar has its range once all of it is.
+	auto* layout = document()->documentLayout();
+	layout->blockBoundingRect(document()->lastBlock());
+	const auto block = document()->findBlockByNumber(topBlock);
+	if(atEnd || !block.isValid()) {
+		bar->setValue(bar->maximum());
+	} else {
+		bar->setValue(static_cast<int>(layout->blockBoundingRect(block).top()));
+	}
 }
 
 void ChatView::clearChat() {
@@ -159,12 +239,19 @@ QString ChatView::searchText() const {
 
 QMenu* ChatView::createMenu(const QPoint& at) {
 	menuPoint = at;
+	QMenu* menu;
 	if(menuBuilder) {
-		return menuBuilder(at);
+		menu = menuBuilder(at);
+	} else {
+		menu = createStandardContextMenu();
+		if(menu && menuFiller) {
+			menuFiller(menu);
+		}
 	}
-	auto* menu = createStandardContextMenu();
-	if(menu && menuFiller) {
-		menuFiller(menu);
+	// The way back from a zoom (Ctrl+0 belongs to the menu bar).
+	if(menu && Appearance::instance().chatZoom() != 100) {
+		menu->addSeparator();
+		menu->addAction(tr("Normal text size (%1%)").arg(100), menu, [] { ChatView::resetZoom(); });
 	}
 	return menu;
 }
@@ -174,6 +261,61 @@ void ChatView::contextMenuEvent(QContextMenuEvent* event) {
 	if(menu) {
 		menu->exec(event->globalPos());
 	}
+}
+
+QString ChatView::nickAt(const QPoint& point) const {
+	// The character under the point, exactly (a point beside the text is not on a name).
+	const QPointF inDocument(point.x() + horizontalScrollBar()->value(), point.y() + verticalScrollBar()->value());
+	const int hit = document()->documentLayout()->hitTest(inDocument, Qt::ExactHit);
+	if(hit < 0) {
+		return QString();
+	}
+	QTextCursor after(document());
+	after.setPosition(hit + 1);
+	if(!after.charFormat().boolProperty(nickFormatProperty)) {
+		return QString();
+	}
+	// The whole name: the run of fragments of the line that carry the mark and have that character in them.
+	QString name;
+	bool inRun = false, found = false;
+	const auto block = document()->findBlock(hit);
+	for(auto it = block.begin(); !it.atEnd(); ++it) {
+		const auto fragment = it.fragment();
+		if(fragment.charFormat().boolProperty(nickFormatProperty)) {
+			if(!inRun) {
+				inRun = true;
+				name.clear();
+			}
+			name += fragment.text();
+			found = found || (hit >= fragment.position() && hit < fragment.position() + fragment.length());
+		} else if(found) {
+			break;
+		} else {
+			inRun = false;
+		}
+	}
+	if(!found) {
+		return QString();
+	}
+	name = name.trimmed();
+	if(name.size() > 2 && name.startsWith(QLatin1Char('<')) && name.endsWith(QLatin1Char('>'))) {
+		return name.mid(1, name.size() - 2);
+	}
+	if(name.startsWith(QLatin1String("* "))) {
+		return name.mid(2).trimmed();
+	}
+	return name;
+}
+
+void ChatView::mouseDoubleClickEvent(QMouseEvent* event) {
+	if(event->button() == Qt::LeftButton && nickHandler) {
+		const auto name = nickAt(event->position().toPoint());
+		if(!name.isEmpty() && nickHandler(name)) {
+			event->accept();
+			return;
+		}
+	}
+	QTextBrowser::mouseDoubleClickEvent(event);
 }
 
 std::string ChatView::markupOf(const ChatLine& line) {
@@ -198,7 +340,7 @@ std::string ChatView::markupOf(const ChatLine& line) {
 	case ChatLine::Message:
 	case ChatLine::ThirdPerson: {
 		const bool own = line.mine;
-		const auto nick = line.kind == ChatLine::Message ? "<" + dcpp::SimpleXML::escape(ss(line.nick), tmp, false) + ">" : "* " + dcpp::SimpleXML::escape(ss(line.nick), tmp, false);
+		const auto nick = line.kind == ChatLine::Message ? "&lt;" + dcpp::SimpleXML::escape(ss(line.nick), tmp, false) + "&gt;" : "* " + dcpp::SimpleXML::escape(ss(line.nick), tmp, false);
 		return "<span id=\"message\" style=\"white-space: pre-wrap;\">" + stamp(own ? "ownTimestamp" : "timestamp") +
 			"<span id=\"" + std::string(own ? "ownNick" : "nick") + "\">" + nick + "</span> <span id=\"" + std::string(own ? "ownText" : "text") + "\">" +
 			text(line.text) + "</span></span>";

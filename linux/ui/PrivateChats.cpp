@@ -338,6 +338,23 @@ bool PrivateChats::sendRich(const QString& cidText, const QString& hubText, cons
 	return false;
 }
 
+bool PrivateChats::richTextAvailable(const QString& cidText, const QString& hubText, bool direct) {
+	if(!SETTING(ENABLE_RICH_TEXT)) {
+		return false;
+	}
+	auto* cm = ClientManager::getInstance();
+	const auto user = cm->findUser(CID(ss(cidText)));
+	if(!user) {
+		return false;
+	}
+	const auto hubs = hubsOf(cm, user, hubText);
+	return std::any_of(hubs.begin(), hubs.end(), [&](const string& hub) {
+		const HintedUser target(user, hub);
+		return direct ? PrivateChatManager::getInstance()->outboxDirectMessage(target, string(), false, true, true)
+			: cm->supportsRichText(target);
+	});
+}
+
 bool PrivateChats::outboxEnabled() {
 	return MessageOutboxManager::available() && MessageOutboxManager::getInstance()->isEnabled();
 }

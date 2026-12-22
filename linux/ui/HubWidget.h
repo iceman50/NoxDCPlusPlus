@@ -58,6 +58,14 @@ public:
 	QSortFilterProxyModel* listedUsers() const { return proxy; }
 	/** The line the user types in (for the self-test). */
 	ChatInput* inputBox() const { return input; }
+	/** The "RTF..." button next to the box: there (not hidden) while the hub takes rich text (for the self-test). */
+	QPushButton* richTextButton() const { return rtfButton; }
+	/** Shows or hides the button, as the hub and the settings say now. */
+	void updateRichText();
+	/** What the button does: the editor of rich text, sending what it finishes with. */
+	void openRichEditor();
+	/** The chat (for the self-test). */
+	ChatView* chatView() const { return chat; }
 
 	/** The chat as plain text (for the self-test and for copying). */
 	QString chatText() const;
@@ -159,15 +167,21 @@ private Q_SLOTS:
 	void onRedirect(const QString& target, bool downgrade);
 	void onAnchor(const QUrl& url);
 	void onUserDoubleClicked(const QModelIndex& index);
+	/** What the setting for a double click on a user says (a file list, a private chat, the name in the message box). */
+	void activateUser(const UserRow& user);
 	void onUserMenu(const QPoint& position);
 
 private:
 	void refreshHeader();
+	/** Keeps the order, widths and sort of the user list in the settings (HUBFRAME_ORDER, HUBFRAME_WIDTHS, HUBFRAME_SORT). */
+	void saveColumns();
 	void command(const QString& line);
 	void sendLine(const QString& text, bool thirdPerson);
 	/** Sends Markdown as RTF0 (/rtf, /stats rtf), or says why it was not sent; `report` is a report of the program (its
 	messages say what to check in the layouts). */
 	void sendRichLine(const QString& text, bool report);
+	/** What to tell of a message sent as RTF0 that was not sent (empty when it was). */
+	static QString richFailure(HubSession::RichResult result, bool report);
 	QStringList nicks() const;
 	/** The users that are chosen in the table, in the order of the model. */
 	QVector<UserRow> selectedUsers() const;
@@ -185,6 +199,7 @@ private:
 	QLineEdit* filter;
 	QTableView* table;
 	QPushButton* bbsBox = nullptr;
+	QPushButton* rtfButton = nullptr;
 	QComboBox* iconSizeBox = nullptr;
 	int iconPixels = 16;
 	std::unique_ptr<HubBbs> bbs;

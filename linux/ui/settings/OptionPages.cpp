@@ -450,7 +450,8 @@ const SettingsPage::ListItem WindowsPage::confirmItems[] = {
 WindowsPage::WindowsPage(QWidget* parent) :
 SettingsPage(parent, "IDH_WINDOWSPAGE"),
 options(nullptr),
-confirm(nullptr)
+confirm(nullptr),
+doubleClick(nullptr)
 {
 	grid->setColumnStretch(0, 1);
 	grid->setRowStretch(0, 1);
@@ -466,6 +467,20 @@ confirm(nullptr)
 	confirm = new CheckList(this);
 	vbox(group)->addWidget(confirm);
 
+	// What a double click on a user does (Linux): the list of users and a name in the chat.
+	group = addGroup(tr("Double click on a user"), "IDH_SETTINGS_WINDOWS_USER_DOUBLE_CLICK");
+	grid->addWidget(group, 2, 0);
+	doubleClick = new QComboBox(this);
+	doubleClick->setObjectName(QStringLiteral("userDoubleClick"));
+	setHelp(doubleClick, "IDH_SETTINGS_WINDOWS_USER_DOUBLE_CLICK");
+	doubleClick->addItem(tr("Get file list"), SettingsManager::USER_DOUBLE_CLICK_GET_LIST);
+	doubleClick->addItem(tr("Browse file list"), SettingsManager::USER_DOUBLE_CLICK_BROWSE_LIST);
+	doubleClick->addItem(tr("Send private message"), SettingsManager::USER_DOUBLE_CLICK_PRIVATE_MESSAGE);
+	doubleClick->addItem(tr("Insert name in message"), SettingsManager::USER_DOUBLE_CLICK_MENTION);
+	const int chosen = doubleClick->findData(SettingsManager::getInstance()->get(SettingsManager::USER_DOUBLE_CLICK));
+	doubleClick->setCurrentIndex(chosen >= 0 ? chosen : 0);
+	vbox(group)->addWidget(doubleClick);
+
 	read(optionItems, options);
 	read(confirmItems, confirm);
 }
@@ -473,6 +488,7 @@ confirm(nullptr)
 void WindowsPage::write() {
 	SettingsPage::write(options);
 	SettingsPage::write(confirm);
+	SettingsManager::getInstance()->set(SettingsManager::USER_DOUBLE_CLICK, doubleClick->currentData().toInt());
 }
 
 // ---- History -------------------------------------------------------------------------------------------------

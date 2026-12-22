@@ -36,6 +36,8 @@ public:
 	~PmWidget() override;
 
 	QString cid() const { return userCid; }
+	/** The chat (for the self-test). */
+	ChatView* chatView() const { return chat; }
 	QString hub() const { return hubUrl; }
 	QString nick() const { return userNick; }
 	/** What the user is known by (a tab's name). */
@@ -88,6 +90,12 @@ public:
 	and not in the log of the chat. */
 	void privateSendNotice(const QString& text);
 	QPushButton* privateSendButton() const { return sendButton; }
+	/** The box a message is typed in (for the self-test). */
+	ChatInput* inputBox() const { return input; }
+	/** The "RTF..." button next to the box: there (not hidden) while a message can be sent to the user as rich text (for the self-test). */
+	QPushButton* richTextButton() const { return rtfButton; }
+	/** What the button does: the editor of rich text, sending what it finishes with. */
+	void openRichEditor();
 
 Q_SIGNALS:
 	/** Something was added to the chat: the tab is marked when the window is not in front. */
@@ -153,6 +161,7 @@ private:
 	QLabel* header;
 	QPushButton* directButton;
 	QPushButton* sendButton;
+	QPushButton* rtfButton;
 	ChatView* chat;
 	ChatInput* input;
 	QTimer* timer;

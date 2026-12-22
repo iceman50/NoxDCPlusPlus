@@ -15,6 +15,7 @@
 #include <QString>
 
 class QHeaderView;
+class QTableView;
 class QTreeView;
 
 namespace nox {
@@ -32,5 +33,7 @@ descending, -1 for none (TableLayout::tableSortSetting in the Windows program). 
 int tableSortSetting(int column, bool ascending);
 void restoreSort(QTreeView* view, int setting);
 int sortSetting(const QTreeView* view);
+void restoreSort(QTableView* view, int setting);
+int sortSetting(const QTableView* view);
 
 } // namespace nox

@@ -165,9 +165,10 @@ QVariant UserModel::data(const QModelIndex& modelIndex, int role) const {
 		case Description: return row.description;
 		case Tag: return row.tag;
 		case Connection: return row.connection;
-		case Email: return row.email;
 		case Ip: return row.ip;
 		case Country: return row.country;
+		case Email: return row.email;
+		case Cid: return row.cid;
 		}
 		break;
 	case SortRole:
@@ -221,9 +222,10 @@ QVariant UserModel::headerData(int section, Qt::Orientation orientation, int rol
 	case Description: return tr("Description");
 	case Tag: return tr("Tag");
 	case Connection: return tr("Connection");
-	case Email: return tr("E-mail");
 	case Ip: return tr("IP");
 	case Country: return tr("Country");
+	case Email: return tr("E-mail");
+	case Cid: return tr("CID");
 	}
 	return QVariant();
 }

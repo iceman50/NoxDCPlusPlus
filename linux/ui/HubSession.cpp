@@ -184,8 +184,8 @@ public:
 		post([owner = owner, l] { Q_EMIT owner->chat(l); });
 	}
 
-	void on(StatusMessage, Client*, const string& text, int) noexcept override {
-		line(ChatLine::Status, qs(text));
+	void on(StatusMessage, Client*, const string& text, int flags) noexcept override {
+		line(ChatLine::Status, qs(text), (flags & ClientListener::FLAG_IS_SPAM) != 0);
 	}
 
 	void on(HubFull, Client*) noexcept override {
@@ -227,10 +227,11 @@ private:
 		});
 	}
 
-	void line(ChatLine::Kind kind, const QString& text) {
+	void line(ChatLine::Kind kind, const QString& text, bool spam = false) {
 		ChatLine l;
 		l.kind = kind;
 		l.text = text;
+		l.spam = spam;
 		l.time = static_cast<qint64>(time(nullptr));
 		post([owner = owner, l] { Q_EMIT owner->chat(l); });
 	}
@@ -282,6 +283,10 @@ bool HubSession::say(const QString& text, bool thirdPerson) {
 		return false;
 	}
 	return client->hubMessage(ss(text), thirdPerson);
+}
+
+QString HubSession::clientUrl() const {
+	return qs(client->getHubUrl());
 }
 
 bool HubSession::supportsRichText() const {

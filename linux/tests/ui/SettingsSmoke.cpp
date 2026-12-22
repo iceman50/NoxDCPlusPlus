@@ -29,6 +29,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFont>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -36,6 +37,7 @@
 #include <QPixmap>
 #include <QTextBrowser>
 #include <QTimer>
+#include <QTreeWidget>
 
 #include <map>
 
@@ -263,6 +265,58 @@ int runSettingsSmoke(QWidget* parent, const QString& folder) {
 	QJsonObject report;
 	QJsonArray pages;
 	int failed = 0;
+
+	// The tree is as wide as its longest title needs, so it has no bar to the side, in a larger font too; and a frame is drawn
+	// round the window so that it is not lost against the dark program behind it.
+	{
+		QJsonObject look;
+		const int narrow = dialog.treeWidth();
+		look["treeWidth"] = narrow;
+		look["treeScrollsSideways"] = dialog.treeScrollsSideways();
+		if(dialog.treeScrollsSideways() || narrow < 170) {
+			++failed;
+		}
+		auto* tree = dialog.findChild<QTreeWidget*>();
+		const auto normalFont = tree->font();
+		auto big = normalFont;
+		big.setPointSizeF(big.pointSizeF() * 1.6);
+		tree->setFont(big);
+		// the layout and the bars follow in the next passes of the event loop
+		for(int i = 0; i < 3; ++i) {
+			QCoreApplication::processEvents();
+		}
+		look["largeFontTreeWidth"] = dialog.treeWidth();
+		look["largeFontScrollsSideways"] = dialog.treeScrollsSideways();
+		if(dialog.treeScrollsSideways() || dialog.treeWidth() <= narrow) {
+			++failed;
+		}
+		tree->setFont(normalFont);
+		for(int i = 0; i < 3; ++i) {
+			QCoreApplication::processEvents();
+		}
+		look["restoredTreeWidth"] = dialog.treeWidth();
+		if(dialog.treeScrollsSideways() || dialog.treeWidth() != narrow) {
+			++failed;
+		}
+
+		const auto picture = dialog.grab().toImage();
+		const auto frame = dialog.palette().color(QPalette::Highlight);
+		const int w = picture.width(), h = picture.height();
+		const QPoint edge[] = { { 0, 0 }, { w / 2, 0 }, { w - 1, h / 2 }, { w / 2, h - 1 }, { 0, h / 2 },
+			{ w / 2, SettingsDialog::borderWidth - 1 }, { SettingsDialog::borderWidth - 1, h / 2 } };
+		bool framed = true;
+		for(const auto& point : edge) {
+			framed = framed && picture.pixelColor(point) == frame;
+		}
+		// and not inside it: the frame is as wide as it says
+		framed = framed && picture.pixelColor(QPoint(w / 2, SettingsDialog::borderWidth)) != frame;
+		look["framed"] = framed;
+		if(!framed) {
+			++failed;
+		}
+		report["look"] = look;
+	}
+
 	for(int i = 0; i < dialog.pageCount(); ++i) {
 		dialog.selectPage(i);
 		QCoreApplication::processEvents();

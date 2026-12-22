@@ -41,6 +41,8 @@ public:
 	~HubSession() override;
 
 	QString url() const { return address; }
+	/** The address the core knows the hub by (the one attachments and rich text are checked against). */
+	QString clientUrl() const;
 	State state() const { return current; }
 	QString hubName() const { return name; }
 	QString hubDescription() const { return description; }

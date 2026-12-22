@@ -216,6 +216,14 @@ void Appearance::applyDefaults() {
 	settings->setDefault(SettingsManager::CHAT_MENTION_BG_COLOR, colorRefOf(QColor(255, 224, 128)));
 }
 
+void Appearance::setChatZoom(int percent) {
+	percent = std::clamp(percent, minChatZoom, maxChatZoom);
+	if(percent != zoom) {
+		zoom = percent;
+		Q_EMIT chatZoomChanged(zoom);
+	}
+}
+
 QFont Appearance::font(int setting) {
 	const auto text = SettingsManager::getInstance()->get(static_cast<SettingsManager::StrSetting>(setting));
 	return text.empty() ? QApplication::font() : fontOfSetting(qs(text));

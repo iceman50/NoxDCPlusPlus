@@ -18,6 +18,9 @@ namespace nox {
 
 /** An icon of res/, by its file name without ".ico" ("User", "OK"). */
 QIcon resIcon(const char* name);
+/** The program's own icon of that name (res/<name>.ico), never one from the icon pack in use: what the Windows program draws
+from its resources, as the icons of the system log's lines. Made once. */
+QIcon programIcon(const char* name);
 
 /** The icon of a user in a list, made as the Windows program makes it: the user, the user who is away or the bot (the
 user with the bot's mark on it), and over it the marks for a user nobody can connect to, a user with no free slot and

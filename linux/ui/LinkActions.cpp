@@ -11,13 +11,31 @@
 
 #include "Convert.h"
 
+#include <QDesktopServices>
 #include <QMenu>
+#include <QMessageBox>
 #include <QRegularExpression>
+#include <QUrl>
 
 #include <dcpp/core/classes/Magnet.h>
 #include <dcpp/search/SearchManager.h>
+#include <dcpp/settings/SettingsManager.h>
 
 namespace nox {
+
+namespace {
+
+std::function<void (const QUrl&)>& opener() {
+	static std::function<void (const QUrl&)> hook;
+	return hook;
+}
+
+std::function<bool (QWidget*, const QString&)>& prompt() {
+	static std::function<bool (QWidget*, const QString&)> hook;
+	return hook;
+}
+
+} // namespace
 
 bool looksLikeTth(const QString& text) {
 	static const QRegularExpression tth(QStringLiteral("^[A-Za-z2-7]{39}$"));
@@ -39,6 +57,66 @@ QString linkAt(const QString& line, int position) {
 		}
 	}
 	return QString();
+}
+
+bool openWithoutAsking(const QString& address, const QString& whitelist) {
+	const auto text = address.trimmed();
+	for(const auto& entry: whitelist.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+		const auto prefix = entry.trimmed();
+		if(!prefix.isEmpty() && text.startsWith(prefix, Qt::CaseInsensitive)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void setExternalOpener(std::function<void (const QUrl&)> hook) {
+	opener() = std::move(hook);
+}
+
+void setExternalPrompt(std::function<bool (QWidget*, const QString&)> hook) {
+	prompt() = std::move(hook);
+}
+
+bool openExternal(QWidget* parent, const QUrl& url) {
+	const auto address = url.toString(QUrl::FullyEncoded).trimmed();
+	if(address.isEmpty()) {
+		return false;
+	}
+	const auto open = [](const QUrl& what) {
+		if(opener()) {
+			opener()(what);
+		} else {
+			QDesktopServices::openUrl(what);
+		}
+	};
+	if(openWithoutAsking(address, QString::fromStdString(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::WHITELIST_OPEN_URIS)))) {
+		// An address that begins like a web address (www.example.org) has no scheme: the browser gets one.
+		open(url.scheme().isEmpty() ? QUrl::fromUserInput(address) : url);
+		return true;
+	}
+	if(url.scheme().isEmpty()) {
+		return false;
+	}
+	const auto question = QObject::tr("Warning: Allowing content to open a program can be useful, but it can potentially harm your computer. "
+		"Do not allow it unless you trust the source of the content.") + QStringLiteral("\n\n")
+		+ QObject::tr("Any program that is launched will have the same access rights as NoxDC++.") + QStringLiteral("\n\n")
+		+ QObject::tr("The requested link is %1").arg(address) + QStringLiteral("\n\n")
+		+ QObject::tr("Do you still want to allow to open a program on your computer?");
+	bool allowed;
+	if(prompt()) {
+		allowed = prompt()(parent, question);
+	} else {
+		// The question is No unless the user says Yes: a click that lands on the box by chance does nothing.
+		QMessageBox box(QMessageBox::Warning, QObject::tr("External protocol request"), question, QMessageBox::Yes | QMessageBox::No, parent);
+		box.setDefaultButton(QMessageBox::No);
+		box.setEscapeButton(QMessageBox::No);
+		allowed = box.exec() == QMessageBox::Yes;
+	}
+	if(allowed) {
+		open(url);
+	}
+	return true;
 }
 
 void addSearchMenu(QMenu* menu, const QString& selected, const QString& hub, const SearchFunction& search) {

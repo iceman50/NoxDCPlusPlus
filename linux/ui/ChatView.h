@@ -23,6 +23,7 @@
 #include <QTextBrowser>
 
 class QMenu;
+class QTimer;
 
 namespace nox {
 
@@ -73,11 +74,33 @@ public:
 	the menu after it was used. */
 	void setMenuBuilder(std::function<QMenu* (const QPoint&)> builder) { menuBuilder = std::move(builder); }
 
+	/** The name of the other user in the message under a point of the viewport (what the span "nick" of the line holds,
+	without its <> or star); empty when the point is not on one. */
+	QString nickAt(const QPoint& point) const;
+	/** Called with the name when a double click is on one, to do something with the user; it answers whether it did (when
+	not, or when there is none, the double click selects the word as it does anywhere). */
+	void setNickHandler(std::function<bool (const QString&)> handler) { nickHandler = std::move(handler); }
+
+	/** Makes the text of all the chats larger (steps > 0) or smaller by the steps of the zoom; it is the same size in all of them. */
+	static void zoomBy(int steps);
+	/** Back to the size the fonts of the settings ask for. */
+	static void resetZoom();
+	/** Whether the chat has its text redrawn for a zoom that is still to come (a chat that is not in view waits until it is). */
+	bool zoomPending() const { return needsRedraw; }
+
 protected:
 	void contextMenuEvent(QContextMenuEvent* event) override;
+	void mouseDoubleClickEvent(QMouseEvent* event) override;
+	/** Ctrl and the wheel zoom the text, as in a browser; the wheel alone scrolls. */
+	void wheelEvent(QWheelEvent* event) override;
+	/** Ctrl and plus or minus zoom the text. (Ctrl+0 is the menu bar's, as in the Windows program.) */
+	void keyPressEvent(QKeyEvent* event) override;
+	void showEvent(QShowEvent* event) override;
 
 private:
 	MarkupOptions markupOptions() const;
+	/** The zoom changed: the chat draws itself again once the wheel has rested, or when it is shown if it is not now. */
+	void zoomChanged();
 	static std::string markupOf(const ChatLine& line);
 	void appendLine(const std::string& markup);
 	void paint(const std::string& markup);
@@ -91,6 +114,11 @@ private:
 	QPoint menuPoint;
 	std::function<void (QMenu*)> menuFiller;
 	std::function<QMenu* (const QPoint&)> menuBuilder;
+	std::function<bool (const QString&)> nickHandler;
+	QTimer* redrawTimer;
+	/** What the wheel turned and did not yet make a step of (a touch pad gives it in small parts). */
+	int wheelRemainder = 0;
+	bool needsRedraw = false;
 };
 
 } // namespace nox

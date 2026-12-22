@@ -70,6 +70,8 @@ struct ChatLine {
 	QString link;
 	/** What the core made of the message for a display (ChatMessage::htmlMessage); empty for a line the program made. */
 	QString markup;
+	/** A status line the hub sent that is spam (kicks, debug messages): "Filter spam messages" keeps it out of the chat. */
+	bool spam = false;
 };
 
 /** A private message, with who it is with. */

@@ -44,6 +44,13 @@ public:
 	/** Open on the page of that name (the class names, "GeneralPage") instead of the last one used. */
 	void setInitialPage(const QString& name);
 
+	/** The tree is as wide as its longest title needs (never narrower than the 170 pixels of the Windows dialog), so it has no bar
+	to scroll to the side. */
+	int treeWidth() const;
+	bool treeScrollsSideways() const;
+	/** How wide the frame drawn round the dialog is. */
+	static constexpr int borderWidth = 2;
+
 	// What the self-test looks at.
 	int pageCount() const { return static_cast<int>(pages.size()); }
 	QString pageName(int index) const;
@@ -64,6 +71,9 @@ public:
 
 protected:
 	void showEvent(QShowEvent* event) override;
+	void paintEvent(QPaintEvent* event) override;
+	void resizeEvent(QResizeEvent* event) override;
+	void changeEvent(QEvent* event) override;
 	bool eventFilter(QObject* watched, QEvent* event) override;
 
 private Q_SLOTS:
@@ -86,6 +96,7 @@ private:
 	void showHelp(const QString& id);
 	void updateTitle();
 	void cycle(bool backwards);
+	void fitTree();
 	void write();
 
 	QTreeWidget* tree;

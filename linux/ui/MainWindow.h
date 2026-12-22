@@ -57,6 +57,7 @@ class PrivateSendNotifications;
 class SearchFrame;
 class StatusCell;
 class TextFrame;
+class SessionLock;
 class Tray;
 class TransferView;
 
@@ -180,6 +181,8 @@ public:
 	QString statusText() const;
 	/** Tells the status bar's message cell (with the time in front, as the Windows status bar does). */
 	void setStatusText(const QString& text, qint64 time = 0);
+	/** The last messages of the status bar, as the cell shows them (time in front), the newest last: what its tool tip lists. */
+	QStringList statusHistory() const { return statusLines; }
 	/** The open windows in the order of the tabs, one line each ("hub <address>", "pm <nick>", "list <path or own>", "text <path>", "bbs <address>" or
 	the id of the window), and the one in front marked with a "*" in front (for the self-test). */
 	QStringList windowSummary() const;
@@ -225,6 +228,12 @@ public:
 
 	/** The icon in the tray of the desktop (for the self-test). */
 	Tray* trayIcon() const { return tray; }
+	/** The file with what the window keeps for itself (its geometry, the size of the text of the chats). */
+	QString settingsFile() const { return settingsPath(); }
+	/** The screen was locked or unlocked (the desktop said so): with the setting on, the program is away while it is locked. */
+	void computerLocked(bool locked);
+	/** Whether the lock of the screen made the program away (for the self-test). */
+	bool isAwayForLock() const { return awayForLock; }
 	/** Shows the window again after it was minimized (to the tray or not) and brings it to the front. */
 	void restoreFromTray();
 	/** The icon is shown when the setting says so (always), and while the window is hidden for it. */
@@ -384,6 +393,8 @@ private:
 	TransferView* transferView;
 	/** The text of the log for the self-test (the window of the system log shows what the settings say). */
 	QStringList logLines;
+	/** What the message cell of the status bar said last, for its tool tip. */
+	QStringList statusLines;
 	/** The items of the View menu that open a window, by the id of the window (checked while it is open). */
 	QHash<QString, QAction*> viewActions;
 	std::function<void (const QUrl&)> urlOpener = [](const QUrl& url) { QDesktopServices::openUrl(url); };
@@ -428,6 +439,9 @@ private:
 	bool geoAuto = true;
 	void checkGeoUpdate();
 	Tray* tray = nullptr;
+	SessionLock* sessionLock = nullptr;
+	/** The away mode was raised for a locked screen and is not lowered yet. */
+	bool awayForLock = false;
 	/** The window is hidden because it was minimized to the tray. */
 	bool inTray = false;
 	/** Set while the window closes: what hides with it is not a choice of the user. */

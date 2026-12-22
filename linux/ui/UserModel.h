@@ -27,7 +27,8 @@ class UserModel : public QAbstractTableModel {
 	Q_OBJECT
 
 public:
-	enum Column { Nick, Shared, Description, Tag, Connection, Email, Ip, Country, ColumnCount };
+	/** The columns of the Windows hub window, in its order (the saved order and widths mean the same in both programs). */
+	enum Column { Nick, Shared, Description, Tag, Connection, Ip, Country, Email, Cid, ColumnCount };
 	/** The value to sort by (the text of a column is not always what orders it, such as a size). */
 	enum { SortRole = Qt::UserRole + 1, RowRole };
 

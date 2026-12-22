@@ -16,12 +16,14 @@
 #include "Core.h"
 #include "HubBbs.h"
 #include "LinkActions.h"
+#include "RichTextEditorDialog.h"
 #include "UserActions.h"
 #include "UserCommands.h"
 #include "UserMenu.h"
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
 #include "UserModel.h"
+#include "frames/TableState.h"
 
 #include <algorithm>
 #include <iterator>
@@ -49,6 +51,7 @@
 #include <QTextDocument>
 #include <QSplitter>
 #include <QTableView>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <dcpp/connectivity/ConnectivityManager.h>
@@ -64,6 +67,15 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	header->setWordWrap(true);
 
 	chat = new ChatView(this);
+	// A double click on the name of a user in the chat does what one on the list of users does.
+	chat->setNickHandler([this](const QString& nick) {
+		const auto* row = model->findByNick(nick);
+		if(!row) {
+			return false;
+		}
+		activateUser(*row);
+		return true;
+	});
 	chat->setMenuFiller([this](QMenu* menu) {
 		addSearchMenu(menu, chat->searchText(), hub->url(), [this](const QString& what, int type, const QString& where) { Q_EMIT searchTextRequested(what, type, where); });
 		addHubCommands(menu);
@@ -74,7 +86,16 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	auto* leftLayout = new QVBoxLayout(left);
 	leftLayout->setContentsMargins(0, 0, 0, 0);
 	leftLayout->addWidget(chat, 1);
-	leftLayout->addWidget(input);
+	// The box, and the button of the editor of rich text (there while the hub takes RTF0), as in the Windows program.
+	rtfButton = new QPushButton(tr("RTF..."), this);
+	rtfButton->setObjectName(QStringLiteral("rtfButton"));
+	rtfButton->setToolTip(tr("Writes a message with formatting (ADC RTF0, CommonMark) in an editor with buttons for bold, lists, tables and attachments, and a preview."));
+	rtfButton->setVisible(false);
+	auto* inputRow = new QHBoxLayout;
+	inputRow->setContentsMargins(0, 0, 0, 0);
+	inputRow->addWidget(input, 1);
+	inputRow->addWidget(rtfButton, 0, Qt::AlignBottom);
+	leftLayout->addLayout(inputRow);
 
 	model = new UserModel(this);
 	proxy = new UserProxy(this);
@@ -107,9 +128,21 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	table->setColumnWidth(UserModel::Description, 160);
 	table->setColumnWidth(UserModel::Tag, 200);
 	table->setColumnWidth(UserModel::Connection, 80);
-	table->setColumnWidth(UserModel::Email, 120);
 	table->setColumnWidth(UserModel::Ip, 110);
 	table->setColumnWidth(UserModel::Country, 70);
+	table->setColumnWidth(UserModel::Email, 120);
+	table->setColumnWidth(UserModel::Cid, 300);
+	// What the last hub window left (the same setting for all hubs, as in the Windows program): the order and widths of the
+	// columns, and what the list is sorted by. Kept as it changes, so that it is not lost with the program.
+	{
+		auto* settings = dcpp::SettingsManager::getInstance();
+		restoreColumns(table->horizontalHeader(), qs(settings->get(dcpp::SettingsManager::HUBFRAME_ORDER)), qs(settings->get(dcpp::SettingsManager::HUBFRAME_WIDTHS)));
+		restoreSort(table, settings->get(dcpp::SettingsManager::HUBFRAME_SORT));
+		auto* header = table->horizontalHeader();
+		connect(header, &QHeaderView::sectionResized, this, &HubWidget::saveColumns);
+		connect(header, &QHeaderView::sectionMoved, this, &HubWidget::saveColumns);
+		connect(header, &QHeaderView::sortIndicatorChanged, this, &HubWidget::saveColumns);
+	}
 
 	auto* right = new QWidget(this);
 	usersPane = right;
@@ -157,10 +190,10 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 
 	connect(filter, &QLineEdit::textChanged, proxy, &QSortFilterProxyModel::setFilterFixedString);
 	connect(iconSizeBox, &QComboBox::currentIndexChanged, this, &HubWidget::userIconSizeChosen);
-	connect(input, &QLineEdit::returnPressed, this, &HubWidget::onReturn);
+	connect(input, &ChatInput::returnPressed, this, &HubWidget::onReturn);
 	connect(chat, &QTextBrowser::anchorClicked, this, &HubWidget::onAnchor);
 	connect(input, &ChatInput::completionRequested, this, &HubWidget::completeNick);
-	connect(input, &QLineEdit::textEdited, this, [this] { inCompletion = false; completePrefix.clear(); });
+	connect(input, &ChatInput::textEdited, this, [this] { inCompletion = false; completePrefix.clear(); });
 	connect(showUsersBox, &QCheckBox::clicked, this, &HubWidget::setUsersShown);
 	connect(table, &QTableView::doubleClicked, this, &HubWidget::onUserDoubleClicked);
 	connect(table, &QWidget::customContextMenuRequested, this, &HubWidget::onUserMenu);
@@ -176,11 +209,17 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	connect(hub, &HubSession::redirectRequested, this, &HubWidget::onRedirect);
 
 	connect(bbsBox, &QPushButton::clicked, this, &HubWidget::openBbs);
+	connect(rtfButton, &QPushButton::clicked, this, &HubWidget::openRichEditor);
+	// Whether the hub takes rich text is learned while it logs in, and the setting can change: look now and then too.
+	auto* richTimer = new QTimer(this);
+	connect(richTimer, &QTimer::timeout, this, &HubWidget::updateRichText);
+	richTimer->start(2000);
 
 	stateText = tr("Connecting...");
 	refreshHeader();
 	bbs = std::make_unique<HubBbs>(this);
 	readUserIconSize();
+	updateRichText();
 }
 
 int HubWidget::userIconSizeOverride() const {
@@ -247,6 +286,14 @@ void HubWidget::addDocument(const QString& plain, const QString& markup, qint64 
 }
 
 HubWidget::~HubWidget() = default;
+
+void HubWidget::saveColumns() {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	const auto* header = table->horizontalHeader();
+	settings->set(dcpp::SettingsManager::HUBFRAME_ORDER, ss(columnOrder(header)));
+	settings->set(dcpp::SettingsManager::HUBFRAME_WIDTHS, ss(columnWidths(header)));
+	settings->set(dcpp::SettingsManager::HUBFRAME_SORT, sortSetting(table));
+}
 
 QString HubWidget::title() const {
 	const auto name = hub->hubName();
@@ -324,6 +371,10 @@ void HubWidget::addLine(const ChatLine& line) {
 		if(!settings->get(dcpp::SettingsManager::STATUS_IN_CHAT)) {
 			return;
 		}
+		// Kicks, debug messages and the like: logged above, but kept out of the chat when the settings say so.
+		if(line.spam && settings->get(dcpp::SettingsManager::FILTER_MESSAGES)) {
+			return;
+		}
 	}
 	chat->add(line);
 	if(!logged.isEmpty() && hub->logsMainChat()) {
@@ -355,18 +406,21 @@ void HubWidget::refreshHeader() {
 void HubWidget::onState(HubSession::State state, const QString& text) {
 	stateText = text;
 	refreshHeader();
+	updateRichText();
 	Q_EMIT stateChanged(state);
 }
 
 void HubWidget::onInfo(const QString&, const QString&) {
 	refreshHeader();
+	updateRichText();
 	Q_EMIT titleChanged(title());
 }
 
 void HubWidget::onChat(const ChatLine& line) {
 	addLine(line);
 	Q_EMIT activity();
-	if((line.kind == ChatLine::Status || line.kind == ChatLine::Error) && !dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::STATUS_IN_CHAT)) {
+	if((line.kind == ChatLine::Status || line.kind == ChatLine::Error) && (!dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::STATUS_IN_CHAT)
+		|| (line.spam && dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::FILTER_MESSAGES)))) {
 		return;
 	}
 	QString text;
@@ -441,6 +495,12 @@ void HubWidget::onPassword() {
 		note(ChatLine::Status, tr("Stored password sent..."));
 		return;
 	}
+	if(!dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::PROMPT_PASSWORD)) {
+		// No box (the setting): the message box holds the command for the user to finish, as in the Windows window.
+		input->setText(QStringLiteral("/password "));
+		input->setFocus();
+		return;
+	}
 	bool ok = false;
 	const auto password = QInputDialog::getText(this, tr("Password"),
 		tr("The hub %1 asks for the password of %2:").arg(title(), hub->myNick()), QLineEdit::Password, QString(), &ok);
@@ -476,23 +536,44 @@ void HubWidget::sendLine(const QString& text, bool thirdPerson) {
 	}
 }
 
-void HubWidget::sendRichLine(const QString& text, bool report) {
-	switch(hub->sayRich(text)) {
+QString HubWidget::richFailure(HubSession::RichResult result, bool report) {
+	switch(result) {
 	case HubSession::RichResult::Sent:
 		break;
 	case HubSession::RichResult::Unsupported:
-		note(ChatLine::Status, report ? tr("RTF0 is disabled or unsupported by this hub. The message was not sent; use the command without rtf for plain text.")
-			: tr("RTF0 is disabled or unsupported by this hub. The message was not sent."));
-		break;
+		return report ? tr("RTF0 is disabled or unsupported by this hub. The message was not sent; use the command without rtf for plain text.")
+			: tr("RTF0 is disabled or unsupported by this hub. The message was not sent.");
 	case HubSession::RichResult::Invalid:
-		note(ChatLine::Status, report ? tr("The RTF0 message is too large or has no formatting, so it was not sent. Check the -rich layouts in StatsTemplates.txt.")
-			: tr("The RTF0 message has no formatting, exceeds the size limit, contains non-magnet inline media, or references an attachment that is not available in this hub's share. It was not sent."));
-		break;
+		return report ? tr("The RTF0 message is too large or has no formatting, so it was not sent. Check the -rich layouts in StatsTemplates.txt.")
+			: tr("The RTF0 message has no formatting, exceeds the size limit, contains non-magnet inline media, or references an attachment that is not available in this hub's share. It was not sent.");
 	case HubSession::RichResult::Failed:
-		note(ChatLine::Status, report ? tr("The message could not be sent because the hub connection changed.")
-			: tr("The RTF0 message or one of its attachments became unavailable before it could be sent."));
-		break;
+		return report ? tr("The message could not be sent because the hub connection changed.")
+			: tr("The RTF0 message or one of its attachments became unavailable before it could be sent.");
 	}
+	return QString();
+}
+
+void HubWidget::sendRichLine(const QString& text, bool report) {
+	const auto failure = richFailure(hub->sayRich(text), report);
+	if(!failure.isEmpty()) {
+		note(ChatLine::Status, failure);
+	}
+}
+
+void HubWidget::updateRichText() {
+	rtfButton->setVisible(hub->supportsRichText() && dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::ENABLE_RICH_TEXT));
+}
+
+void HubWidget::openRichEditor() {
+	// Hidden is what the button was made: it is not shown while its tab is behind another one.
+	if(rtfButton->isHidden()) {
+		return;
+	}
+	RichTextEditorDialog::editAndSend(this, input, hub->clientUrl(), QString(), [this](const QString& text, QString& reason) {
+		const auto result = hub->sayRich(text);
+		reason = richFailure(result, false);
+		return result == HubSession::RichResult::Sent;
+	});
 }
 
 void HubWidget::command(const QString& line) {
@@ -865,9 +946,25 @@ void HubWidget::mention(const QStringList& nicks) {
 }
 
 void HubWidget::onUserDoubleClicked(const QModelIndex& modelIndex) {
-	const auto nick = proxy->index(modelIndex.row(), UserModel::Nick).data().toString();
-	if(!nick.isEmpty()) {
-		mention({ nick });
+	if(const auto* row = model->at(proxy->mapToSource(modelIndex).row())) {
+		activateUser(*row);
+	}
+}
+
+void HubWidget::activateUser(const UserRow& user) {
+	switch(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::USER_DOUBLE_CLICK)) {
+	case dcpp::SettingsManager::USER_DOUBLE_CLICK_BROWSE_LIST:
+		useractions::getList(user.cid, hub->url(), true);
+		break;
+	case dcpp::SettingsManager::USER_DOUBLE_CLICK_PRIVATE_MESSAGE:
+		Q_EMIT privateChatRequested(user);
+		break;
+	case dcpp::SettingsManager::USER_DOUBLE_CLICK_MENTION:
+		mention({ user.nick });
+		break;
+	default:
+		useractions::getList(user.cid, hub->url(), false);
+		break;
 	}
 }
 

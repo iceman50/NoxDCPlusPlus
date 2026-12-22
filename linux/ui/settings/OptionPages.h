@@ -94,6 +94,7 @@ private:
 
 	CheckList* options;
 	CheckList* confirm;
+	QComboBox* doubleClick;
 };
 
 /** How many lines and items are kept of what happened. */

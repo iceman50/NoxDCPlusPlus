@@ -11,6 +11,7 @@
 
 #include "settings/Icons.h"
 
+#include <QDateTime>
 #include <QMenu>
 #include <QSystemTrayIcon>
 #include <QTimer>
@@ -20,6 +21,15 @@ namespace nox {
 namespace {
 
 int pretended = -1;
+
+/** How often the desktop is looked at. */
+constexpr int checkIntervalMs = 2000;
+/** A look this much later than the clock of the program says it should be is a sleep (or a hibernation) in between. */
+constexpr qint64 sleepGapMs = 6000;
+/** Looks to let pass after waking before the icon is made again: the panel of the desktop takes a moment to be back. */
+constexpr int settleLooks = 2;
+/** How long the desktop may have no tray before a window hidden for the icon is shown (the panel may be starting again). */
+constexpr qint64 unreachableAfterMs = 20000;
 
 } // namespace
 
@@ -34,9 +44,19 @@ void Tray::pretend(int state) {
 Tray::Tray(QObject* parent) : QObject(parent) {
 	normal = resIcon("DCPlusPlus");
 	privateIcon = resIcon("TrayPM");
-	icon = new QSystemTrayIcon(normal, this);
 	trayMenu = new QMenu;
 	connect(trayMenu, &QMenu::aboutToShow, this, &Tray::menuAboutToShow);
+	makeIcon();
+	hadTray = available();
+	awake.start();
+	lastWall = QDateTime::currentMSecsSinceEpoch();
+	watcher = new QTimer(this);
+	connect(watcher, &QTimer::timeout, this, [this] { check(); });
+	watcher->start(checkIntervalMs);
+}
+
+void Tray::makeIcon() {
+	icon = new QSystemTrayIcon(privateMark ? privateIcon : normal, this);
 	icon->setContextMenu(trayMenu);
 	connect(icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
 		if(reason == QSystemTrayIcon::Trigger) {
@@ -60,10 +80,63 @@ Tray::~Tray() {
 }
 
 void Tray::setVisible(bool visible) {
+	// What is asked for is kept, also while the desktop has no tray: the icon is shown when one is there.
+	wanted = visible;
+	if(!visible) {
+		missingMs = 0;
+		reportedMissing = false;
+		settling = 0;
+	}
 	if(visible && !available()) {
 		return;
 	}
 	icon->setVisible(visible);
+}
+
+void Tray::rebuild() {
+	// The old icon goes first (it takes its entry in the panel with it), then the new one is made as the old was.
+	const auto tip = icon->toolTip();
+	delete icon;
+	makeIcon();
+	icon->setToolTip(tip);
+	++rebuildCount;
+	if(wanted && available()) {
+		icon->setVisible(true);
+	}
+}
+
+void Tray::check(qint64 slept) {
+	// The clock of the program stops while the computer sleeps and the one of the wall does not: the difference is a sleep.
+	const auto wall = QDateTime::currentMSecsSinceEpoch() + slept;
+	const auto running = awake.elapsed();
+	const bool woke = (wall - lastWall) - (running - lastAwake) > sleepGapMs;
+	lastWall = wall;
+	lastAwake = running;
+	if(woke) {
+		settling = settleLooks;
+	}
+
+	const bool has = available();
+	if(wanted) {
+		if(has && (!hadTray || (settling > 0 && --settling == 0))) {
+			// A tray came (the panel was started again, or it was not there yet at the start), or the computer woke up
+			// some looks ago: what the desktop had of the icon may be gone, so the icon is made again.
+			rebuild();
+		}
+		if(has) {
+			missingMs = 0;
+			reportedMissing = false;
+		} else {
+			missingMs += checkIntervalMs;
+			if(missingMs >= unreachableAfterMs && !reportedMissing) {
+				reportedMissing = true;
+				Q_EMIT unreachable();
+			}
+		}
+	} else {
+		settling = 0;
+	}
+	hadTray = has;
 }
 
 bool Tray::isVisible() const {

@@ -221,6 +221,8 @@ void NoxTabBar::mousePressEvent(QMouseEvent* event) {
 		event->accept();
 		return;
 	}
+	pressedCurrent = event->button() == Qt::LeftButton && tabAt(event->position().toPoint()) == currentIndex() && currentIndex() >= 0;
+	pressedOnCurrent = event->position().toPoint();
 	QTabBar::mousePressEvent(event);
 }
 
@@ -261,7 +263,13 @@ void NoxTabBar::mouseReleaseEvent(QMouseEvent* event) {
 		}
 		return;
 	}
+	const bool click = event->button() == Qt::LeftButton && pressedCurrent && tabAt(position) == currentIndex()
+		&& (position - pressedOnCurrent).manhattanLength() < QApplication::startDragDistance();
+	pressedCurrent = false;
 	QTabBar::mouseReleaseEvent(event);
+	if(click && dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::TOGGLE_ACTIVE_WINDOW)) {
+		Q_EMIT activeTabClicked();
+	}
 }
 
 void NoxTabBar::leaveEvent(QEvent* event) {
@@ -288,7 +296,42 @@ bool NoxTabBar::event(QEvent* event) {
 // ---- NoxTabWidget --------------------------------------------------------------------------------------------
 
 NoxTabWidget::NoxTabWidget(QWidget* parent) : QTabWidget(parent) {
-	setTabBar(new NoxTabBar(this));
+	auto* strip = new NoxTabBar(this);
+	setTabBar(strip);
+	// QTabWidget passes the request of its strip on only when its own setTabsClosable is on, and the strip decides
+	// by itself whether it has buttons (drawn ones, Qt's, or none), so the request is passed on here, for the
+	// buttons and for the middle click alike.
+	connect(strip, &QTabBar::tabCloseRequested, this, &QTabWidget::tabCloseRequested);
+	// The order the tabs were in front in, for the click on the tab in front.
+	connect(this, &QTabWidget::currentChanged, this, &NoxTabWidget::remember);
+	connect(strip, &NoxTabBar::activeTabClicked, this, &NoxTabWidget::toggleActive);
+}
+
+void NoxTabWidget::remember(int index) {
+	auto* page = widget(index);
+	if(!page) {
+		return;
+	}
+	recent.removeAll(page);
+	recent.prepend(page);
+	// Pages that were closed leave the list.
+	recent.erase(std::remove_if(recent.begin(), recent.end(), [this](const QPointer<QWidget>& each) { return !each || indexOf(each) < 0; }), recent.end());
+}
+
+int NoxTabWidget::previousTab() const {
+	for(int i = 1; i < recent.size(); ++i) {
+		if(recent.at(i) && indexOf(recent.at(i)) >= 0) {
+			return indexOf(recent.at(i));
+		}
+	}
+	return -1;
+}
+
+void NoxTabWidget::toggleActive() {
+	const int tab = previousTab();
+	if(tab >= 0) {
+		setCurrentIndex(tab);
+	}
 }
 
 NoxTabBar* NoxTabWidget::bar() const {

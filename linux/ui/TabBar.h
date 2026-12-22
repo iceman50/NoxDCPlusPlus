@@ -27,6 +27,9 @@
 
 #pragma once
 
+#include <QList>
+#include <QPoint>
+#include <QPointer>
 #include <QProxyStyle>
 #include <QTabBar>
 #include <QTabWidget>
@@ -88,6 +91,9 @@ public:
 	static QRect closeRectOn(const QRect& tab, bool buttonStyle);
 	/** The tab whose close button is at this point, or -1. */
 	int closeAt(const QPoint& position) const;
+	/** The tab that is in front was clicked (pressed and let go in the same place, not dragged), and the setting "Toggle window
+	 * when selecting an active tab" is on. */
+	Q_SIGNAL void activeTabClicked();
 	/** The pointer is on the close button of this tab, or the button is held down. */
 	bool closeHot(int index) const { return index >= 0 && hotClose == index; }
 	bool closePushed(int index) const { return index >= 0 && pushedClose == index; }
@@ -110,6 +116,9 @@ private:
 	int hotClose = -1;
 	int pushedClose = -1;
 	int middleTab = -1;
+	/** Where the left button went down on the tab in front (a click on it toggles); null when it went down elsewhere. */
+	QPoint pressedOnCurrent;
+	bool pressedCurrent = false;
 };
 
 /** A tab widget with the tab bar above. */
@@ -120,6 +129,17 @@ public:
 	explicit NoxTabWidget(QWidget* parent = nullptr);
 
 	NoxTabBar* bar() const;
+
+	/** The tab that was in front before this one (the most recent that is still there), or -1. */
+	int previousTab() const;
+
+private:
+	void remember(int index);
+	/** Puts the tab in front that was before the one that is: what a click on the tab in front does with the setting on. */
+	void toggleActive();
+
+	/** The pages, the one in front first, then the ones that were in front before, most recent first. */
+	QList<QPointer<QWidget>> recent;
 };
 
 /** Draws the tabs of a NoxTabBar (and the mark, with standard tabs). */

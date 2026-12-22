@@ -28,6 +28,8 @@ class QWidget;
 
 namespace nox {
 
+class ChatInput;
+
 class ChatView;
 
 class RichTextEditorDialog : public QDialog {
@@ -42,6 +44,15 @@ public:
 
 	/** The text as it was when "Use" was clicked. */
 	QString text() const { return acceptedText; }
+
+	/** Where the text goes when the button is clicked, for a chat that sends it itself: false, with the reason, keeps the editor
+	open with the draft. Without one the editor only hands the text back (text()). */
+	using SendHandler = std::function<bool (const QString& text, QString& reason)>;
+	void setSendHandler(SendHandler handler) { sender = std::move(handler); }
+
+	/** The "RTF..." button of a chat: opens the editor with what is typed in `input` (without the /rtf), and sends what the user
+	finishes with, through `send`. What was typed is taken out of the box once it is sent. False when the editor was canceled. */
+	static bool editAndSend(QWidget* parent, ChatInput* input, const QString& hubUrl, const QString& recipientCid, SendHandler send);
 
 	/** What the dialog asks and says: a file to attach (empty when canceled), and a problem with an attachment. The real ones
 	are the system's dialogs; the self-test puts its own. */
@@ -87,6 +98,7 @@ private:
 	QLabel* validation;
 	QPushButton* use;
 	QString acceptedText;
+	SendHandler sender;
 	bool ready = false;
 };
 

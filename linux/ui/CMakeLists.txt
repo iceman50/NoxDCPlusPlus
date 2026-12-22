@@ -3,9 +3,9 @@
 # nox-qt, the desktop interface for Linux: Qt 6 Widgets, with the core in the same process. Built when Qt 6 is
 # installed (Debian: qt6-base-dev); otherwise this folder is skipped and the daemon is the only program.
 
-find_package(Qt6 6.2 COMPONENTS Widgets Network QUIET)
+find_package(Qt6 6.2 COMPONENTS Widgets Network DBus QUIET)
 if(NOT Qt6_FOUND)
-    message(STATUS "Qt 6 Widgets and Network not found (qt6-base-dev): nox-qt, the desktop interface, is not built")
+    message(STATUS "Qt 6 Widgets, Network and DBus not found (qt6-base-dev): nox-qt, the desktop interface, is not built")
     return()
 endif()
 message(STATUS "Qt ${Qt6_VERSION} found: building nox-qt, the desktop interface")
@@ -50,6 +50,7 @@ file(GLOB frame_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/frames/*.
 
 add_executable(nox-qt
     main.cpp
+    $<TARGET_OBJECTS:nox_version_app>
     ChatCommands.cpp
     ChatConvert.cpp
     ChatMarkup.cpp
@@ -81,7 +82,8 @@ add_executable(nox-qt
     PrivateSendSource.h
     AboutDialog.cpp
     AboutDialog.h
-    Smoke.cpp
+    SessionLock.cpp
+    SessionLock.h
     SplashWindow.cpp
     SplashWindow.h
     SystemStats.cpp
@@ -107,7 +109,15 @@ add_executable(nox-qt
     "${flags_qrc}"
     "${help_texts}"
     "${help_pages_data}")
-target_link_libraries(nox-qt PRIVATE nox_core Qt6::Widgets Qt6::Network)
+# The self-test (--smoke, --smoke-frames, --smoke-settings), which tests/ui_smoke.py drives. It is part of the program but
+# lives in linux/tests/ui, so that the sources of the interface carry no test code. It reaches the windows by their headers
+# in frames/ (the other folders are on the include path of the target already).
+get_filename_component(smoke_dir "${CMAKE_CURRENT_SOURCE_DIR}/../tests/ui" ABSOLUTE)
+set(smoke_sources "${smoke_dir}/Smoke.cpp" "${smoke_dir}/FramesSmoke.cpp" "${smoke_dir}/SettingsSmoke.cpp")
+target_sources(nox-qt PRIVATE ${smoke_sources} "${smoke_dir}/Smoke.h" "${smoke_dir}/FramesSmoke.h" "${smoke_dir}/SettingsSmoke.h")
+set_source_files_properties(${smoke_sources} PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/frames")
+target_include_directories(nox-qt PRIVATE "${smoke_dir}")
+target_link_libraries(nox-qt PRIVATE nox_core Qt6::Widgets Qt6::Network Qt6::DBus)
 # The themes and packs it finds next to itself.
 add_dependencies(nox-qt nox_data_files)
 target_include_directories(nox-qt PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/settings" "${CMAKE_CURRENT_SOURCE_DIR}/theme")

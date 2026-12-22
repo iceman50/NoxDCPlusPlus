@@ -24,6 +24,7 @@ namespace nox {
 
 class HubWidget;
 class MainWindow;
+class PmWidget;
 
 struct SmokeOptions {
 	QString hub;
@@ -43,6 +44,9 @@ struct SmokeOptions {
 	QString listNick, listPick, listGet, listTo;
 	qint64 listSize = -1;
 	bool listBrowse = false;
+	/** The RTF... button, in the chat of the hub (or in the private chat with `peer`): once the button is there, a draft is
+	typed in the box, the editor is opened with it, `rtf` is put in as the text and sent, and the step waits until the chat shows it. */
+	QString rtf;
 	QString shotPath;
 	/** With the private chat and the user menu shown, as two more pictures: <prefix>-pm.png and <prefix>-menu.png. */
 	QString extraShotPrefix;
@@ -67,6 +71,10 @@ private:
 	void checkMenu();
 	/** The file list steps; true when they are done. */
 	bool pollList();
+	/** The step of the RTF... button; true when it is done. */
+	bool pollRtf(PmWidget* chat);
+	/** Fills in the editor that the button opened, and sends. */
+	void driveRichEditor();
 
 	QJsonObject listReport;
 	QString listCid;
@@ -76,6 +84,10 @@ private:
 	bool listAsked = false;
 
 	QJsonObject menuReport;
+	QJsonObject rtfReport;
+	int rtfStage = 0;
+	int rtfTries = 0;
+	bool rtfBusy = false;
 
 	MainWindow* window;
 	SmokeOptions options;

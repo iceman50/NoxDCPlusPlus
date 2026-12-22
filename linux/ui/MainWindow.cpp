@@ -10,15 +10,18 @@
 #include "MainWindow.h"
 
 #include "AboutDialog.h"
+#include "ChatInput.h"
 #include "Core.h"
 #include "Convert.h"
 #include "CoreHost.h"
 #include "GeoIpUpdate.h"
 #include "Limiter.h"
 #include "LockPanel.h"
+#include "LinkActions.h"
 #include "LockPassword.h"
 #include "MainToolBar.h"
 #include "Notifications.h"
+#include "SessionLock.h"
 #include "Tray.h"
 #include "frames/ADLSearchFrame.h"
 #include "frames/AboutConfigFrame.h"
@@ -75,6 +78,7 @@
 #include <QScopeGuard>
 #include <QStackedWidget>
 #include <QWindowStateChangeEvent>
+#include <QDBusConnection>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QFileDialog>
@@ -385,6 +389,10 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	initTray();
 	initToolbar();
 
+	sessionLock = new SessionLock(this);
+	connect(sessionLock, &SessionLock::lockedChanged, this, &MainWindow::computerLocked);
+	sessionLock->start(QDBusConnection::sessionBus());
+
 	// The shortcuts of the menus work while the menu bar is hidden (it is a setting): the window has the actions, too.
 	for(auto* menu: menuBar()->findChildren<QMenu*>()) {
 		for(auto* action: menu->actions()) {
@@ -401,6 +409,11 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	QSettings settings(settingsPath(), QSettings::IniFormat);
 	restoreGeometry(settings.value(QStringLiteral("geometry")).toByteArray());
 	restoreState(settings.value(QStringLiteral("windowState")).toByteArray());
+	// The size of the text of the chats (Ctrl and the wheel of the mouse in a chat) is kept for the next start.
+	Appearance::instance().setChatZoom(settings.value(QStringLiteral("chatZoom"), 100).toInt());
+	connect(&Appearance::instance(), &Appearance::chatZoomChanged, this, [this](int percent) {
+		QSettings(settingsPath(), QSettings::IniFormat).setValue(QStringLiteral("chatZoom"), percent);
+	});
 
 	// What the View menu chose is a setting (as in the Windows program), not part of the saved state of the window.
 	auto* manager = dcpp::SettingsManager::getInstance();
@@ -866,6 +879,10 @@ void MainWindow::showPrivate(HubWidget* source, const PmEvent& event) {
 			return;
 		}
 		opened = true;
+		// A window that a message opened comes to the front, unless the settings keep new private chats in the background.
+		if(!dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::POPUNDER_PM)) {
+			tabs->setCurrentWidget(chat);
+		}
 	}
 	chat->add(event);
 	// A window opened by a message that came through a hub answers once with the away message.
@@ -1340,7 +1357,8 @@ void MainWindow::openLink(const QUrl& url, const QString& hub) {
 	} else if(scheme == QLatin1String("magnet")) {
 		openMagnet(url.toString(QUrl::FullyEncoded), hub);
 	} else {
-		QDesktopServices::openUrl(url);
+		// A web page, a mail address, the scheme of another program: opened as the whitelist of the settings says, or after a question.
+		openExternal(this, url);
 	}
 }
 
@@ -1396,10 +1414,27 @@ QString MainWindow::statusText() const {
 	return messageCell->text();
 }
 
+namespace {
+/** How many of the last messages the tool tip of the status bar lists. */
+constexpr qsizetype statusHistorySize = 10;
+}
+
 void MainWindow::setStatusText(const QString& text, qint64 time) {
 	// The status bar of the Windows program shows the last message with the time it was said.
 	const auto at = time > 0 ? time : static_cast<qint64>(::time(nullptr));
-	messageCell->setText(QStringLiteral("[") + qs(dcpp::Util::getShortTimeString(static_cast<time_t>(at))) + QStringLiteral("] ") + text);
+	const auto line = QStringLiteral("[") + qs(dcpp::Util::getShortTimeString(static_cast<time_t>(at))) + QStringLiteral("] ") + text;
+	messageCell->setText(line);
+	// The tool tip of the cell lists the messages before this one too (and shows one that is cut off whole).
+	statusLines.push_back(line);
+	while(statusLines.size() > statusHistorySize) {
+		statusLines.removeFirst();
+	}
+	QStringList shown;
+	for(const auto& said: statusLines) {
+		shown.push_back(said.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>")));
+	}
+	// Always rich text (a message with a "<" in it, escaped, would otherwise show the escape), which Qt also wraps.
+	messageCell->setToolTip(QStringLiteral("<div>") + shown.join(QStringLiteral("<br>")) + QStringLiteral("</div>"));
 }
 
 void MainWindow::showPage(QWidget* page) {
@@ -1805,6 +1840,8 @@ void MainWindow::openSettingsPage(const QString& page) {
 		}
 		updateTrayVisibility();
 		reloadThemes();
+		// The message boxes are as tall as the settings say.
+		ChatInput::refreshAll();
 		// The Experimental window shows what the dialog changed.
 		for(auto* frame: frames()) {
 			if(auto* experimental = qobject_cast<ExperimentalFrame*>(frame)) {
@@ -2559,6 +2596,13 @@ void MainWindow::initTray() {
 	connect(tray, &Tray::doubleClicked, this, &MainWindow::restoreFromTray);
 	connect(tray, &Tray::menuAboutToShow, this, &MainWindow::fillTrayMenu);
 	connect(tray, &Tray::balloonDone, this, &MainWindow::updateTrayVisibility);
+	// The desktop lost its tray (a panel that does not start again, a session that came back without one) while the window
+	// is hidden for the icon: nothing could bring the window back but ending the program, so it is shown.
+	connect(tray, &Tray::unreachable, this, [this] {
+		if(inTray) {
+			restoreFromTray();
+		}
+	});
 	// What was said of a private message that came while the program was away shows until the program is looked at.
 	connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
 		if(state == Qt::ApplicationActive) {
@@ -2574,6 +2618,19 @@ void MainWindow::initTray() {
 void MainWindow::updateTrayVisibility() {
 	if(tray) {
 		tray->setVisible(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::ALWAYS_TRAY) || inTray);
+	}
+}
+
+void MainWindow::computerLocked(bool locked) {
+	if(locked) {
+		if(!awayForLock && dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::AWAY_COMP_LOCK)) {
+			awayForLock = true;
+			dcpp::Util::incAway();
+		}
+	} else if(awayForLock) {
+		// Whatever the setting says now: what the lock raised is lowered, or the program would stay away.
+		awayForLock = false;
+		dcpp::Util::decAway();
 	}
 }
 

@@ -16,6 +16,7 @@
 #include "Convert.h"
 #include "LinkActions.h"
 #include "PrivateChats.h"
+#include "RichTextEditorDialog.h"
 #include "UserActions.h"
 #include "UserCommands.h"
 #include "UserMenu.h"
@@ -48,6 +49,16 @@ PmWidget::PmWidget(const QString& cid, const QString& hub, const QString& nick, 
 	header->setTextFormat(Qt::PlainText);
 	header->setWordWrap(true);
 	chat = new ChatView(this);
+	// A double click on the name of the other user: their file list, as the setting says (the other choices of it are
+	// about a hub, where the user is among others).
+	chat->setNickHandler([this](const QString&) {
+		const int action = dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::USER_DOUBLE_CLICK);
+		if(action != dcpp::SettingsManager::USER_DOUBLE_CLICK_GET_LIST && action != dcpp::SettingsManager::USER_DOUBLE_CLICK_BROWSE_LIST) {
+			return false;
+		}
+		useractions::getList(userCid, hubUrl, action == dcpp::SettingsManager::USER_DOUBLE_CLICK_BROWSE_LIST);
+		return true;
+	});
 	// The window starts with the last lines of the log of the chat.
 	chat->addLogTail(PrivateChats::logPath(cid, nick, hub), dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::PM_LAST_LOG_LINES));
 	chat->setMenuFiller([this](QMenu* menu) {
@@ -76,17 +87,27 @@ PmWidget::PmWidget(const QString& cid, const QString& hub, const QString& nick, 
 	layout->setContentsMargins(6, 6, 6, 6);
 	layout->addLayout(top);
 	layout->addWidget(chat, 1);
-	layout->addWidget(input);
+	// The box, and the button of the editor of rich text (there while the user can be sent RTF0), as in the Windows program.
+	rtfButton = new QPushButton(tr("RTF..."), this);
+	rtfButton->setObjectName(QStringLiteral("rtfButton"));
+	rtfButton->setToolTip(tr("Writes a message with formatting (ADC RTF0, CommonMark) in an editor with buttons for bold, lists, tables and attachments, and a preview."));
+	rtfButton->setVisible(false);
+	auto* inputRow = new QHBoxLayout;
+	inputRow->setContentsMargins(0, 0, 0, 0);
+	inputRow->addWidget(input, 1);
+	inputRow->addWidget(rtfButton, 0, Qt::AlignBottom);
+	layout->addLayout(inputRow);
 
-	connect(input, &QLineEdit::returnPressed, this, &PmWidget::onReturn);
+	connect(input, &ChatInput::returnPressed, this, &PmWidget::onReturn);
 	typingTimer = new QTimer(this);
 	typingTimer->setSingleShot(true);
 	connect(typingTimer, &QTimer::timeout, this, [this] { updateTyping(false); });
-	connect(input, &QLineEdit::textEdited, this, [this] { updateTyping(); });
+	connect(input, &ChatInput::textEdited, this, [this] { updateTyping(); });
 	input->installEventFilter(this);
 	connect(chat, &QTextBrowser::anchorClicked, this, &PmWidget::linkActivated);
 	connect(directButton, &QPushButton::clicked, this, &PmWidget::openDirect);
 	connect(sendButton, &QPushButton::clicked, this, &PmWidget::requestPrivateSend);
+	connect(rtfButton, &QPushButton::clicked, this, &PmWidget::openRichEditor);
 
 	// Who is online, and where, changes without a signal that reaches here: look now and then.
 	timer = new QTimer(this);
@@ -158,6 +179,7 @@ void PmWidget::refresh() {
 	directButton->setEnabled(info.online && !info.direct && directAttemptStarted == 0);
 	// The window also sets up the approval of the contact, so it is there before a channel is.
 	sendButton->setVisible(privateSendReady());
+	rtfButton->setVisible(info.online && PrivateChats::richTextAvailable(userCid, info.hub.isEmpty() ? hubUrl : info.hub, info.direct));
 	header->setText(userNick + QLatin1Char('\n') + summary());
 	if(before.online != info.online || before.direct != info.direct || before.nick != info.nick) {
 		Q_EMIT changed();
@@ -477,6 +499,21 @@ void PmWidget::onReturn() {
 	if(!deliverText(text, thirdPerson, fromCommand)) {
 		input->setText(line);
 	}
+}
+
+void PmWidget::openRichEditor() {
+	// Hidden is what the button was made: it is not shown while its tab is behind another one.
+	if(rtfButton->isHidden()) {
+		return;
+	}
+	RichTextEditorDialog::editAndSend(this, input, info.hub.isEmpty() ? hubUrl : info.hub, userCid, [this](const QString& text, QString& reason) {
+		const auto now = PrivateChats::peer(userCid, hubUrl);
+		if(!now.online && !now.direct) {
+			reason = tr("User offline: The message cannot be delivered because the user is offline.");
+			return false;
+		}
+		return PrivateChats::sendRich(userCid, hubUrl, text, reason);
+	});
 }
 
 bool PmWidget::deliverRichText(const QString& text) {

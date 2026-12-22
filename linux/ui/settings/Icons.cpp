@@ -70,6 +70,18 @@ QIcon resIcon(const char* name) {
 	return icon;
 }
 
+QIcon programIcon(const char* name) {
+	static QHash<QString, QIcon> made;
+	const auto base = QString::fromLatin1(name);
+	const auto found = made.constFind(base);
+	if(found != made.constEnd()) {
+		return found.value();
+	}
+	const auto icon = IconPacks::fromFile(QStringLiteral(":/ico/") + base + QStringLiteral(".ico"));
+	made.insert(base, icon);
+	return icon;
+}
+
 QIcon userIcon(bool bot, bool away, bool noConnect, bool noSlot, bool op) {
 	static Made<int> made;
 	const int key = (bot ? 1 : 0) | (away ? 2 : 0) | (noConnect ? 4 : 0) | (noSlot ? 8 : 0) | (op ? 16 : 0);

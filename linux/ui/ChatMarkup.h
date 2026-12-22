@@ -32,10 +32,15 @@
 #include <QColor>
 #include <QFont>
 #include <QImage>
+#include <QTextFormat>
 
 class QTextCursor;
 
 namespace nox {
+
+/** The property of a character format that marks the name of another user in a message of a chat (the span "nick": the
+name with its <> or its star), so that a double click on it can find the user. */
+constexpr int nickFormatProperty = QTextFormat::UserProperty + 1;
 
 struct MarkupOptions {
 	/** What text looks like where nothing says otherwise: the view's font, the color of its text and of its ground. */
@@ -53,6 +58,9 @@ struct MarkupOptions {
 	std::function<QImage (const std::string& uri, const std::string& hubUrl)> media;
 	/** Whether the links can be clicked (CLICKABLE_CHAT_LINKS). */
 	bool links = true;
+	/** How large the text is drawn compared with the fonts it asks for, in percent; the emoticons and icons in a line go
+	 * with it. 100 draws what the settings say. */
+	int zoom = 100;
 };
 
 /** Puts the markup into the document at the cursor, the cursor after it. */

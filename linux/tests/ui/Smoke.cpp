@@ -11,10 +11,14 @@
 
 #include "HubWidget.h"
 #include "MainWindow.h"
+#include "ChatInput.h"
 #include "PmWidget.h"
+#include "RichTextEditorDialog.h"
 #include "UserActions.h"
 #include "UserModel.h"
 #include "frames/FileListFrame.h"
+
+#include <dcpp/settings/SettingsManager.h>
 
 #include <cstdio>
 #include <memory>
@@ -28,8 +32,11 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
 #include <QMenu>
 #include <QPixmap>
+#include <QPlainTextEdit>
+#include <QPushButton>
 #include <QTreeView>
 
 namespace nox {
@@ -43,12 +50,14 @@ Smoke::Smoke(MainWindow* window, const SmokeOptions& options, QObject* parent) :
 
 void Smoke::start() {
 	clock.start();
+	// A message that opens a chat is read at once when the chat comes to the front; the steps look at an unread one.
+	dcpp::SettingsManager::getInstance()->set(dcpp::SettingsManager::POPUNDER_PM, true);
 	hub = window->openHub(options.hub);
 	timer.start();
 }
 
 void Smoke::poll() {
-	if(finishing) {
+	if(finishing || rtfBusy) {
 		return;
 	}
 	if(!hub) {
@@ -156,6 +165,9 @@ void Smoke::poll() {
 			chat->typeText(options.type);
 			return;
 		}
+		if(!options.rtf.isEmpty() && !pollRtf(chat)) {
+			return;
+		}
 		if(!options.listNick.isEmpty() && !pollList()) {
 			return;
 		}
@@ -167,6 +179,56 @@ void Smoke::poll() {
 		return;
 	}
 	finish(true, QString());
+}
+
+bool Smoke::pollRtf(PmWidget* chat) {
+	const bool inChat = !options.peer.isEmpty();
+	if(inChat && !chat) {
+		return false;
+	}
+	QPushButton* button = inChat ? chat->richTextButton() : hub->richTextButton();
+	ChatInput* input = inChat ? chat->inputBox() : hub->inputBox();
+	if(rtfStage == 0) {
+		// The button is there once the hub (or the user) is known to take RTF0.
+		if(button->isHidden()) {
+			return false;
+		}
+		rtfReport[QStringLiteral("button")] = true;
+		rtfReport[QStringLiteral("buttonText")] = button->text();
+		input->setText(QStringLiteral("/rtf draft kept"));
+		rtfStage = 1;
+		rtfBusy = true;
+		QTimer::singleShot(100, this, &Smoke::driveRichEditor);
+		button->click();
+		rtfBusy = false;
+		rtfReport[QStringLiteral("inputAfter")] = input->text();
+		return false;
+	}
+	// What the editor sent comes back through the hub, as the chat shows it (the Markdown is made into the formatting).
+	const auto& shown = inChat ? chat->chatText() : hub->chatText();
+	return shown.contains(QStringLiteral("rtfbold"));
+}
+
+void Smoke::driveRichEditor() {
+	auto* dialog = qobject_cast<RichTextEditorDialog*>(QApplication::activeModalWidget());
+	if(!dialog) {
+		if(++rtfTries < 50) {
+			QTimer::singleShot(100, this, &Smoke::driveRichEditor);
+		}
+		return;
+	}
+	rtfReport[QStringLiteral("editor")] = true;
+	rtfReport[QStringLiteral("initialText")] = dialog->sourceEdit()->toPlainText();
+	rtfReport[QStringLiteral("sendCaption")] = dialog->useButton()->text();
+	dialog->sourceEdit()->setPlainText(options.rtf);
+	rtfReport[QStringLiteral("ready")] = dialog->isReady();
+	rtfReport[QStringLiteral("validation")] = dialog->validationLabel()->text();
+	dialog->useText();
+	rtfReport[QStringLiteral("accepted")] = dialog->result() == QDialog::Accepted;
+	if(dialog->result() != QDialog::Accepted) {
+		rtfReport[QStringLiteral("afterSend")] = dialog->validationLabel()->text();
+		dialog->reject();
+	}
 }
 
 bool Smoke::pollList() {
@@ -332,6 +394,7 @@ void Smoke::finish(bool ok, const QString& why) {
 		report[QStringLiteral("hubs")] = open;
 		if(hub) {
 			report[QStringLiteral("hubName")] = hub->title();
+			report[QStringLiteral("rtfButtonVisible")] = !hub->richTextButton()->isHidden();
 			report[QStringLiteral("state")] = static_cast<int>(hub->session()->state());
 			report[QStringLiteral("summary")] = hub->summary();
 			report[QStringLiteral("encryption")] = hub->session()->encryption();
@@ -370,6 +433,7 @@ void Smoke::finish(bool ok, const QString& why) {
 			chat[QStringLiteral("typingEvents")] = each->typingEvents();
 			chat[QStringLiteral("seenEvents")] = each->seenEvents();
 			chat[QStringLiteral("summary")] = each->summary();
+			chat[QStringLiteral("rtfButtonVisible")] = !each->richTextButton()->isHidden();
 			chat[QStringLiteral("chat")] = QJsonArray::fromStringList(each->chatText().split(QLatin1Char('\n')));
 			chats.append(chat);
 		}
@@ -378,6 +442,7 @@ void Smoke::finish(bool ok, const QString& why) {
 		report[QStringLiteral("balloons")] = QJsonArray::fromStringList(window->balloons());
 		report[QStringLiteral("hubsText")] = window->hubsText();
 		report[QStringLiteral("menu")] = menuReport;
+		report[QStringLiteral("rtf")] = rtfReport;
 		report[QStringLiteral("fileList")] = listReport;
 		report[QStringLiteral("log")] = QJsonArray::fromStringList(window->logText().split(QLatin1Char('\n')));
 

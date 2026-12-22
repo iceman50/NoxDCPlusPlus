@@ -25,8 +25,8 @@
 #include "SplashWindow.h"
 #include "UserStyle.h"
 #include "settings/Icons.h"
-#include "frames/FramesSmoke.h"
-#include "settings/SettingsSmoke.h"
+#include "FramesSmoke.h"
+#include "SettingsSmoke.h"
 
 #include <csignal>
 #include <cstdio>
@@ -169,6 +169,7 @@ int main(int argc, char** argv) {
 	const QCommandLineOption smokeListGet(QStringLiteral("smoke-list-get"), QString(), QStringLiteral("name"));
 	const QCommandLineOption smokeListTo(QStringLiteral("smoke-list-to"), QString(), QStringLiteral("folder"));
 	const QCommandLineOption smokeListSize(QStringLiteral("smoke-list-size"), QString(), QStringLiteral("bytes"), QStringLiteral("-1"));
+	const QCommandLineOption smokeRtf(QStringLiteral("smoke-rtf"), QString(), QStringLiteral("text"));
 	const QCommandLineOption smokeShot(QStringLiteral("smoke-shot"), QString(), QStringLiteral("file"));
 	const QCommandLineOption smokeShotExtra(QStringLiteral("smoke-shot-extra"), QString(), QStringLiteral("prefix"));
 	const QCommandLineOption smokeReport(QStringLiteral("smoke-report"), QString(), QStringLiteral("file"));
@@ -180,7 +181,7 @@ int main(int argc, char** argv) {
 	const QCommandLineOption smokeFramesHub(QStringLiteral("smoke-frames-hub"), QString(), QStringLiteral("address"));
 	const QCommandLineOption smokeGeoUrl(QStringLiteral("smoke-geo-url"), QString(), QStringLiteral("address"));
 	const QCommandLineOption smokeImportAuto(QStringLiteral("smoke-import-auto"));
-	for(const auto* option: { &smokeImportAuto, &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeGeoUrl, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
+	for(const auto* option: { &smokeImportAuto, &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeGeoUrl, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeRtf, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
 		parser.addOption(*option);
 	}
 	parser.process(app);
@@ -354,6 +355,7 @@ int main(int argc, char** argv) {
 		options.listGet = parser.value(smokeListGet);
 		options.listTo = parser.value(smokeListTo);
 		options.listSize = parser.value(smokeListSize).toLongLong();
+		options.rtf = parser.value(smokeRtf);
 		options.lingerSeconds = parser.value(smokeLinger).toInt();
 		options.minUsers = parser.value(smokeUsers).toInt();
 		options.shotPath = parser.value(smokeShot);

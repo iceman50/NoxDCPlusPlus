@@ -59,11 +59,24 @@ double luminance(const QColor& color) {
 	return (0.2126 * color.red() + 0.7152 * color.green() + 0.0722 * color.blue()) / 255.0;
 }
 
+/** `font` at `zoom` percent of its size. */
+QFont zoomedFont(QFont font, int zoom) {
+	if(zoom == 100) {
+		return font;
+	}
+	if(font.pointSizeF() > 0) {
+		font.setPointSizeF(std::max(1.0, font.pointSizeF() * zoom / 100.0));
+	} else if(font.pixelSize() > 0) {
+		font.setPixelSize(std::max(1, static_cast<int>(std::lround(font.pixelSize() * zoom / 100.0))));
+	}
+	return font;
+}
+
 class Parser : public SimpleXMLReader::CallBack {
 public:
-	Parser(QTextCursor& cursor, const MarkupOptions& options) : cursor(cursor), options(options) {
+	Parser(QTextCursor& cursor, const MarkupOptions& options) : cursor(cursor), options(options), baseFont(zoomedFont(options.font, options.zoom)) {
 		Context base;
-		base.format.setFont(options.font);
+		base.format.setFont(baseFont);
 		base.format.setForeground(options.text);
 		contexts.push_back(std::move(base));
 	}
@@ -93,7 +106,7 @@ public:
 			const auto image = options.emoticon ? options.emoticon(emoticon, size) : QImage();
 			const bool rendered = !image.isNull();
 			if(rendered) {
-				insertImage(image, QStringLiteral("nox-emoticon:") + qs(emoticon) + QLatin1Char('/') + QString::number(size), size);
+				insertImage(image, QStringLiteral("nox-emoticon:") + qs(emoticon) + QLatin1Char('/') + QString::number(size), zoomed(size));
 			}
 			if(!simple) {
 				emoticonSuppressions.push_back(rendered);
@@ -105,7 +118,7 @@ public:
 		if(name == "resourceicon") {
 			const auto icon = options.icon ? options.icon(getAttrib(attribs, "id", 0), 16) : QImage();
 			if(!icon.isNull()) {
-				insertImage(icon, QStringLiteral("nox-icon:") + qs(getAttrib(attribs, "id", 0)), 16);
+				insertImage(icon, QStringLiteral("nox-icon:") + qs(getAttrib(attribs, "id", 0)), zoomed(16));
 			}
 			return;
 		}
@@ -127,6 +140,9 @@ public:
 		context.timestampIconPending = semanticId == "messageTimestamp" || semanticId == "ownMessageTimestamp";
 
 		const bool preserveConfiguredColor = applySemanticStyle(context, semanticId);
+		if(semanticId == "nick") {
+			context.format.setProperty(nickFormatProperty, true);
+		}
 
 		if(semanticId == "rtfTable") {
 			startTable(std::clamp(std::max(1, Util::toInt(getAttrib(attribs, "columns", 0))), 1, 32));
@@ -265,8 +281,15 @@ private:
 		bool timestampIconPending = false;
 	};
 
+	/** A size in pixels (of a picture in the line) at the zoom of the options. */
+	int zoomed(int pixels) const {
+		return std::max(1, static_cast<int>(std::lround(pixels * options.zoom / 100.0)));
+	}
+
 	QTextCursor& cursor;
 	const MarkupOptions& options;
+	/** The font of the view at the zoom: what the text is where nothing says otherwise. */
+	QFont baseFont;
 	std::vector<Context> contexts;
 	unsigned suppressDepth = 0;
 	std::vector<bool> emoticonSuppressions, mediaSuppressions;
@@ -305,7 +328,7 @@ private:
 
 	void setFontSetting(Context& context, const string& setting) {
 		// A font replaces the weight, the slant and the effects of what was there.
-		context.format.setFont(fontOfSetting(qs(setting)));
+		context.format.setFont(zoomedFont(fontOfSetting(qs(setting)), options.zoom));
 		context.format.setVerticalAlignment(QTextCharFormat::AlignNormal);
 		context.format.setBaselineOffset(0);
 		context.format.clearProperty(QTextFormat::TextOutline);
@@ -382,7 +405,7 @@ private:
 		} else if(id.compare(0, 10, "rtfHeading") == 0 && id.size() == 11 && id[10] >= '1' && id[10] <= '6') {
 			context.format.setFontWeight(QFont::Bold);
 			static const int percentages[] = { 0, 160, 145, 130, 120, 110, 100 };
-			const auto size = context.format.fontPointSize() > 0 ? context.format.fontPointSize() : options.font.pointSizeF();
+			const auto size = context.format.fontPointSize() > 0 ? context.format.fontPointSize() : baseFont.pointSizeF();
 			context.format.setFontPointSize(std::max(1.0, size * percentages[id[10] - '0'] / 100.0));
 		}
 		// A theme is the last word, including colors that are meant to be subtle.
