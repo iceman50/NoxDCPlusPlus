@@ -180,8 +180,9 @@ int main(int argc, char** argv) {
 	const QCommandLineOption smokeWindows(QStringLiteral("smoke-windows"), QString(), QStringLiteral("windows"));
 	const QCommandLineOption smokeFramesHub(QStringLiteral("smoke-frames-hub"), QString(), QStringLiteral("address"));
 	const QCommandLineOption smokeGeoUrl(QStringLiteral("smoke-geo-url"), QString(), QStringLiteral("address"));
+	const QCommandLineOption smokePlugin(QStringLiteral("smoke-plugin"), QString(), QStringLiteral("package"));
 	const QCommandLineOption smokeImportAuto(QStringLiteral("smoke-import-auto"));
-	for(const auto* option: { &smokeImportAuto, &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeGeoUrl, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeRtf, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
+	for(const auto* option: { &smokeImportAuto, &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeGeoUrl, &smokePlugin, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeRtf, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
 		parser.addOption(*option);
 	}
 	parser.process(app);
@@ -334,6 +335,7 @@ int main(int argc, char** argv) {
 		frameOptions.hubList = parser.value(smokeHubList);
 		frameOptions.hub = parser.value(smokeFramesHub);
 		frameOptions.geoServer = parser.value(smokeGeoUrl);
+		frameOptions.plugin = parser.value(smokePlugin);
 		settingsResult = nox::runFramesSmoke(window, parser.value(smokeFrames), frameOptions);
 	}
 

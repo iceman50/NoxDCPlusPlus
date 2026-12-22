@@ -85,8 +85,7 @@ public:
 	/** Open Settings on the page of this type. */
 	void openSettings(const std::type_info& page);
 
-	static void addPluginCommand(const string& guid, const tstring& text, function<void ()> command, const tstring& icon);
-	static void removePluginCommand(const string& guid, const tstring& text);
+	/** Build the Plugins menu again (the plugins or their menu items changed). */
 	void refreshPluginMenu();
 
 	/** show a balloon popup. refer to the dwt::Notification::addMessage doc for info about parameters. */
@@ -140,7 +139,6 @@ private:
 		tstring homepage;
 		tstring bugs;
 		tstring community;
-		tstring pluginrepo;
 	} links;
 
 	enum {
@@ -165,11 +163,6 @@ private:
 	ViewIndexes viewIndexes; /// indexes of menu commands of the "View" menu that open static windows
 
 	bool tray_pm;
-
-	/* sorted list of plugin commands. static because they may be added before the window has
-	actually been created.
-	plugin GUID -> { command name -> pair<callback, icon path> } */
-	static unordered_map<string, map<tstring, pair<function<void ()>, tstring>, noCaseStringLess>> pluginCommands;
 
 	GeoIPUpdate geoUpdater;
 	HANDLE stopperThread;

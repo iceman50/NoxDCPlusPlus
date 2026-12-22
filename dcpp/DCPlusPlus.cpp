@@ -34,7 +34,6 @@
 #include <dcpp/connection/http/HttpManager.h>
 #include <dcpp/events/LogManager.h>
 #include <dcpp/connectivity/MappingManager.h>
-#include <dcpp/plugins/PluginApiImpl.h>
 #include <dcpp/private_chat/PrivateChatManager.h>
 #include <dcpp/private_chat/MessageOutboxManager.h>
 #include <dcpp/queue/QueueManager.h>
@@ -103,7 +102,6 @@ void startup() {
 	UserMatchManager::newInstance();
 	WindowManager::newInstance();
 	PluginManager::newInstance();
-	PluginApiImpl::init();
 
 	// Created here, started in load() once the settings are known. Nothing listens until then.
 	web::WebServerManager::newInstance();
@@ -219,8 +217,10 @@ void shutdown() {
 	ClientManager::getInstance()->saveUsers();
 	SettingsManager::getInstance()->save();
 
-	PluginApiImpl::shutdown();
-	PluginManager::deleteInstance();
+	// A plugin that never came back from a callback may do so while the program ends, and call the manager and return into
+	// the records of its plugin: they stay until the process ends.
+	if(!PluginManager::getInstance()->stuck())
+		PluginManager::deleteInstance();
 	WindowManager::deleteInstance();
 	UserMatchManager::deleteInstance();
 	GeoManager::deleteInstance();

@@ -6,12 +6,13 @@
 # One test per line, named as its source file.
 testbbs
 testchatformat
+testdcapi2api
+testdcapi2package
 testdisplaytext
 testfavoritetabtext
 testgeoip
 testlogmessage
 testpackagecache
-testpluginrepair
 teststatstemplate
 testwebapi
 testwebview

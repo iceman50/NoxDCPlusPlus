@@ -11,6 +11,7 @@
 
 #include "Core.h"
 #include "Convert.h"
+#include "plugins/PluginUiQt.h"
 #include "../common/HostUtil.h"
 
 #include <algorithm>
@@ -121,6 +122,8 @@ bool CoreHost::start(const CoreOptions& options, QString& error,
 	}
 
 	startup();
+	// Plugins that use the interface start in load(): the manager has to know it is there by then.
+	PluginUiQt::init();
 	{
 		// The colors of the bars of the transfers and of the system log have defaults only in the Windows part of the core;
 		// these are the same.

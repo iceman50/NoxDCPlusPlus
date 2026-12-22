@@ -49,8 +49,7 @@ timestamp(time(0)),
 thirdPerson(thirdPerson),
 messageTimestamp(messageTimestamp)
 {
-	/* format the message to plain text and HTML strings before handing them over to plugins for
-	further	processing. */
+	/* format the message to plain text and HTML strings; plugins may style the plain text (not RTF0) below. */
 
 	string tmp;
 	string xmlTmp;
@@ -134,7 +133,6 @@ messageTimestamp(messageTimestamp)
 		if(rich.valid) {
 			htmlMessage += "<span id=\"" + string(ownMessage ? "ownText" : "text") + "\">" +
 				std::move(rich.html) + "</span></span>";
-			PluginManager::getInstance()->onChatDisplay(htmlMessage, from);
 			return;
 		}
 	}
@@ -143,13 +141,10 @@ messageTimestamp(messageTimestamp)
 	Tagger tags(move(tmp));
 	format(tags, xmlTmp, mentionNick);
 
-	// let plugins play with the tag list
-	PluginManager::getInstance()->onChatTags(tags, from);
+	// let plugins style the text and add links (the plugin manager checks what they ask for)
+	PluginManager::getInstance()->decorate(tags, from);
 
 	htmlMessage += "<span id=\"" + string(ownMessage ? "ownText" : "text") + "\">" + tags.merge(xmlTmp) + "</span></span>";
-
-	// forward to plugins
-	PluginManager::getInstance()->onChatDisplay(htmlMessage, from);
 }
 
 namespace { inline bool validSchemeChar(char c, bool first) {

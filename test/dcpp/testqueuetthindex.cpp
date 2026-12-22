@@ -36,6 +36,8 @@
 #include <dcpp/core/version.h>
 #include <dcpp/plugins/PluginManager.h>
 
+#include "pluginprobe.h"
+
 using namespace dcpp;
 
 namespace {
@@ -274,10 +276,11 @@ TEST_F(QueueTTHIndexTest, tracks_additions_after_an_empty_lookup)
 	queue->remove(file);
 }
 
-TEST_F(QueueTTHIndexTest, plugin_priority_changes_notify_persist_and_ignore_stale_objects) {
+TEST_F(QueueTTHIndexTest, plugin_priority_changes_notify_persist_and_ignore_stale_targets) {
 	PluginManager::newInstance();
-	PluginApiImpl::init();
-	struct Cleanup { ~Cleanup() { PluginApiImpl::shutdown(); PluginManager::deleteInstance(); } } cleanup;
+	struct Cleanup { ~Cleanup() { PluginManager::deleteInstance(); } } cleanup;
+	PluginProbe probe(DCAPI2_CAP_QUEUE_READ | DCAPI2_CAP_QUEUE_WRITE);
+	ASSERT_NO_THROW(probe.start());
 	auto manager = QueueManager::getInstance();
 	const auto file = target("plugin-priority.bin");
 	manager->add(file, 4096, makeTTH(77), HintedUser(makeUser(77), "adc://queue-index.example.invalid"));
@@ -286,60 +289,68 @@ TEST_F(QueueTTHIndexTest, plugin_priority_changes_notify_persist_and_ignore_stal
 		void on(StatusUpdated, QueueItem*) noexcept override { ++changes; }
 	} listener;
 	manager->addListener(&listener);
-	auto queue = reinterpret_cast<DCQueuePtr>(PluginManager::getInstance()->getCore()->query_interface(DCINTF_DCPP_QUEUE, 1));
-	auto snapshot = queue->find_download(file.c_str());
-	ASSERT_NE(nullptr, snapshot);
-	snapshot->object = reinterpret_cast<void*>(1); // the API must resolve by target
-	queue->set_priority(snapshot, PRIO_HIGH);
+	const auto host = probe.host;
+	const auto session = probe.session;
+	const auto name = PluginProbe::str(file);
+
+	// A plugin names the item by its target, and sees the priority that the Queue window shows.
+	size_t needed = 0;
+	ASSERT_EQ(DCAPI2_E_BUFFER, host->queue_info(session, name, nullptr, 0, &needed));
+	ASSERT_GT(needed, sizeof(dcapi2_queue_info));
+	std::vector<uint64_t> buffer((needed + 7) / 8);
+	ASSERT_EQ(DCAPI2_OK, host->queue_info(session, name, buffer.data(), buffer.size() * 8, &needed));
+	const auto* info = reinterpret_cast<const dcapi2_queue_info*>(buffer.data());
+	EXPECT_EQ(file, string(info->target.data, info->target.len));
+	EXPECT_NE(static_cast<int32_t>(QueueItem::HIGH), info->priority);   // the test changes it to HIGH next
+	EXPECT_EQ(4096u, info->file_size);
+
+	EXPECT_EQ(DCAPI2_OK, host->queue_set_priority(session, name, QueueItem::HIGH));
 	EXPECT_EQ(1u, listener.changes);
-	EXPECT_EQ(True, queue->pause(snapshot));
-	EXPECT_EQ(False, queue->pause(snapshot));
+	int32_t paused = 1;
+	EXPECT_EQ(DCAPI2_OK, host->queue_pause(session, name, &paused));
+	EXPECT_EQ(1, paused);
+	paused = 0;
+	EXPECT_EQ(DCAPI2_OK, host->queue_pause(session, name, &paused));
+	EXPECT_EQ(0, paused);
 	EXPECT_EQ(3u, listener.changes);
+	// Resuming an item that is not paused changes nothing.
+	paused = 0;
+	EXPECT_EQ(DCAPI2_OK, host->queue_pause(session, name, &paused));
+	EXPECT_EQ(3u, listener.changes);
+	// A value that is no priority is refused before the queue is touched.
+	EXPECT_EQ(DCAPI2_E_ARG, host->queue_set_priority(session, name, 6));
+	EXPECT_EQ(DCAPI2_E_ARG, host->queue_set_priority(session, name, -1));
+	EXPECT_EQ(3u, listener.changes);
+
 	manager->saveQueue(true);
 	const auto saved = File(manager->getQueueFile(), File::READ, File::OPEN).read();
 	EXPECT_NE(string::npos, saved.find("Priority=\"3\"")); // NORMAL on resume
+
 	manager->remove(file);
-	queue->set_priority(snapshot, PRIO_HIGHEST);
-	EXPECT_EQ(False, queue->pause(snapshot));
+	EXPECT_EQ(DCAPI2_E_NOTFOUND, host->queue_set_priority(session, name, QueueItem::HIGHEST));
+	paused = 1;
+	EXPECT_EQ(DCAPI2_E_NOTFOUND, host->queue_pause(session, name, &paused));
+	EXPECT_EQ(DCAPI2_E_NOTFOUND, host->queue_remove(session, name));
 	EXPECT_EQ(3u, listener.changes);
-	queue->release(snapshot);
 	manager->removeListener(&listener);
 }
 
-#ifdef _WIN32
-TEST_F(QueueTTHIndexTest, plugin_shutdown_is_idempotent_and_saves_restart_disable) {
+TEST_F(QueueTTHIndexTest, plugin_without_the_capability_cannot_change_the_queue) {
 	PluginManager::newInstance();
-	PluginApiImpl::init();
-	auto pm = PluginManager::getInstance();
-	pm->loadPlugins({});
-	struct Cleanup {
-		~Cleanup() {
-			PluginManager::getInstance()->unloadPlugins();
-			PluginApiImpl::shutdown();
-			PluginManager::deleteInstance();
-		}
-	} cleanup;
-	std::wstring program(32768, 0);
-	program.resize(GetModuleFileNameW(nullptr, program.data(), static_cast<DWORD>(program.size())));
-	const auto library = (std::filesystem::path(program).parent_path() / "plugin-repair-fixture.dll").u8string();
-	ASSERT_NO_THROW(pm->addPlugin(library));
-	const string id = "{15503cbe-b840-4ab8-bc95-2ebf2646afe7}";
-	struct Counters { uint32_t apiVersion, unloads; };
-	auto counters = static_cast<Counters*>(pm->queryInterface("fixture.interface"));
-	ASSERT_NE(nullptr, counters);
-	pm->disablePlugin(id);
-	pm->unloadPlugins();
-	pm->unloadPlugins();
-	EXPECT_EQ(1u, counters->unloads); // refusal never causes a second call or unload
-	SimpleXML saved;
-	saved.fromXML(File(Util::getPath(Util::PATH_USER_CONFIG) + "Plugins.xml", File::READ, File::OPEN).read());
-	ASSERT_TRUE(saved.findChild("Plugins")); saved.stepIn();
-	ASSERT_TRUE(saved.findChild("Plugin"));
-	EXPECT_EQ(id, saved.getChildAttrib("Guid"));
-	EXPECT_FALSE(saved.getBoolChildAttrib("Enabled"));
-	EXPECT_EQ(nullptr, pm->queryInterface("fixture.interface"));
+	struct Cleanup { ~Cleanup() { PluginManager::deleteInstance(); } } cleanup;
+	PluginProbe probe(DCAPI2_CAP_QUEUE_READ);
+	ASSERT_NO_THROW(probe.start());
+	auto manager = QueueManager::getInstance();
+	const auto file = target("plugin-denied.bin");
+	manager->add(file, 4096, makeTTH(78), HintedUser(makeUser(78), "adc://queue-index.example.invalid"));
+	const auto name = PluginProbe::str(file);
+	EXPECT_EQ(DCAPI2_E_DENIED, probe.host->queue_set_priority(probe.session, name, QueueItem::HIGH));
+	int32_t paused = 1;
+	EXPECT_EQ(DCAPI2_E_DENIED, probe.host->queue_pause(probe.session, name, &paused));
+	EXPECT_EQ(DCAPI2_E_DENIED, probe.host->queue_remove(probe.session, name));
+	EXPECT_EQ(1u, manager->getTargets(makeTTH(78)).size());
+	manager->remove(file);
 }
-#endif
 
 TEST_F(QueueTTHIndexTest, keeps_distinct_tths_isolated)
 {

@@ -245,8 +245,69 @@ if(NOX_TESTS)
     endforeach()
     add_test(NAME core COMMAND nox_core_tests --gtest_fail_if_no_test_linked WORKING_DIRECTORY "${workspace}")
     set_tests_properties(core PROPERTIES TIMEOUT 900)
-    # The daemon on a scratch profile against a fake NMDC hub: accounts, web UI, hub chat, restart, shutdown.
+
+    # What plugins are tried with: the SDK's Hello example, built the way a plugin author builds it (a module that exports only
+    # the three dcapi2_plugin_ functions). Where it is used: the self-test of nox-qt installs it as a package, and the extended
+    # core tests load it as a library.
+    set(hello_source "${NOX_ROOT}/sdk/dcapi2/examples/hello")
+    function(nox_plugin_module target output_name output_dir)
+        add_library(${target} MODULE ${ARGN})
+        target_include_directories(${target} PRIVATE "${NOX_ROOT}/sdk/dcapi2/include" "${NOX_ROOT}/dcpp/plugins")
+        set_target_properties(${target} PROPERTIES PREFIX "" OUTPUT_NAME "${output_name}" LIBRARY_OUTPUT_DIRECTORY "${output_dir}"
+            CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endfunction()
+
     find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+            set(dcext2_platform elf-x64)
+        elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+            set(dcext2_platform elf-arm64)
+        endif()
+        if(dcext2_platform)
+            nox_plugin_module(nox_test_hello hello "${CMAKE_BINARY_DIR}/test/plugin" "${hello_source}/hello.cpp")
+            set(hello_package "${CMAKE_BINARY_DIR}/test/hello.dcext2")
+            add_custom_command(OUTPUT "${hello_package}"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/test"
+                COMMAND "${Python3_EXECUTABLE}" "${NOX_ROOT}/sdk/dcapi2/tools/dcext2-pack.py" --manifest "${hello_source}/info.xml"
+                    --binary "${dcext2_platform}=$<TARGET_FILE:nox_test_hello>" -o "${hello_package}"
+                DEPENDS nox_test_hello "${hello_source}/info.xml" "${NOX_ROOT}/sdk/dcapi2/tools/dcext2-pack.py" VERBATIM
+                COMMENT "Packing the example plugin of the SDK")
+            add_custom_target(nox_test_plugin ALL DEPENDS "${hello_package}")
+        endif()
+    endif()
+
+    # The tests that test/dcpp/opt-in.txt leaves out of the default run (plugins, text formatting, country lookups, the web API, ...):
+    # configure with -DNOX_TESTS_EXTENDED=ON, then run ctest -R core-extended.
+    option(NOX_TESTS_EXTENDED "Also build and run the core tests that test/dcpp/opt-in.txt leaves out of the default run" OFF)
+    if(NOX_TESTS_EXTENDED)
+        set(extended_sources "")
+        foreach(name IN LISTS opt_in_names)
+            list(APPEND extended_sources "${tests_dir}/dcpp/${name}.cpp")
+        endforeach()
+        # Four of them are written for Windows only so far, so they are left out here: testchatformat uses RGB(), the last tests of
+        # testwebapi sit outside its #ifdef _WIN32, and testdisplaytext and teststatstemplate expect Windows paths (C:\Downloads\).
+        list(REMOVE_ITEM extended_sources "${tests_dir}/dcpp/testchatformat.cpp" "${tests_dir}/dcpp/testwebapi.cpp"
+            "${tests_dir}/dcpp/testdisplaytext.cpp" "${tests_dir}/dcpp/teststatstemplate.cpp")
+        set(extended_dir "${CMAKE_BINARY_DIR}/test/extended")
+        add_executable(nox_core_extended_tests ${extended_sources} $<TARGET_OBJECTS:nox_version_plain>)
+        target_link_libraries(nox_core_extended_tests PRIVATE nox_core nox_gtest)
+        # The SDK's C++ wrapper is tested with the host it is written for.
+        target_include_directories(nox_core_extended_tests PRIVATE "${NOX_ROOT}/sdk/dcapi2/include" "${NOX_ROOT}/dcpp/plugins")
+        set_target_properties(nox_core_extended_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${extended_dir}")
+        # The libraries the tests load sit next to the program: the fixture that misbehaves on request, and the SDK's example.
+        nox_plugin_module(nox_plugin_fixture plugin-dcapi2-fixture "${extended_dir}" "${tests_dir}/dcpp/plugin-dcapi2-fixture.cpp")
+        target_include_directories(nox_plugin_fixture PRIVATE "${NOX_ROOT}")     # the fixture includes <dcpp/plugins/dcapi2.h>
+        nox_plugin_module(nox_plugin_sdk_hello dcapi2-sdk-hello "${extended_dir}" "${hello_source}/hello.cpp")
+        add_custom_command(TARGET nox_plugin_sdk_hello POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${hello_source}/info.xml" "${extended_dir}/dcapi2-sdk-hello.info.xml" VERBATIM)
+        add_dependencies(nox_core_extended_tests nox_plugin_fixture nox_plugin_sdk_hello)
+        add_test(NAME core-extended COMMAND nox_core_extended_tests --gtest_fail_if_no_test_linked WORKING_DIRECTORY "${workspace}")
+        set_tests_properties(core-extended PROPERTIES TIMEOUT 1800)
+    endif()
+
+    # The daemon on a scratch profile against a fake NMDC hub: accounts, web UI, hub chat, restart, shutdown.
     if(Python3_Interpreter_FOUND)
         add_test(NAME daemon COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/daemon_smoke.py"
             --daemon "$<TARGET_FILE:noxdcppd>")
@@ -254,7 +315,7 @@ if(NOX_TESTS)
         # The Qt interface without a display (Qt's offscreen platform), against the same fake hub.
         if(TARGET nox-qt)
             add_test(NAME ui COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_smoke.py"
-                --ui "$<TARGET_FILE:nox-qt>")
+                --ui "$<TARGET_FILE:nox-qt>" --plugin "${CMAKE_BINARY_DIR}/test/hello.dcext2")
             set_tests_properties(ui PROPERTIES TIMEOUT 300)
             # The RTF... button of the chats against a fake ADC hub that takes RTF0 (and one that does not).
             add_test(NAME rtf COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/rtf_trial.py"

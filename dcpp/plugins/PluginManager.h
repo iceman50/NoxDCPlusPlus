@@ -1,5 +1,4 @@
-/* 
- * Copyright (C) 2001-2025 Jacek Sieka, arnetheduck on gmail point com
+/*
  * Copyright (C) 2026 iceman50
  *
  * This program is free software; you can redistribute it and/or modify
@@ -19,31 +18,30 @@
 #ifndef DCPLUSPLUS_DCPP_PLUGIN_MANAGER_H
 #define DCPLUSPLUS_DCPP_PLUGIN_MANAGER_H
 
+#include <atomic>
+#include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
-#include <atomic>
-#include <condition_variable>
-#include <set>
 
-#include <dcpp/core/header/typedefs.h>
-
-#include <dcpp/hub/ClientManagerListener.h>
-#include <dcpp/plugins/PluginDefs.h>
-#include <dcpp/plugins/PluginEntity.h>
-#include <dcpp/queue/QueueManagerListener.h>
-#include <dcpp/settings/SettingsManager.h>
+#include <dcpp/forward.h>
 #include <dcpp/core/Singleton.h>
-#include <dcpp/message/Tagger.h>
+#include <dcpp/core/thread/CriticalSection.h>
 #include <dcpp/core/timer/TimerManager.h>
-
-#ifdef _WIN32
-typedef HMODULE PluginHandle;
-#else
-typedef void* PluginHandle;
-#endif
+#include <dcpp/hub/ClientManagerListener.h>
+#include <dcpp/message/Tagger.h>
+#include <dcpp/plugins/PluginEvents.h>
+#include <dcpp/plugins/PluginIds.h>
+#include <dcpp/plugins/PluginPackage.h>
+#include <dcpp/plugins/PluginSession.h>
+#include <dcpp/plugins/PluginUi.h>
+#include <dcpp/queue/QueueManagerListener.h>
+#include <dcpp/user/CID.h>
+#include <dcpp/user/HintedUser.h>
 
 namespace dcpp {
 
@@ -53,196 +51,249 @@ using std::string;
 using std::unique_ptr;
 using std::vector;
 
-// Represents a plugin in hook context
-struct HookSubscriber {
-	DCHOOK hookProc;
-	void* common;
-	string owner;
-	bool removed = false;
-	size_t active = 0;
+/** What the interfaces show about an installed plugin. */
+struct PluginInfo {
+	string uuid, name, version, description, author, website;
+	string path, installDir, sha256, ui;
+	uint64_t requested = 0, granted = 0;
+	vector<PluginSettingDecl> settings;
+	vector<string> httpHosts, dependencies;
+	PluginState state = PluginState::Stopped;
+	bool enabled = true;           // wanted at the next start
+	bool restartPending = false;   // an update takes effect after a restart
+	string error;                  // why it is not running
+	uint64_t eventsDelivered = 0, eventsDropped = 0, deniedCalls = 0;
 };
 
-// Hookable event
-struct PluginHook {
-	string guid;
-	string owner;
-	DCHOOK defProc;
-	std::shared_ptr<HookSubscriber> defaultSubscription;
-
-	vector<std::shared_ptr<HookSubscriber>> subscribers;
-	bool removed = false;
-	CriticalSection cs;
+/** A plugin that lives inside the program, started through the same table a library gets: tests and
+extensions of the program itself use it. */
+struct InProcessPlugin {
+	string uuid = "{00000000-0000-4000-8000-000000000001}";
+	string name = "In-process plugin";
+	string version = "1.0.0";
+	uint64_t capabilities = 0;
+	vector<string> httpHosts;
+	function<dcapi2_status(dcapi2_session*, const dcapi2_host*)> start;
+	function<void(dcapi2_session*)> stop;
 };
 
-/** Information about a registered plugin. It may or may not be loaded. */
-struct Plugin {
-	string guid;
-	string name;
-	double version;
-	string author;
-	string description;
-	string website;
-	string path;
-
-	PluginHandle handle; /// identifies the state (enabled / disabled) of this plugin.
-	DCMAIN dcMain;
-
-	StringMap settings;
-	bool enabled = true; // desired state on the next application start
+/** What the interceptors decided about a protocol line or datagram. */
+struct PluginNetVerdict {
+	enum Action { Pass, Consume, Replace } action = Pass;
+	string data;                   // Replace: the bytes to use instead
+	bool consumed() const noexcept { return action == Consume; }
+	bool replaced() const noexcept { return action == Replace; }
 };
 
-/** Information about a dcext-packaged plugin that has just been extracted. */
-struct DcextInfo {
-	string uuid;
-	string name;
-	double version;
-	string author;
-	string description;
-	string website;
-	string plugin;
-	StringList files;
-	bool updating;
-	struct Package {
-		string uuid, plugin;
-		double version;
-		std::map<string, string> contents;
-	};
-private:
-	std::shared_ptr<const Package> package;
-	friend class PluginManager;
+class PluginHostApi;
+
+/** How long the host waits for plugin code that is running to return when something is taken away from it. */
+inline std::chrono::steady_clock::time_point pluginWaitLimit() {
+	return std::chrono::steady_clock::now() + std::chrono::seconds(5);
+}
+
+/** While one of these lives on a thread, interceptors are not called for what that thread sends: what a plugin
+sends through the API does not go through the interceptors (its own or another plugin's). Observers still see it. */
+class PluginSuppress {
+public:
+	PluginSuppress() noexcept;
+	~PluginSuppress();
+	PluginSuppress(const PluginSuppress&) = delete;
+	PluginSuppress& operator=(const PluginSuppress&) = delete;
+	static bool active() noexcept;
 };
 
 class PluginManager : public Singleton<PluginManager>, private TimerManagerListener,
-	private ClientManagerListener, private QueueManagerListener, private SettingsManagerListener
+	private ClientManagerListener, private QueueManagerListener
 {
 public:
 	PluginManager();
 	~PluginManager();
 
-	/** Extract a dcext-packaged plugin. Throws on errors. */
-	DcextInfo extract(const string& path);
-	void install(const DcextInfo& info);
+	// ---- start and end of the program -----------------------------------------------------------------
 
-	void loadPlugins(function<void (const string&)> f);
+	/** Read the list of plugins and start the enabled ones. */
+	void loadPlugins(function<void (const string&)> progress);
+	/** Stop every plugin and save. */
 	void unloadPlugins();
 
-	/** Install a plain plugin (not dcext-packaged). Throws on errors. */
-	void addPlugin(const string& path);
-	bool configPlugin(const string& guid, dcptr_t data);
-	void enablePlugin(const string& guid);
-	void disablePlugin(const string& guid);
-	void movePlugin(const string& guid, int delta);
-	void removePlugin(const string& guid);
+	// ---- the list of plugins, for the interfaces ----------------------------------------------------
 
-	bool isLoaded(const string& guid) const;
+	vector<string> getPluginList() const;            // UUIDs, in the order they are called
+	PluginInfo getPlugin(const string& uuid) const;  // empty uuid in the result when unknown
+	bool isRunning(const string& uuid) const;
 
-	StringList getPluginList() const;
-	Plugin getPlugin(const string& guid) const;
+	/** Read a package and tell what installing it would do. Runs no plugin code. Throws Exception. */
+	PluginPackageInfo inspect(const string& packagePath);
+	/** Install what inspect() returned, with the capabilities the user approved, and start it. Throws Exception.
+	If the plugin cannot start, the installation is undone (an update goes back to the earlier version). */
+	void install(const PluginPackageInfo& info, uint64_t approvedCapabilities);
+	void enablePlugin(const string& uuid);           // throws Exception if it cannot start
+	void disablePlugin(const string& uuid);          // stops it now
+	void removePlugin(const string& uuid);           // stops it and deletes its files (its settings stay)
+	void movePlugin(const string& uuid, int delta);
 
-	DCCorePtr getCore() { return &dcCore; }
-	class CallbackScope {
-	public:
-		explicit CallbackScope(const string& owner);
-		~CallbackScope();
-	private:
-		string previous;
-	};
-	static string callbackOwner();
-	static bool isCallbackObject(const void* object);
+	/** The settings page: the value of a setting as text, and setting one from text. */
+	string getSettingText(const string& uuid, const string& key) const;
+	dcapi2_status setSettingText(const string& uuid, const string& key, const string& text);
 
-	// Functions that call the plugin
-	bool onUDP(bool out, const string& ip, const string& port, const string& data);
-	bool onChatTags(Tagger& tagger, OnlineUser* from = nullptr);
-	bool onChatDisplay(string& htmlMessage, OnlineUser* from = nullptr);
+	/** Start a plugin that is part of the program. Throws Exception. */
+	dcapi2_session* startInProcess(const InProcessPlugin& plugin);
+	void stopInProcess(dcapi2_session* session);
+
+	// ---- the user interface ---------------------------------------------------------------------------
+
+	void setUiHost(PluginUiHost* host);
+	PluginUiHost* getUiHost() const { return uiHost.load(); }
+	/** The interface is up (the main window exists). Plugins that subscribe to ui.ready get told, also later. */
+	void uiReady();
+	vector<PluginMenuItem> menuItems(int menu) const;
+	/** The user chose a menu item. Runs the plugin's callback on the calling (interface) thread. */
+	bool activateMenuItem(uint64_t id, uint64_t hub, uint64_t user);
+
+	struct CommandInfo { string name, help, owner; };
+	vector<CommandInfo> commandList() const;
+	/** Chat commands: true if a plugin handled the line (which starts with a slash). */
 	bool onChatCommand(Client* client, const string& line);
 	bool onChatCommandPM(const HintedUser& user, const string& line);
 
-	// runHook wrappers for host calls
-	bool runHook(const string& guid, dcptr_t pObject, dcptr_t pData = NULL);
+	// ---- events from the program ------------------------------------------------------------------------
+	// Each is cheap when nobody listens: one atomic load. Callbacks of plugins run only inside the interceptor
+	// chains (chat, decorate, hubLine, peerLine, udp, pmOut). The caller holds no lock of the hubs and users for them;
+	// but a line the program sends (hubLine and peerLine with out set) can be sent by code that holds the list of hubs
+	// (ClientManager), so an interceptor of those must not wait for another thread.
 
-	template<class T>
-	bool runHook(const string& guid, PluginEntity<T>* entity, dcptr_t pData = NULL) {
-		if(entity) {
-			Lock l(entity->cs);
-			return runHook(guid, entity->getPluginObject(), pData);
-		}
-		return runHook(guid, nullptr, pData);
-	}
+	bool wants(int32_t event) const noexcept { return table.wants(event); }
 
-	template<class T>
-	bool runHook(const string& guid, PluginEntity<T>* entity, const string& data) {
-		return runHook<T>(guid, entity, reinterpret_cast<dcptr_t>(const_cast<char*>(data.c_str())));
-	}
+	/** chat.in, chat.out, pm.in: interceptors may change the text or consume the message. True if consumed. */
+	bool chat(int32_t event, const Client* hub, const OnlineUser* user, string& text, uint32_t flags = 0);
+	/** pm.in or pm.out when the other user is known only by CID and hub (the caller holds no lock). True if consumed. */
+	bool pm(int32_t event, const HintedUser& user, string& text, uint32_t flags = 0);
+	/** Let interceptors of chat.decorate style a message (plain text of the tagger; the tagger is changed). */
+	void decorate(Tagger& tagger, const OnlineUser* from, bool system = false);
+	/** Lines to and from a hub. For NMDC the bytes are in the hub's charset. */
+	PluginNetVerdict hubLine(Client& hub, bool out, const char* data, size_t length, bool binary = false);
+	/** Lines to and from a peer. */
+	PluginNetVerdict peerLine(UserConnection& connection, bool out, const char* data, size_t length);
+	/** UDP datagrams. */
+	PluginNetVerdict udp(bool out, const string& ip, const string& port, const string& data);
+	void userOnline(OnlineUser* user);
+	void userOffline(OnlineUser* user);
 
-	// Plugin interface registry
-	intfHandle registerInterface(const string& guid, dcptr_t funcs);
-	dcptr_t queryInterface(const string& guid);
-	bool releaseInterface(intfHandle hInterface);
+	// ---- looking things up by the IDs plugins use -------------------------------------------------------
 
-	// Plugin Hook system
-	PluginHook* createHook(const string& guid, DCHOOK defProc);
-	bool destroyHook(PluginHook* hook);
+	/** The ID plugins use for a user on a hub (assigned when first needed). */
+	uint64_t userId(const OnlineUser& user);
+	/** The same for an interface that knows a user by CID and hub address (0 if the user is not on that hub). */
+	uint64_t userIdOf(const CID& cid, const string& hubUrl);
+	static uint64_t hubId(const Client& hub) noexcept;
+	static uint64_t peerId(const UserConnection& connection) noexcept;
+	/** The user of an ID, as the CID and the URL of the hub; false if the user is gone. */
+	bool findUser(uint64_t id, CID& cid, string& hubUrl) const { return resolveUser(id, cid, hubUrl); }
 
-	HookSubscriber* bindHook(const string& guid, DCHOOK hookProc, void* pCommon);
-	bool runHook(PluginHook* hook, dcptr_t pObject, dcptr_t pData);
-	size_t releaseHook(HookSubscriber* subscription);
-	bool drainHook(HookSubscriber* subscription);
+	static string hostVersion();
+	/** Listen to the timers, hubs and queue (done by loadPlugins; tests that start in-process plugins call it too). */
+	void attach();
 
-	// Plugin configuration
-	void setPluginSetting(const string& guid, const string& setting, const string& value);
-	string getPluginSetting(const string& guid, const string& setting);
-	bool tryGetPluginSetting(const string& guid, const string& setting, string& value);
-	void removePluginSetting(const string& guid, const string& setting);
+	/** Whether a plugin may still be inside one of its callbacks, after the plugins were stopped (it did not return in time).
+	Such code can call the manager, and return into the records of its plugin, at any moment: while this is true the manager
+	must not be deleted. */
+	bool stuck() const;
 
-	static string getInstallPath(const string& uuid);
+	/** Stop dispatching (the program is ending). Public so that tests can pretend. */
+	std::atomic<bool> shutdown { false };
 
 private:
-	void enable(Plugin& plugin, bool install, bool runtime);
-	string ownerForAddress(const void* address);
-	void revokeOwner(const string& owner);
+	friend class PluginHostApi;
 
-	void loadSettings() noexcept;
-	void saveSettings() noexcept;
+	struct CommandRecord {
+		uint64_t id = 0;
+		string name, help;
+		dcapi2_session* session = nullptr;
+		dcapi2_command_fn fn = nullptr;
+		void* user = nullptr;
+		std::atomic<int> running { 0 };      // calls of fn in progress
+		std::atomic<bool> removed { false };
+	};
+	struct MenuRecord {
+		PluginMenuItem item;
+		dcapi2_session* session = nullptr;
+		dcapi2_menu_fn fn = nullptr;
+		void* user = nullptr;
+		std::atomic<int> running { 0 };
+		std::atomic<bool> removed { false };
+	};
+	struct UserKey { CID cid; string hub; };
+	struct SessionSnapshot { vector<const dcapi2_session*> list; };
 
-	const Plugin* findPlugin(const string& guid) const;
-	Plugin* findPlugin(const string& guid);
-	vector<Plugin>::const_iterator findPluginIter(const string& guid) const;
-	vector<Plugin>::iterator findPluginIter(const string& guid);
+	// lifecycle (PluginManager.cpp)
+	dcapi2_session* find(const string& uuid) const;
+	/** A pointer a plugin passed in names a session of this manager (lock free; sessions are never freed). */
+	bool valid(const dcapi2_session* session) const noexcept;
+	void publishSnapshot();
+	void startSession(dcapi2_session& session);
+	void stopSession(dcapi2_session& session, const char* why);
+	void revokeAll(dcapi2_session& session);
+	void publishPending(dcapi2_session& session);
+	/** Read the list of plugins. False if it could not be read in full (a record that is unusable, or the file itself). */
+	bool loadRegistry();
+	void saveRegistry();
+	string markerPath(const dcapi2_session& session) const;
+	void initPaths(dcapi2_session& session) const;
+	void collectGarbage();
+	void setError(dcapi2_session& session, const string& text);
+	void addSession(unique_ptr<dcapi2_session> session);
+	void retireSession(dcapi2_session& session);
 
-	// Listeners
-	void on(TimerManagerListener::Second, uint64_t ticks) noexcept { runHook(HOOK_TIMER_SECOND, NULL, &ticks); }
-	void on(TimerManagerListener::Minute, uint64_t ticks) noexcept { runHook(HOOK_TIMER_MINUTE, NULL, &ticks); }
+	// the dispatcher (PluginDispatch.cpp)
+	bool chatEvent(int32_t event, uint64_t hub, uint64_t user, const string& nick, string& text, uint32_t flags);
+	PluginNetVerdict netEvent(int32_t event, dcapi2_net_event& base, const string& ip, const string& encoding,
+		const char* data, size_t length, bool nmdc);
+	void replayState(PluginSub& sub);
+	void on(TimerManagerListener::Second, uint64_t ticks) noexcept override;
+	void on(TimerManagerListener::Minute, uint64_t ticks) noexcept override;
+	void on(ClientManagerListener::ClientConnected, Client* client) noexcept override;
+	void on(ClientManagerListener::ClientDisconnected, Client* client) noexcept override;
+	void on(QueueManagerListener::Added, QueueItem* item) noexcept override;
+	void on(QueueManagerListener::Moved, QueueItem* item, const string& source) noexcept override;
+	void on(QueueManagerListener::Removed, QueueItem* item) noexcept override;
+	void on(QueueManagerListener::Finished, QueueItem* item, const string& dir, int64_t speed) noexcept override;
+	void housekeeping(uint64_t tick);
+	void notifyConfigChanged(dcapi2_session& session, const vector<string>& keys);
 
-	void on(ClientManagerListener::ClientConnected, Client* aClient) noexcept;
-	void on(ClientManagerListener::ClientDisconnected, Client* aClient) noexcept;
+	// what plugins registered
+	std::shared_ptr<CommandRecord> findCommand(const string& name) const;
+	bool runCommand(const string& line, uint64_t hub, uint64_t user);
+	/** Take a command or menu item away and wait, until the given time, for calls of it that are running. */
+	void removeCommandRecord(const std::shared_ptr<CommandRecord>& record, std::chrono::steady_clock::time_point until);
+	void removeMenuRecord(const std::shared_ptr<MenuRecord>& record, std::chrono::steady_clock::time_point until);
+	bool resolveUser(uint64_t id, CID& cid, string& hub) const;
+	void forgetUser(const OnlineUser& user);
 
-	void on(QueueManagerListener::Added, QueueItem* qi) noexcept;
-	void on(QueueManagerListener::Moved, QueueItem* qi, const string& /*aSource*/) noexcept;
-	void on(QueueManagerListener::Removed, QueueItem* qi) noexcept;
-	void on(QueueManagerListener::Finished, QueueItem* qi, const string& /*dir*/, int64_t /*speed*/) noexcept;
-
-	void on(SettingsManagerListener::Save, SimpleXML& /*xml*/) noexcept;
-
-	vector<Plugin> plugins;
-	vector<PluginHandle> inactive;
-
-	map<string, std::shared_ptr<PluginHook>> hooks;
-	// Keep retired handle addresses unique for the entire manager lifetime.
-	vector<std::shared_ptr<PluginHook>> retiredHooks;
-	vector<std::shared_ptr<HookSubscriber>> retiredSubscriptions;
-	std::condition_variable_any hookCV;
-	map<string, dcptr_t> interfaces;
-	map<intfHandle, string> interfaceHandles;
-	map<intfHandle, string> interfaceOwners;
-	map<PluginHandle, string> moduleOwners;
-	std::set<string> revokedOwners;
-
-	DCCore dcCore;
-	mutable CriticalSection cs, csHook;
-	std::atomic<bool> shutdown;
+	vector<unique_ptr<dcapi2_session>> sessions;     // in call order
+	vector<unique_ptr<dcapi2_session>> retired;      // removed from the list; kept so late calls stay safe
+	vector<unique_ptr<const SessionSnapshot>> snapshots;   // every snapshot ever published: a reader may still use an old one
+	std::atomic<const SessionSnapshot*> snapshot { nullptr };
+	vector<void*> mapped;                            // modules that stay loaded until the program ends
+	mutable CriticalSection cs;
 	std::atomic<bool> changing { false };
+	std::atomic<PluginUiHost*> uiHost { nullptr };
+	std::atomic<bool> uiIsReady { false };
+	uint32_t uiNativeFlags = 0;
+	PluginEventTable table;
 
-	uintptr_t secNum;
+	mutable std::mutex commandsMutex;
+	std::map<string, std::shared_ptr<CommandRecord>> commands;
+	mutable std::mutex menusMutex;
+	std::map<uint64_t, std::shared_ptr<MenuRecord>> menus;
+	mutable std::mutex usersMutex;
+	std::unordered_map<uint64_t, UserKey> usersById;
+	std::unordered_map<const OnlineUser*, uint64_t> usersByPointer;
+	std::atomic<size_t> userIdCount { 0 };    // entries in the two maps, so that nothing is locked when there are none
+
+	std::atomic<uint64_t> seconds { 0 };
+	std::atomic<bool> listening { false };
+	const uint64_t startedTick;
 };
 
 } // namespace dcpp

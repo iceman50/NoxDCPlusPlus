@@ -27,7 +27,6 @@
 #include <dcpp/events/LogManager.h>
 #include <dcpp/hash/HashManager.h>
 #include <dcpp/message/ChatMessage.h>
-#include <dcpp/plugins/PluginApiImpl.h>
 #include <dcpp/plugins/PluginManager.h>
 #include <dcpp/queue/QueueManager.h>
 #include <dcpp/search/SearchManager.h>
@@ -37,6 +36,8 @@
 #include <dcpp/transfer/upload/UploadManager.h>
 #include <dcpp/user/UserMatchManager.h>
 #include <dcpp/util/text/Text.h>
+
+#include "plugincapture.h"
 
 using namespace dcpp;
 
@@ -56,7 +57,7 @@ string myInfo(const string& nick, char flags) {
 class ExtensionHub : public NmdcHub {
 public:
 	explicit ExtensionHub(const string& url) : NmdcHub(url, Client::isEncryptedUrl(url)) {
-		// Plugin hooks read the socket's state; it is never connected or written to.
+		// Plugins read the socket's state; it is never connected or written to.
 		sock = BufferedSocket::getSocket('|');
 		sock->setSocket(unique_ptr<Socket>(new Socket(Socket::TYPE_TCP)));
 	}
@@ -125,7 +126,6 @@ public:
 		ConnectionManager::newInstance();
 		CryptoManager::newInstance();
 		PluginManager::newInstance();
-		PluginApiImpl::init();
 		UserMatchManager::newInstance();
 
 		// TLS counts as usable without certificate files; no handshake is made.
@@ -134,22 +134,7 @@ public:
 		manager = ConnectionManager::getInstance();
 		manager->addListener(this);
 
-		auto plugins = PluginManager::getInstance();
-		ASSERT_NE(nullptr, plugins->bindHook(HOOK_NETWORK_HUB_OUT, captureHubLine, this));
-		ASSERT_NE(nullptr, plugins->bindHook(HOOK_NETWORK_CONN_OUT, capturePeerLine, this));
-	}
-
-	static Bool DCAPI captureHubLine(dcptr_t, dcptr_t data, dcptr_t common, Bool*) {
-		static_cast<NmdcExtensionTest*>(common)->hubOut.emplace_back(static_cast<const char*>(data));
-		return True; // handled: nothing reaches a socket
-	}
-	static Bool DCAPI capturePeerLine(dcptr_t, dcptr_t data, dcptr_t common, Bool*) {
-		auto test = static_cast<NmdcExtensionTest*>(common);
-		if(test->realSockets) {
-			return False;
-		}
-		test->peerOut.emplace_back(static_cast<const char*>(data));
-		return True;
+		ASSERT_NO_THROW(capture.start());
 	}
 
 	void TearDown() override {
@@ -166,7 +151,7 @@ public:
 		BufferedSocket::waitShutdown();
 
 		UserMatchManager::deleteInstance();
-		PluginApiImpl::shutdown();
+		capture.stop();
 		PluginManager::deleteInstance();
 		CryptoManager::deleteInstance();
 		UploadManager::deleteInstance();
@@ -259,6 +244,7 @@ public:
 		manager->listen();
 		ASSERT_FALSE(manager->getSecurePort().empty());
 		realSockets = true;
+		capture.capturePeers(false);
 	}
 
 	static string freePort() {
@@ -333,8 +319,9 @@ public:
 	ConnectionManager* manager = nullptr;
 	unique_ptr<ExtensionHub> hub;
 	vector<unique_ptr<UserConnection>> peers;
-	StringList hubOut;
-	StringList peerOut;
+	LineCapture capture;
+	StringList& hubOut = capture.hubOut;
+	StringList& peerOut = capture.peerOut;
 	vector<ConnectionType> connectedTypes;
 	vector<StringPair> failures;
 	vector<ChatMessage> messages;

@@ -25,7 +25,7 @@
 #include <win32/CrashLogger.h>
 #include <win32/dwtTexts.h>
 #include <win32/MainWindow.h>
-#include <win32/plugins/PluginApiWin.h>
+#include <win32/plugins/PluginUiWin.h>
 #include <win32/SingleInstance.h>
 #include <win32/SplashWindow.h>
 
@@ -340,7 +340,7 @@ int dwtMain(dwt::Application& app) {
 		auto splash = new SplashWindow();
 
 		startup();
-		PluginApiWin::init();
+		PluginUiWin::init();
 
 		bindtextdomain(PACKAGE, LOCALEDIR);
 		textdomain(PACKAGE);
@@ -390,6 +390,7 @@ int dwtMain(dwt::Application& app) {
 	} catch(...) {
 		dcdebug("Unknown exception");
 	}
+	PluginUiWin::uninit();
 	UiServices::uninit();
 
 	shutdown();

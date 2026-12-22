@@ -182,7 +182,7 @@ void LogPage::getValues() {
 
 // ---- Advanced ------------------------------------------------------------------------------------------------
 
-// The options of the Windows page that register the program with Windows (the links, the magnet links, the .dcext files,
+// The options of the Windows page that register the program with Windows (the links, the magnet links, the .dcext2 files,
 // the start with the system), that draw the menus and use the system's icons are left out: they have no counterpart
 // here (yet).
 const SettingsPage::ListItem AdvancedPage::listItems[] = {

@@ -1,5 +1,4 @@
 /*
- * Copyright (C) 2001-2025 Jacek Sieka, arnetheduck on gmail point com
  * Copyright (C) 2026 iceman50
  *
  * This program is free software; you can redistribute it and/or modify
@@ -19,29 +18,29 @@
 #ifndef DCPLUSPLUS_WIN32_PLUGININFODLG_H
 #define DCPLUSPLUS_WIN32_PLUGININFODLG_H
 
-#include <dcpp/core/header/typedefs.h>
+#include <utility>
+#include <vector>
 
-#include <dwt/widgets/ModalDialog.h>
+#include <dcpp/plugins/PluginPackage.h>
 
-#include <win32/forward.h>
+#include <win32/dialog/GridDialog.h>
 
-class PluginInfoDlg : public dwt::ModalDialog
+/** What a plugin package is and asks for, shown before anything is installed. The abilities (capabilities) it
+asks for are check boxes: what is left unchecked is not given to the plugin. */
+class PluginInfoDlg : public GridDialog
 {
 public:
-	PluginInfoDlg(dwt::Widget* parent, const string& path);
-	virtual ~PluginInfoDlg();
-
-	int run();
+	PluginInfoDlg(dwt::Widget* parent, const dcpp::PluginPackageInfo& info);
 
 private:
-	bool handleInitDialog(const string& path);
-	void handleOK(const DcextInfo& info);
+	enum { width = 520 };
 
-	void layout();
+	bool handleInitDialog();
+	void handleOK();
 
-	void error(const tstring& message, const tstring& title);
-
-	GridPtr grid;
+	const dcpp::PluginPackageInfo info;
+	std::vector<std::pair<CheckBoxPtr, uint64_t>> abilities;
+	ButtonPtr cancel;
 };
 
 #endif

@@ -29,6 +29,9 @@
 #include <dcpp/plugins/PluginManager.h>
 #include <dcpp/private_chat/PrivateChatManager.h>
 #include <dcpp/message/ChatMessage.h>
+
+#include "pluginprobe.h"
+
 // TLS, SUP/INF, the manager and storage are real. Only the token registration
 // normally done by hub rendezvous is injected; no external hub is contacted.
 
@@ -37,11 +40,13 @@ namespace {
 
 std::atomic<unsigned> privateHookLeaks { 0 };
 
-Bool DCAPI inspectRawHook(dcptr_t, dcptr_t data, dcptr_t, Bool*) {
-	const auto line = static_cast<const char*>(data);
-	if(line && (strncmp(line, "CPFT", 4) == 0 || strstr(line, " file private/") != nullptr))
+// An interceptor runs on the thread that sends or receives the line, so the count is exact when the test ends.
+int32_t inspectRaw(dcapi2_session*, void*, int32_t, const void* payload, dcapi2_intercept_ctx*) {
+	const auto* event = static_cast<const dcapi2_net_event*>(payload);
+	const std::string line(reinterpret_cast<const char*>(event->payload.data), event->payload.len);
+	if(line.compare(0, 4, "CPFT") == 0 || line.find(" file private/") != std::string::npos)
 		++privateHookLeaks;
-	return False;
+	return DCAPI2_PASS;
 }
 
 struct TestTLS :
@@ -133,6 +138,7 @@ protected:
 	};
 
 	std::filesystem::path base;
+	PluginProbe probe { DCAPI2_CAP_NET_INTERCEPT };
 	HintedUser peer;
 	DirectTransferManager* manager = nullptr;
 	std::vector<std::unique_ptr<Endpoint>> endpoints;
@@ -169,8 +175,12 @@ protected:
 		ConnectionManager::newInstance();
 		PluginManager::newInstance();
 		privateHookLeaks = 0;
-		PluginManager::getInstance()->createHook(HOOK_NETWORK_CONN_IN, inspectRawHook);
-		PluginManager::getInstance()->createHook(HOOK_NETWORK_CONN_OUT, inspectRawHook);
+		// The lines of Private Send never reach plugins: this one would count any that did.
+		ASSERT_NO_THROW(probe.start([](dcapi2_session* session, const dcapi2_host* host) {
+			dcapi2_id in = 0, out = 0;
+			const auto status = host->intercept(session, DCAPI2_EV_NET_PEER_IN, inspectRaw, nullptr, &in);
+			return status != DCAPI2_OK ? status : host->intercept(session, DCAPI2_EV_NET_PEER_OUT, inspectRaw, nullptr, &out);
+		}));
 		auto settings = SettingsManager::getInstance();
 		settings->set(SettingsManager::ENABLE_PRIVATE_SEND, true);
 		settings->set(SettingsManager::PFT_REQUIRE_VERIFICATION, GetParam().second);
@@ -220,6 +230,7 @@ protected:
 		endpoints.clear();
 		BufferedSocket::waitShutdown();
 		EXPECT_EQ(0u, privateHookLeaks.load());
+		probe.stop();
 		if(manager)
 			DirectTransferManager::deleteInstance();
 		PrivateChatManager::deleteInstance();

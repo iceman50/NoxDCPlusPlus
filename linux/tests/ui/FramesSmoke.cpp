@@ -77,7 +77,11 @@
 #include "experimental/StatsTab.h"
 #include "experimental/ThemesTab.h"
 #include "experimental/WebServerTab.h"
+#include "plugins/PluginDialogs.h"
+#include "plugins/PluginLogFrame.h"
+#include "plugins/PluginUiQt.h"
 #include "settings/Dialogs.h"
+#include "settings/PluginPage.h"
 #include "settings/SettingsDialog.h"
 #include "settings/SettingsPage.h"
 #include "settings/Icons.h"
@@ -153,6 +157,7 @@
 #include <QTextBlock>
 #include <QTextCharFormat>
 #include <QTextDocument>
+#include <QTextDocumentFragment>
 #include <QTextFrame>
 #include <QTextTable>
 #include <QTextEdit>
@@ -162,6 +167,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <cmath>
 #include <atomic>
 #include <deque>
@@ -186,6 +192,8 @@
 #include <dcpp/favorites/FavoriteManager.h>
 #include <dcpp/hub/ClientManager.h>
 #include <dcpp/message/FontStyle.h>
+#include <dcpp/plugins/PluginManager.h>
+#include <dcpp/plugins/dcapi2.h>
 #include <dcpp/modules/ADLSearch.h>
 #include <dcpp/modules/FinishedItem.h>
 #include <dcpp/modules/FinishedManager.h>
@@ -493,6 +501,11 @@ void choose(QTreeView* view, const QModelIndex& index) {
 	view->selectionModel()->select(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 	// Not through the view: it would take a modifier key that is held (or was sent) for part of the choosing.
 	view->selectionModel()->setCurrentIndex(index, QItemSelectionModel::NoUpdate);
+}
+
+/** What a tooltip says to the user: the text of its rich text (the dialogs of plugins give theirs as escaped rich text). */
+QString plainOf(const QString& tip) {
+	return QTextDocumentFragment::fromHtml(tip).toPlainText();
 }
 
 QStringList actionTexts(QMenu* menu) {
@@ -2855,11 +2868,11 @@ void toolbarSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 	window->grab().save(QDir(folder).filePath(QStringLiteral("main-toolbar.png")));
 
 	// The layout is the one of the Windows program, with the buttons of the windows that exist.
-	report.check(QStringLiteral("toolbar: the layout is saved the way the Windows program does (with the buttons of what is not here yet: Plugins and the help button)"),
+	report.check(QStringLiteral("toolbar: the layout is saved the way the Windows program does (with the help button, which is not here yet)"),
 		settings->get(dcpp::SettingsManager::TOOLBAR) == "PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Recents,,Settings,Experimental,Notepad,,Plugins,,CSHelp",
 		qs(settings->get(dcpp::SettingsManager::TOOLBAR)));
 	report.check(QStringLiteral("toolbar: it shows the buttons of the windows there are, with the separators between the groups"),
-		joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Recents,,Settings,Experimental,Notepad"), joined(toolbar->shown()));
+		joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Recents,,Settings,Experimental,Notepad,,Plugins"), joined(toolbar->shown()));
 	report.check(QStringLiteral("toolbar: it is in view, with the icons of the size setting"),
 		toolbar->isVisible() && toolbar->iconSize().width() == settings->get(dcpp::SettingsManager::TOOLBAR_SIZE), QString::number(toolbar->iconSize().width()));
 	report.check(QStringLiteral("toolbar: the buttons have icons and say what they are"),
@@ -3007,7 +3020,7 @@ void toolbarSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 		toolbar->customize();
 		report.check(QStringLiteral("toolbar: the customizing dialog came up"), *polls == -1);
 		report.check(QStringLiteral("toolbar: what it does shows at once (a button moved, one taken and put back after another)"),
-			joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,Search,,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,,Recents,,Settings,Refresh,Experimental,Notepad"), joined(toolbar->shown()));
+			joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,Search,,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,,Recents,,Settings,Refresh,Experimental,Notepad,,Plugins"), joined(toolbar->shown()));
 		const auto saved = qs(settings->get(dcpp::SettingsManager::TOOLBAR)).split(QLatin1Char(','));
 		report.check(QStringLiteral("toolbar: and is saved, with the buttons of windows that are not here yet kept"),
 			saved.contains(QStringLiteral("Users")) && saved.contains(QStringLiteral("ADLSearch")) && saved.contains(QStringLiteral("Stats")) && saved.contains(QStringLiteral("CSHelp"))
@@ -3031,7 +3044,7 @@ void toolbarSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 		}, resetPolls);
 		toolbar->customize();
 		report.check(QStringLiteral("toolbar: Reset brings the layout of the Windows program back"),
-			joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Recents,,Settings,Experimental,Notepad"), joined(toolbar->shown()));
+			joined(toolbar->shown()) == QStringLiteral("PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Recents,,Settings,Experimental,Notepad,,Plugins"), joined(toolbar->shown()));
 		report.check(QStringLiteral("toolbar: the ids that no button has stay in the layout after it was changed"), qs(settings->get(dcpp::SettingsManager::TOOLBAR)).contains(QStringLiteral("Users")), qs(settings->get(dcpp::SettingsManager::TOOLBAR)));
 		const std::string windowsLayout = "PublicHubs,,Reconnect,FavHubs,Users,,Queue,FinishedDL,FinishedUL,,Search,ADLSearch,,Stats,,OpenDlDir,OpenFL,OpenOwnFL,Refresh,,Recents,,Settings,Experimental,Notepad,,Plugins,,CSHelp";
 		settings->set(dcpp::SettingsManager::TOOLBAR, windowsLayout);
@@ -6959,9 +6972,9 @@ void menusSection(MainWindow* window, HubWidget* hub, Report& report) {
 	auto opened = std::make_shared<QStringList>();
 	window->setUrlOpener([opened](const QUrl& url) { *opened << url.toString(); });
 	auto* links = submenuNamed(help, QStringLiteral("Links"));
-	report.check(QStringLiteral("menus: Links has the homepage, the bug tracker, the community and the plugin repository"),
-		links && actionTexts(links) == QStringList({ QStringLiteral("Homepage"), QStringLiteral("Report a bug"), QStringLiteral("DC Network Foundation community"),
-			QStringLiteral("Plugin repository") }), links ? actionTexts(links).join(QLatin1Char('|')) : QString());
+	report.check(QStringLiteral("menus: Links has the homepage, the bug tracker and the community"),
+		links && actionTexts(links) == QStringList({ QStringLiteral("Homepage"), QStringLiteral("Report a bug"), QStringLiteral("DC Network Foundation community") }),
+		links ? actionTexts(links).join(QLatin1Char('|')) : QString());
 	if(links) {
 		for(auto* action : links->actions()) {
 			action->trigger();
@@ -6969,7 +6982,7 @@ void menusSection(MainWindow* window, HubWidget* hub, Report& report) {
 	}
 	report.check(QStringLiteral("menus: and they open the addresses of the Windows program"),
 		*opened == QStringList({ QStringLiteral("https://github.com/iceman50/NoxDCPlusPlus"), QStringLiteral("https://github.com/iceman50/NoxDCPlusPlus/issues"),
-			QStringLiteral("https://www.dcbase.org/"), QStringLiteral("https://dcplusplus.sourceforge.io/plugins/") }), opened->join(QLatin1Char(' ')));
+			QStringLiteral("https://www.dcbase.org/") }), opened->join(QLatin1Char(' ')));
 	window->setUrlOpener(nullptr);
 
 	// F1 shows the help of the window in front.
@@ -7083,6 +7096,646 @@ void menusSection(MainWindow* window, HubWidget* hub, Report& report) {
 	talk->answer = ImportPrompts::Yes;
 	report.check(QStringLiteral("import: and Yes sets it up (nothing closes here)"), window->requestImport(dcFolder.path()) && talk->asked.size() == 2);
 	window->setImportPrompts(ImportPrompts::boxes());
+}
+
+// ---- plugins -----------------------------------------------------------------------------------------------------
+
+/** What the menu items of a test plugin were told when they were chosen. */
+struct PluginHits {
+	int count = 0;
+	uint64_t item = 0, hub = 0, user = 0;
+	std::thread::id thread;
+};
+
+void pluginItemChosen(dcapi2_session*, void* user, const dcapi2_menu_ctx* context) {
+	auto* hits = static_cast<PluginHits*>(user);
+	hits->item = context->item;
+	hits->hub = context->hub;
+	hits->user = context->user;
+	hits->thread = std::this_thread::get_id();
+	++hits->count;
+}
+
+/** Takes what the plugins section started out of the program again, however the section ends. */
+struct PluginCleanup {
+	std::vector<std::function<void ()>> steps;
+	~PluginCleanup() {
+		for(auto step = steps.rbegin(); step != steps.rend(); ++step) {
+			try {
+				(*step)();
+			} catch(...) {
+			}
+		}
+	}
+};
+
+/** Plugins: what the interface gives them (menu items, log tabs, notices, hubs), tried with a plugin that is part of the program;
+ * the Plugins menu and page, the two dialogs; and the SDK's example plugin, installed from its package as a user does and used from
+ * its menu items, its command and its settings. */
+void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, const QString& folder, Report& report) {
+	auto* manager = dcpp::PluginManager::getInstance();
+	const auto str = [](const char* text) { return dcapi2_str { text, std::strlen(text) }; };
+	const auto tabIndex = [&](const QString& title) {
+		auto* tabs = tabsOf(window);
+		for(int i = 0; i < tabs->count(); ++i) {
+			if(tabs->tabText(i) == title) {
+				return i;
+			}
+		}
+		return -1;
+	};
+	const auto enabled = [](QMenu* menu, const QString& name) {
+		auto* action = itemNamed(menu, name);
+		return action && action->isEnabled();
+	};
+	// Declared before the cleanup, which refers to them, and which is the last to go.
+	PluginHits hits;
+	const dcapi2_host* api = nullptr;
+	dcapi2_session* session = nullptr;
+	PluginCleanup cleanup;
+
+	// ---- a plugin that is part of the program uses what the interface offers ----------------------------------------
+	const std::string probeUuid = "{7a1d9d7e-6a3e-4c6f-9d63-2f2a1c1f0102}";
+	{
+		dcpp::InProcessPlugin probe;
+		probe.uuid = probeUuid;
+		probe.name = "Smoke probe";
+		probe.capabilities = DCAPI2_CAP_UI_MENU | DCAPI2_CAP_UI_VIEW | DCAPI2_CAP_UI_NOTIFY | DCAPI2_CAP_UI_NATIVE | DCAPI2_CAP_HUB_CONTROL;
+		probe.start = [&](dcapi2_session* s, const dcapi2_host* h) {
+			session = s;
+			api = h;
+			return DCAPI2_OK;
+		};
+		try {
+			manager->startInProcess(probe);
+		} catch(const dcpp::Exception& e) {
+			report.check(QStringLiteral("plugins: a plugin that is part of the program starts"), false, qs(e.getError()));
+			return;
+		}
+	}
+	cleanup.steps.push_back([&] {
+		if(session) {
+			manager->stopInProcess(session);
+		}
+	});
+
+	const auto* ui = api ? static_cast<const dcapi2_ui*>(api->extension(session, DCAPI2_EXT_UI, 1)) : nullptr;
+	report.check(QStringLiteral("plugins: a plugin that asks for them is offered the menus, log tabs and notices of the interface"),
+		ui && ui->menu_add && ui->log_open && ui->notify);
+	if(!ui) {
+		return;
+	}
+	report.check(QStringLiteral("plugins: but not the extension for the native window of Windows, which this interface does not have"),
+		api->extension(session, DCAPI2_EXT_UI_WIN32, 1) == nullptr);
+
+	dcapi2_menu_item item {};
+	item.size = sizeof(item);
+	item.fn = pluginItemChosen;
+	item.user = &hits;
+	dcapi2_id pluginsItem = 0, hubItem = 0, userItem = 0;
+	item.menu = DCAPI2_MENU_PLUGINS;
+	item.label = str("Probe: say it");
+	const auto addedToPlugins = ui->menu_add(session, &item, &pluginsItem);
+	item.menu = DCAPI2_MENU_HUB;
+	item.label = str("Probe: this hub");
+	const auto addedToHub = ui->menu_add(session, &item, &hubItem);
+	item.menu = DCAPI2_MENU_USER;
+	item.label = str("Probe: this user");
+	const auto addedToUser = ui->menu_add(session, &item, &userItem);
+	report.check(QStringLiteral("plugins: a plugin adds an item to the Plugins menu, the menu of hubs and the menu of users"),
+		addedToPlugins == DCAPI2_OK && addedToHub == DCAPI2_OK && addedToUser == DCAPI2_OK && pluginsItem && hubItem && userItem);
+	report.check(QStringLiteral("plugins: the menus know there are items for them now"),
+		PluginUiQt::hasMenuItems(DCAPI2_MENU_PLUGINS) && PluginUiQt::hasMenuItems(DCAPI2_MENU_HUB) && PluginUiQt::hasMenuItems(DCAPI2_MENU_USER));
+
+	// The Plugins menu: a submenu for the plugin.
+	QMenu* file = nullptr;
+	for(auto* action : window->menuBar()->actions()) {
+		if(action->text().remove(QLatin1Char('&')) == QStringLiteral("File")) {
+			file = action->menu();
+		}
+	}
+	auto* pluginsMenu = file ? submenuNamed(file, QStringLiteral("Plugins")) : nullptr;
+	report.check(QStringLiteral("plugins: the File menu has the Plugins menu"), pluginsMenu != nullptr);
+	if(!pluginsMenu) {
+		return;
+	}
+	const auto openPluginsMenu = [&] { Q_EMIT pluginsMenu->aboutToShow(); };
+	openPluginsMenu();
+	auto* mine = submenuNamed(pluginsMenu, QStringLiteral("Smoke probe"));
+	report.check(QStringLiteral("plugins: the Plugins menu has a submenu for the plugin: Enable, Disable, Settings... and its own items"),
+		mine && actionTexts(mine) == QStringList({ QStringLiteral("Enable"), QStringLiteral("Disable"), QString(), QStringLiteral("Settings..."), QString(),
+			QStringLiteral("Probe: say it") }), mine ? actionTexts(mine).join(QLatin1Char('|')) : actionTexts(pluginsMenu).join(QLatin1Char('|')));
+	report.check(QStringLiteral("plugins: for a plugin that runs, Disable is open and Enable is not, and it declared no settings"),
+		mine && !enabled(mine, QStringLiteral("Enable")) && enabled(mine, QStringLiteral("Disable")) && !enabled(mine, QStringLiteral("Settings...")));
+	if(auto* say = itemNamed(mine, QStringLiteral("Probe: say it"))) {
+		say->trigger();
+	}
+	report.check(QStringLiteral("plugins: its item runs the plugin's callback on the interface thread, with the item and no hub or user"),
+		hits.count == 1 && hits.item == pluginsItem && hits.hub == 0 && hits.user == 0 && hits.thread == std::this_thread::get_id());
+
+	// The menu of the hub's tab and the menu of a user: the items of the only plugin that has any go in the menu itself.
+	const uint64_t hubId = hub->session()->coreClient() ? dcpp::PluginManager::hubId(*hub->session()->coreClient()) : 0;
+	{
+		QMenu menu;
+		hub->fillTabMenu(&menu);
+		auto* action = itemNamed(&menu, QStringLiteral("Probe: this hub"));
+		report.check(QStringLiteral("plugins: the menu of the hub's tab has the plugin's item, as one plugin has items there"),
+			action && !submenuNamed(&menu, QStringLiteral("Smoke probe")), actionTexts(&menu).join(QLatin1Char('|')));
+		if(action) {
+			action->trigger();
+		}
+		report.check(QStringLiteral("plugins: and the callback is told which hub"),
+			hits.count == 2 && hits.item == hubItem && hits.hub == hubId && hits.user == 0 && hubId != 0 && hits.thread == std::this_thread::get_id());
+	}
+	const auto* bot = hub->users()->findByNick(QStringLiteral("FakeBot"));
+	const uint64_t botId = bot ? manager->userIdOf(dcpp::CID(ss(bot->cid)), ss(hub->url())) : 0;
+	{
+		std::unique_ptr<QMenu> menu(hub->userMenuFor({ QStringLiteral("FakeBot") }));
+		auto* action = menu ? itemNamed(menu.get(), QStringLiteral("Probe: this user")) : nullptr;
+		report.check(QStringLiteral("plugins: the menu of a user has the plugin's item"), action != nullptr, menu ? actionTexts(menu.get()).join(QLatin1Char('|')) : QString());
+		if(action) {
+			action->trigger();
+		}
+		report.check(QStringLiteral("plugins: and the callback is told the hub and the user"),
+			hits.count == 3 && hits.item == userItem && hits.hub == hubId && hits.user == botId && botId != 0);
+	}
+	hub->submit(QStringLiteral("!join Plugger"));
+	waitFor([&] { return hub->users()->findByNick(QStringLiteral("Plugger")) != nullptr; }, 10000);
+	{
+		std::unique_ptr<QMenu> menu(hub->userMenuFor({ QStringLiteral("FakeBot"), QStringLiteral("Plugger") }));
+		report.check(QStringLiteral("plugins: the menu of several users at once has none of them (an item is about one user)"),
+			menu && !itemNamed(menu.get(), QStringLiteral("Probe: this user")) && !submenuNamed(menu.get(), QStringLiteral("Smoke probe")), menu ? actionTexts(menu.get()).join(QLatin1Char('|')) : QString());
+	}
+	hub->submit(QStringLiteral("!part Plugger"));
+	waitFor([&] { return hub->users()->findByNick(QStringLiteral("Plugger")) == nullptr; }, 10000);
+
+	// A log tab: opened by the plugin without taking the focus, in the order of the lines, closed by the plugin.
+	dcapi2_id view = 0;
+	const auto opened = ui->log_open(session, str("Trace"), &view);
+	Frame* frame = nullptr;
+	waitFor([&] { return (frame = PluginUiQt::logFrame(view)) != nullptr; }, 5000);
+	auto* log = qobject_cast<PluginLogFrame*>(frame);
+	const int logTab = log ? tabsOf(window)->indexOf(log) : -1;
+	report.check(QStringLiteral("plugins: a log tab that a plugin opens is a tab of the window with the plugin's name, and does not take the focus"),
+		opened == DCAPI2_OK && log && logTab >= 0 && tabsOf(window)->tabText(logTab) == QStringLiteral("Smoke probe: Trace") && tabsOf(window)->currentWidget() != log,
+		log ? tabsOf(window)->tabText(logTab) : QStringLiteral("no tab"));
+	ui->log_append(session, view, DCAPI2_SEV_INFO, str("first line"));
+	ui->log_append(session, view, DCAPI2_SEV_WARNING, str("careful"));
+	ui->log_append(session, view, DCAPI2_SEV_ERROR, str("broken"));
+	waitFor([&] { return log && log->text().contains(QStringLiteral("broken")); }, 5000);
+	const auto lines = log ? log->text().split(QLatin1Char('\n')) : QStringList();
+	report.check(QStringLiteral("plugins: the lines are in the tab in the order they came, with the time, and a warning and an error say so"),
+		lines.size() == 3 && QRegularExpression(QStringLiteral("^\\[[^\\]]+\\] first line$")).match(lines[0]).hasMatch() && lines[1].endsWith(QStringLiteral("] Warning: careful"))
+		&& lines[2].endsWith(QStringLiteral("] Error: broken")), lines.join(QLatin1Char('|')));
+	if(log) {
+		shoot(log, folder, QStringLiteral("frames-plugin-log.png"));
+	}
+	QPointer<QWidget> logGuard(log);
+	ui->log_close(session, view);
+	waitFor([&] {
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		return logGuard.isNull();
+	}, 5000);
+	report.check(QStringLiteral("plugins: the plugin closes its tab"), logGuard.isNull() && PluginUiQt::logFrame(view) == nullptr && tabIndex(QStringLiteral("Smoke probe: Trace")) < 0);
+
+	// A tab the user closes: what the plugin writes to it afterwards is dropped.
+	dcapi2_id second = 0;
+	ui->log_open(session, str("Second"), &second);
+	waitFor([&] { return PluginUiQt::logFrame(second) != nullptr; }, 5000);
+	if(auto* tab = PluginUiQt::logFrame(second)) {
+		closeFrameTab(window, tab);
+	}
+	report.check(QStringLiteral("plugins: a tab the user closes is gone, and the plugin can go on writing to it, to no effect"),
+		PluginUiQt::logFrame(second) == nullptr && ui->log_append(session, second, DCAPI2_SEV_INFO, str("late")) == DCAPI2_OK);
+	settle();
+	report.check(QStringLiteral("plugins: and what it wrote does not bring the tab back"), PluginUiQt::logFrame(second) == nullptr && tabIndex(QStringLiteral("Smoke probe: Second")) < 0);
+
+	// A notice is a balloon of the notifications, with the plugin's name in the title.
+	const auto balloonsBefore = window->balloons().size();
+	const auto noticed = ui->notify(session, str("Note"), str("a text for you"));
+	waitFor([&] { return window->balloons().size() > balloonsBefore; }, 5000);
+	report.check(QStringLiteral("plugins: a notice is a balloon that has the plugin's name and the text"),
+		noticed == DCAPI2_OK && window->lastBalloon().contains(QStringLiteral("Smoke probe: Note")) && window->lastBalloon().endsWith(QStringLiteral("\na text for you")), window->lastBalloon());
+
+	// A plugin that connects to a hub gets a window for it, which does not take the focus.
+	const auto hubsBefore = window->hubs().size();
+	dcapi2_id unused = 0;
+	const auto connecting = api->hub_connect(session, str("dchub://127.0.0.1:1"), str(""), &unused);
+	waitFor([&] { return window->hubs().size() == hubsBefore + 1; }, 5000);
+	HubWidget* connected = nullptr;
+	for(auto* each : window->hubs()) {
+		if(each != hub && each->url().contains(QStringLiteral("127.0.0.1:1"))) {
+			connected = each;
+		}
+	}
+	report.check(QStringLiteral("plugins: a plugin that connects to a hub gets a window for it, which does not take the focus"),
+		connecting == DCAPI2_OK && connected && tabsOf(window)->currentWidget() != connected);
+	if(connected) {
+		BoxAnswer yes(true);      // closing a hub asks "Really close?"
+		closeFrameTab(window, connected);
+	}
+
+	// The settings dialog of a plugin whose manifest declares all the kinds of settings (as far as nothing is stored).
+	{
+		dcpp::PluginInfo fake;
+		fake.uuid = probeUuid;
+		fake.name = "Smoke probe";
+		const auto declare = [&](const char* key, const char* type, const char* label) -> dcpp::PluginSettingDecl& {
+			fake.settings.emplace_back();
+			auto& decl = fake.settings.back();
+			decl.key = key;
+			decl.type = type;
+			decl.label = label;
+			return decl;
+		};
+		declare("flag", "bool", "A flag").help = "Says yes or no.";
+		{
+			auto& small = declare("small", "int", "A small number");
+			small.hasRange = true;
+			small.min = 1;
+			small.max = 10;
+		}
+		declare("wide", "int", "A wide number");
+		{
+			auto& mode = declare("mode", "choice", "A mode");
+			mode.choices = { { "a", "Alpha" }, { "b", "Beta" } };
+		}
+		declare("where", "path", "A place");
+		declare("name", "string", "A name");
+		declare("secret", "password", "A secret");
+		declare("hostile", "string", "<b>Bold</b> & <i>more</i>").help = "<img src=\"x\"> & <u>no markup</u>\nsecond line";
+		PluginSettingsDialog dialog(window, fake);
+		auto* flag = dialog.findChild<QCheckBox*>(QStringLiteral("setting:flag"));
+		auto* small = dialog.findChild<QSpinBox*>(QStringLiteral("setting:small"));
+		auto* wide = dialog.findChild<QLineEdit*>(QStringLiteral("setting:wide"));
+		auto* mode = dialog.findChild<QComboBox*>(QStringLiteral("setting:mode"));
+		auto* where = dialog.findChild<QLineEdit*>(QStringLiteral("setting:where"));
+		auto* name = dialog.findChild<QLineEdit*>(QStringLiteral("setting:name"));
+		auto* secret = dialog.findChild<QLineEdit*>(QStringLiteral("setting:secret"));
+		report.check(QStringLiteral("plugins: the settings dialog has a field of the right kind for each declared setting"),
+			flag && small && wide && mode && where && name && secret && small->minimum() == 1 && small->maximum() == 10 && wide->validator() && mode->count() == 2 &&
+			mode->itemText(0) == QStringLiteral("Alpha") && mode->itemData(1).toString() == QStringLiteral("b") && secret->echoMode() == QLineEdit::Password &&
+			name->echoMode() == QLineEdit::Normal && plainOf(flag->toolTip()) == QStringLiteral("Says yes or no.") && !flag->isChecked() &&
+			dialog.windowTitle() == QStringLiteral("Smoke probe settings"));
+		// What a plugin says about its settings is text: markup in it is shown as it was written, in the label and in the tooltip.
+		{
+			auto* hostile = dialog.findChild<QLineEdit*>(QStringLiteral("setting:hostile"));
+			QLabel* hostileLabel = nullptr;
+			for(auto* label : dialog.findChildren<QLabel*>()) {
+				if(label->text() == QStringLiteral("<b>Bold</b> & <i>more</i>:")) {
+					hostileLabel = label;
+				}
+			}
+			report.check(QStringLiteral("plugins: the label and the help of a setting are text, not markup"),
+				hostile && hostileLabel && hostileLabel->textFormat() == Qt::PlainText &&
+				plainOf(hostile->toolTip()) == QStringLiteral("<img src=\"x\"> & <u>no markup</u>\nsecond line"),
+				hostile ? plainOf(hostile->toolTip()) : QStringLiteral("(no field)"));
+		}
+		report.check(QStringLiteral("plugins: a path has buttons to pick a file and a folder"), where && where->parentWidget()->findChildren<QPushButton*>().size() == 2);
+		report.check(QStringLiteral("plugins: the number box that has no range takes digits only"),
+			wide && [&] {
+				int position = 0;
+				QString typed = QStringLiteral("12x");
+				return wide->validator()->validate(typed, position) == QValidator::Invalid;
+			}());
+		// What cannot be stored is named, and the dialog stays (this plugin declared none of these settings).
+		BoxAnswer answer(false);
+		small->setValue(5);
+		dialog.accept();
+		report.check(QStringLiteral("plugins: a setting that is not stored is told to the user, by its name, and the dialog stays"),
+			answer.asked() && answer.text().contains(QStringLiteral("These settings were not saved")) && answer.text().contains(QStringLiteral("A small number")) && dialog.result() != QDialog::Accepted, answer.text());
+	}
+	{
+		BoxAnswer answer(false);
+		PluginActions::configure(qs(probeUuid), window);
+		report.check(QStringLiteral("plugins: for a plugin with no settings Settings... says so"), answer.asked() && answer.text().contains(QStringLiteral("Smoke probe has no settings of its own")), answer.text());
+	}
+
+	// ---- the example plugin of the SDK, from its package ---------------------------------------------------------------
+	if(package.isEmpty()) {
+		report.check(QStringLiteral("plugins: the package of the example plugin was given to the test (--smoke-plugin)"), false);
+		return;
+	}
+	dcpp::PluginPackageInfo info;
+	try {
+		info = manager->inspect(ss(package));
+	} catch(const dcpp::Exception& e) {
+		report.check(QStringLiteral("plugins: the package of the example plugin is read"), false, qs(e.getError()));
+		return;
+	}
+	const std::string helloUuid = info.uuid;
+	cleanup.steps.push_back([manager, helloUuid] { manager->removePlugin(helloUuid); });
+	const uint64_t helloCaps = DCAPI2_CAP_CHAT_READ | DCAPI2_CAP_CHAT_WRITE | DCAPI2_CAP_HUB_READ | DCAPI2_CAP_UI_MENU | DCAPI2_CAP_UI_VIEW | DCAPI2_CAP_UI_NOTIFY;
+	report.check(QStringLiteral("plugins: the package is read without running it: its name, version, abilities and settings"),
+		info.name == "Hello" && info.version == "1.0.0" && !info.updating && info.requested == helloCaps && info.settings.size() == 2 && manager->getPlugin(helloUuid).uuid.empty());
+	{
+		BoxAnswer answer(false);
+		const auto garbage = QDir(folder).filePath(QStringLiteral("garbage.dcext2"));
+		QFile file(garbage);
+		file.open(QIODevice::WriteOnly);
+		file.write("this is not a package of a plugin\n");
+		file.close();
+		PluginActions::installPackage(window, garbage);
+		report.check(QStringLiteral("plugins: a file that is not a package is refused, and the user is told why"),
+			answer.asked() && answer.text().startsWith(QStringLiteral("Cannot install the plugin:")) && manager->getPluginList().size() == 1, answer.text());
+	}
+
+	// The dialog that asks before anything is installed.
+	{
+		PluginInfoDialog dialog(window, info);
+		const auto& boxes = dialog.abilities();
+		report.check(QStringLiteral("plugins: the dialog for a plugin that is new is titled so and has a check box for each ability it asks for, all checked"),
+			dialog.windowTitle() == QStringLiteral("Adding a plugin") && boxes.size() == 6 && dialog.approved() == info.requested && dialog.installButton()->text() == QStringLiteral("Install the plugin"));
+		report.check(QStringLiteral("plugins: it starts on Cancel, so that no key press installs the plugin"),
+			dialog.cancelButton()->isDefault() && !dialog.installButton()->isDefault() && dialog.focusWidget() == dialog.cancelButton());
+		auto* description = dialog.findChild<QPlainTextEdit*>(QStringLiteral("pluginDescription"));
+		auto* hash = dialog.findChild<QLabel*>(QStringLiteral("pluginHash"));
+		auto* warning = dialog.findChild<QLabel*>(QStringLiteral("pluginWarning"));
+		report.check(QStringLiteral("plugins: it shows the description, the hash of the binary and says what a plugin is"),
+			description && description->toPlainText() == qs(info.description) && hash && QString(hash->text()).remove(QLatin1Char('\n')) == qs(info.sha256) &&
+			warning && warning->text().contains(QStringLiteral("install only plugins you trust")));
+		auto* notify = dialog.findChild<QCheckBox*>(QStringLiteral("ability:ui.notify"));
+		if(notify) {
+			notify->setChecked(false);
+		}
+		report.check(QStringLiteral("plugins: an ability that is unchecked is not approved"), notify && dialog.approved() == (info.requested & ~uint64_t(DCAPI2_CAP_UI_NOTIFY)));
+		dialog.resize(dialog.sizeHint());
+		settle();
+		dialog.grab().save(QDir(folder).filePath(QStringLiteral("frames-plugin-install.png")));
+		dialog.cancelButton()->click();
+		report.check(QStringLiteral("plugins: Cancel installs nothing"), dialog.result() == QDialog::Rejected && manager->getPlugin(helloUuid).uuid.empty());
+	}
+	{
+		PluginInfoDialog dialog(window, info);
+		dialog.installButton()->click();
+		const auto plugin = manager->getPlugin(helloUuid);
+		report.check(QStringLiteral("plugins: Install installs the plugin and starts it, with the abilities that were approved"),
+			dialog.result() == QDialog::Accepted && plugin.state == dcpp::PluginState::Running && plugin.granted == info.requested && plugin.enabled && !plugin.installDir.empty());
+	}
+	// A plugin is told when the interface is up, and opens its log tab.
+	waitFor([&] { return tabIndex(QStringLiteral("Hello: Hello")) >= 0; }, 10000);
+	auto* helloLog = tabIndex(QStringLiteral("Hello: Hello")) >= 0 ? qobject_cast<PluginLogFrame*>(tabsOf(window)->widget(tabIndex(QStringLiteral("Hello: Hello")))) : nullptr;
+	report.check(QStringLiteral("plugins: the plugin opens its log tab once the interface is up, and writes its first line to it"),
+		helloLog && waitFor([&] { return helloLog->text().contains(QStringLiteral("Hello is running.")); }, 5000), helloLog ? helloLog->text() : QStringLiteral("no tab"));
+
+	// The Plugins menu and the other menus with two plugins that have items.
+	openPluginsMenu();
+	auto* helloMenu = submenuNamed(pluginsMenu, QStringLiteral("Hello"));
+	report.check(QStringLiteral("plugins: the Plugins menu lists the plugins in the order they are called, each with its submenu"),
+		actionTexts(pluginsMenu) == QStringList({ QStringLiteral("Add"), QStringLiteral("Configure"), QString(), QStringLiteral("Smoke probe"), QStringLiteral("Hello") }), actionTexts(pluginsMenu).join(QLatin1Char('|')));
+	report.check(QStringLiteral("plugins: the submenu of the example has its settings open, and its own item"),
+		helloMenu && enabled(helloMenu, QStringLiteral("Settings...")) && !enabled(helloMenu, QStringLiteral("Enable")) && enabled(helloMenu, QStringLiteral("Disable")) &&
+		itemNamed(helloMenu, QStringLiteral("Hello: how much was said?")), helloMenu ? actionTexts(helloMenu).join(QLatin1Char('|')) : QString());
+	if(auto* count = itemNamed(helloMenu, QStringLiteral("Hello: how much was said?"))) {
+		const auto before = window->balloons().size();
+		count->trigger();
+		waitFor([&] { return window->balloons().size() > before; }, 5000);
+		report.check(QStringLiteral("plugins: that item makes the plugin say how much chat it saw, in a notice"),
+			window->lastBalloon().contains(QStringLiteral("Hello: Chat count")) && window->lastBalloon().contains(QStringLiteral("chat messages seen since the plugin started")), window->lastBalloon());
+	}
+	{
+		QMenu menu;
+		hub->fillTabMenu(&menu);
+		auto* probeSub = submenuNamed(&menu, QStringLiteral("Smoke probe"));
+		auto* helloSub = submenuNamed(&menu, QStringLiteral("Hello"));
+		report.check(QStringLiteral("plugins: with items of two plugins in a menu each has a submenu of its own, named for the plugin"),
+			probeSub && helloSub && itemNamed(probeSub, QStringLiteral("Probe: this hub")) && itemNamed(helloSub, QStringLiteral("Hello: greet this hub")) &&
+			!itemNamed(&menu, QStringLiteral("Probe: this hub")), actionTexts(&menu).join(QLatin1Char('|')));
+		if(auto* greet = itemNamed(helloSub, QStringLiteral("Hello: greet this hub"))) {
+			greet->trigger();
+		}
+		report.check(QStringLiteral("plugins: the example greets the hub it was chosen in, in that hub's chat"),
+			waitFor([&] { return hub->chatText().contains(QStringLiteral("Hello! FakeHub")); }, 5000), hub->chatText().right(300));
+	}
+	{
+		std::unique_ptr<QMenu> menu(hub->userMenuFor({ QStringLiteral("FakeBot") }));
+		auto* helloSub = menu ? submenuNamed(menu.get(), QStringLiteral("Hello")) : nullptr;
+		if(auto* greet = itemNamed(helloSub, QStringLiteral("Hello: greet this user"))) {
+			greet->trigger();
+		}
+		report.check(QStringLiteral("plugins: and from the menu of a user it greets that user"),
+			helloSub && waitFor([&] { return hub->chatText().contains(QStringLiteral("Hello! FakeBot")); }, 5000), hub->chatText().right(300));
+	}
+	hub->submit(QStringLiteral("/hello Qt"));
+	report.check(QStringLiteral("plugins: its chat command /hello runs, and answers in the hub's chat"),
+		waitFor([&] { return hub->chatText().contains(QStringLiteral("Hello! Qt")); }, 5000), hub->chatText().right(300));
+
+	// The settings dialog of the example, with the values it has.
+	{
+		PluginSettingsDialog dialog(window, manager->getPlugin(helloUuid));
+		auto* greeting = dialog.findChild<QLineEdit*>(QStringLiteral("setting:greeting"));
+		auto* logChat = dialog.findChild<QCheckBox*>(QStringLiteral("setting:log_chat"));
+		report.check(QStringLiteral("plugins: the settings dialog of the example shows the settings it declares, with their values and help"),
+			greeting && logChat && greeting->text() == QStringLiteral("Hello!") && !logChat->isChecked() && plainOf(greeting->toolTip()) == QStringLiteral("What /hello says."));
+		if(greeting && logChat) {
+			greeting->setText(QStringLiteral("Howdy"));
+			logChat->setChecked(true);
+			dialog.resize(dialog.sizeHint());
+			settle();
+			dialog.grab().save(QDir(folder).filePath(QStringLiteral("frames-plugin-settings.png")));
+			dialog.accept();
+		}
+		report.check(QStringLiteral("plugins: OK stores what was changed"),
+			dialog.result() == QDialog::Accepted && manager->getSettingText(helloUuid, "greeting") == "Howdy" && manager->getSettingText(helloUuid, "log_chat") == "1");
+	}
+	report.check(QStringLiteral("plugins: the plugin is told, and its command answers with the new greeting"),
+		waitFor([&] {
+			hub->submit(QStringLiteral("/hello Qt"));
+			settle();
+			return hub->chatText().contains(QStringLiteral("Howdy Qt"));
+		}, 10000), hub->chatText().right(300));
+	hub->submit(QStringLiteral("a word for the plugin"));
+	report.check(QStringLiteral("plugins: and with its log setting on it writes the chat it sees to its tab"),
+		helloLog && waitFor([&] { return helloLog->text().contains(QStringLiteral("a word for the plugin")); }, 10000), helloLog ? helloLog->text() : QString());
+
+	// An update: what is new in it is told.
+	{
+		auto update = info;
+		update.updating = true;
+		update.installedVersion = "1.0.0";
+		update.version = "1.1.0";
+		update.requested |= DCAPI2_CAP_HUB_CONTROL;
+		PluginInfoDialog dialog(window, update);
+		auto* added = dialog.findChild<QCheckBox*>(QStringLiteral("ability:hub.control"));
+		auto* kept = dialog.findChild<QCheckBox*>(QStringLiteral("ability:chat.read"));
+		bool versionShown = false;
+		for(auto* label : dialog.findChildren<QLabel*>()) {
+			versionShown = versionShown || label->text() == QStringLiteral("1.1.0 (replaces 1.0.0)");
+		}
+		report.check(QStringLiteral("plugins: the dialog for an update says so, shows which version it replaces, and marks the ability that is new"),
+			dialog.windowTitle() == QStringLiteral("Updating a plugin") && versionShown && added && added->text().endsWith(QStringLiteral("(new in this version)")) &&
+			kept && !kept->text().contains(QStringLiteral("new in this version")) && dialog.installButton()->text() == QStringLiteral("Update the plugin"));
+		dialog.cancelButton()->click();
+	}
+
+	// ---- the page of the plugins ---------------------------------------------------------------------------------------
+	{
+		PluginPage page(nullptr);
+		auto* list = page.findChild<Table*>(QStringLiteral("plugins"));
+		auto* addButton = page.findChild<QPushButton*>(QStringLiteral("pluginAdd"));
+		auto* settingsButton = page.findChild<QPushButton*>(QStringLiteral("pluginSettings"));
+		auto* enableButton = page.findChild<QPushButton*>(QStringLiteral("pluginEnable"));
+		auto* disableButton = page.findChild<QPushButton*>(QStringLiteral("pluginDisable"));
+		auto* upButton = page.findChild<QPushButton*>(QStringLiteral("pluginMoveUp"));
+		auto* downButton = page.findChild<QPushButton*>(QStringLiteral("pluginMoveDown"));
+		auto* removeButton = page.findChild<QPushButton*>(QStringLiteral("pluginRemove"));
+		auto* website = page.findChild<QLabel*>(QStringLiteral("pluginWebsite"));
+		auto* details = page.findChild<QPlainTextEdit*>(QStringLiteral("pluginDetails"));
+		report.check(QStringLiteral("plugins page: it has the list, the seven buttons and the box for the information"),
+			list && addButton && settingsButton && enableButton && disableButton && upButton && downButton && removeButton && website && details);
+		if(!(list && addButton && settingsButton && enableButton && disableButton && upButton && downButton && removeButton && website && details)) {
+			return;
+		}
+		const auto row = [&](int index) {
+			auto* each = list->topLevelItem(index);
+			return each ? each->text(0) + QLatin1Char('|') + each->text(1) : QString();
+		};
+		report.check(QStringLiteral("plugins page: it lists the plugins with what each is doing"),
+			list->topLevelItemCount() == 2 && row(0) == QStringLiteral("Smoke probe|Running") && row(1) == QStringLiteral("Hello|Running"), row(0) + QLatin1Char(' ') + row(1));
+		report.check(QStringLiteral("plugins page: with nothing chosen it says so, and only Add can be used"),
+			details->toPlainText() == QStringLiteral("No plugin has been selected") && addButton->isEnabled() && !settingsButton->isEnabled() && !enableButton->isEnabled() &&
+			!disableButton->isEnabled() && !upButton->isEnabled() && !downButton->isEnabled() && !removeButton->isEnabled());
+		list->setCurrentItem(list->topLevelItem(1));
+		const auto text = details->toPlainText();
+		const auto installDir = qs(manager->getPlugin(helloUuid).installDir);
+		report.check(QStringLiteral("plugins page: a plugin that runs: the information, the abilities and where it is installed, and the web site as a link"),
+			text.contains(QStringLiteral("Status: Running")) && text.contains(QStringLiteral("Version: 1.0.0")) && text.contains(QStringLiteral("Author: NoxDC++")) &&
+			text.contains(QStringLiteral("Description: The example plugin of the DCAPI2 SDK")) && text.contains(QStringLiteral("Allowed: ")) && text.contains(QStringLiteral("chat.read")) &&
+			text.contains(QStringLiteral("ui.notify")) && text.contains(QStringLiteral("Installation path: ") + installDir) &&
+			website->text().contains(QStringLiteral("href=\"https://github.com/iceman50/NoxDCPlusPlus\"")), text);
+		report.check(QStringLiteral("plugins page: and its buttons: Settings and Disable are open, Enable is not"),
+			settingsButton->isEnabled() && disableButton->isEnabled() && !enableButton->isEnabled() && upButton->isEnabled() && downButton->isEnabled() && removeButton->isEnabled());
+		shoot(&page, folder, QStringLiteral("frames-plugins.png"));
+		list->setCurrentItem(list->topLevelItem(0));
+		report.check(QStringLiteral("plugins page: the plugin that declared no settings has no Settings button, and no web site"),
+			!settingsButton->isEnabled() && website->text().contains(QStringLiteral("Information unavailable")) && details->toPlainText().contains(QStringLiteral("Status: Running")));
+
+		// Order: the plugins are called in the order of the list.
+		list->setCurrentItem(list->topLevelItem(1));
+		upButton->click();
+		report.check(QStringLiteral("plugins page: Move Up puts the plugin before the other, in the list and in the order they are called, and keeps it chosen"),
+			row(0) == QStringLiteral("Hello|Running") && manager->getPluginList() == std::vector<std::string>({ helloUuid, probeUuid }) && list->currentItem() == list->topLevelItem(0), row(0) + QLatin1Char(' ') + row(1));
+		upButton->click();
+		report.check(QStringLiteral("plugins page: and at the top it does nothing more"), row(0) == QStringLiteral("Hello|Running") && list->currentItem() == list->topLevelItem(0));
+		openPluginsMenu();
+		report.check(QStringLiteral("plugins page: the Plugins menu follows the order"),
+			actionTexts(pluginsMenu) == QStringList({ QStringLiteral("Add"), QStringLiteral("Configure"), QString(), QStringLiteral("Hello"), QStringLiteral("Smoke probe") }), actionTexts(pluginsMenu).join(QLatin1Char('|')));
+		downButton->click();
+		report.check(QStringLiteral("plugins page: Move Down puts it back"),
+			row(1) == QStringLiteral("Hello|Running") && manager->getPluginList() == std::vector<std::string>({ probeUuid, helloUuid }) && list->currentItem() == list->topLevelItem(1));
+
+		// Disable and Enable work at once, and show in the menus and the tabs.
+		disableButton->click();
+		report.check(QStringLiteral("plugins page: Disable stops the plugin at once, which says so"),
+			row(1) == QStringLiteral("Hello|Disabled") && manager->getPlugin(helloUuid).state == dcpp::PluginState::Stopped && !manager->getPlugin(helloUuid).enabled &&
+			details->toPlainText().contains(QStringLiteral("Status: Disabled")) && enableButton->isEnabled() && !disableButton->isEnabled());
+		waitFor([&] {
+			QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+			return tabIndex(QStringLiteral("Hello: Hello")) < 0;
+		}, 5000);
+		report.check(QStringLiteral("plugins page: its log tab went with it"), tabIndex(QStringLiteral("Hello: Hello")) < 0);
+		openPluginsMenu();
+		auto* disabledMenu = submenuNamed(pluginsMenu, QStringLiteral("Hello (disabled)"));
+		report.check(QStringLiteral("plugins page: and in the Plugins menu it is marked disabled, with Enable open and no items of its own"),
+			disabledMenu && enabled(disabledMenu, QStringLiteral("Enable")) && !enabled(disabledMenu, QStringLiteral("Disable")) && !itemNamed(disabledMenu, QStringLiteral("Hello: how much was said?")),
+			actionTexts(pluginsMenu).join(QLatin1Char('|')));
+		{
+			QMenu menu;
+			hub->fillTabMenu(&menu);
+			report.check(QStringLiteral("plugins page: the menu of the hub has only the items of the plugin that runs"),
+				itemNamed(&menu, QStringLiteral("Probe: this hub")) && !submenuNamed(&menu, QStringLiteral("Hello")), actionTexts(&menu).join(QLatin1Char('|')));
+		}
+		enableButton->click();
+		report.check(QStringLiteral("plugins page: Enable starts it again"),
+			row(1) == QStringLiteral("Hello|Running") && manager->getPlugin(helloUuid).state == dcpp::PluginState::Running && disableButton->isEnabled() && !enableButton->isEnabled());
+		report.check(QStringLiteral("plugins page: and it opens its log tab again, as it is told at once that the interface is up"),
+			waitFor([&] { return tabIndex(QStringLiteral("Hello: Hello")) >= 0; }, 10000));
+
+		// Settings from the page.
+		driveModal(QStringLiteral("pluginSettingsDialog"), [&](QDialog* dialog) {
+			if(auto* greeting = dialog->findChild<QLineEdit*>(QStringLiteral("setting:greeting"))) {
+				greeting->setText(QStringLiteral("Hi from the page"));
+			}
+			clickOk(dialog);
+		});
+		settingsButton->click();
+		report.check(QStringLiteral("plugins page: Settings... opens the dialog of the plugin, and what OK stores is kept"),
+			manager->getSettingText(helloUuid, "greeting") == "Hi from the page", QString::fromStdString(manager->getSettingText(helloUuid, "greeting")));
+
+		// The menu of the right button.
+		QStringList menuTexts;
+		QTimer::singleShot(150, [&] {
+			if(auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+				menuTexts = actionTexts(popup);
+				popup->close();
+			}
+		});
+		Q_EMIT list->customContextMenuRequested(list->visualItemRect(list->topLevelItem(1)).center());
+		report.check(QStringLiteral("plugins page: the menu of the right button has the buttons' commands"),
+			menuTexts == QStringList({ QStringLiteral("Plugins"), QString(), QStringLiteral("Add"), QString(), QStringLiteral("Settings..."), QStringLiteral("Enable"), QStringLiteral("Disable"),
+				QString(), QStringLiteral("Move Up"), QStringLiteral("Move Down"), QString(), QStringLiteral("Remove") }), menuTexts.join(QLatin1Char('|')));
+
+		// Remove asks, and takes the plugin and its files away.
+		{
+			BoxAnswer no(false);
+			removeButton->click();
+			report.check(QStringLiteral("plugins page: Remove asks first, and No leaves everything as it was"),
+				no.asked() && no.text() == QStringLiteral("Really remove?") && list->topLevelItemCount() == 2 && !manager->getPlugin(helloUuid).uuid.empty());
+		}
+		{
+			BoxAnswer yes(true);
+			removeButton->click();
+			// (The example does not say its library is safe to unload, so the library stays in memory and its folder is
+			// removed by the next start: the core tests have that.)
+			report.check(QStringLiteral("plugins page: and Yes removes the plugin, from the list and from the program"),
+				yes.asked() && list->topLevelItemCount() == 1 && manager->getPlugin(helloUuid).uuid.empty() && row(0) == QStringLiteral("Smoke probe|Running"),
+				QString::number(list->topLevelItemCount()) + QLatin1Char(' ') + installDir);
+		}
+		waitFor([&] {
+			QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+			return tabIndex(QStringLiteral("Hello: Hello")) < 0;
+		}, 5000);
+		report.check(QStringLiteral("plugins page: and the plugin's tab and menu items are gone"),
+			tabIndex(QStringLiteral("Hello: Hello")) < 0 && manager->getPluginList() == std::vector<std::string>({ probeUuid }));
+	}
+
+	// The toolbar's Plugins button drops down the menu of File > Plugins.
+	{
+		auto* action = window->toolBar()->buttonAction(QStringLiteral("Plugins"));
+		auto* menu = action ? action->menu() : nullptr;
+		openPluginsMenu();
+		if(menu) {
+			Q_EMIT menu->aboutToShow();
+		}
+		report.check(QStringLiteral("plugins: the toolbar has a Plugins button, which drops down the same menu as File > Plugins"),
+			action && menu && !action->icon().isNull() && actionTexts(menu) == actionTexts(pluginsMenu) && actionTexts(menu).contains(QStringLiteral("Smoke probe")),
+			menu ? actionTexts(menu).join(QLatin1Char('|')) : QStringLiteral("no button"));
+	}
+
+	// The plugin that is part of the program ends: its items and its tabs go with it.
+	ui->menu_remove(session, pluginsItem);
+	openPluginsMenu();
+	report.check(QStringLiteral("plugins: a plugin that takes an item away takes it out of the menu"),
+		submenuNamed(pluginsMenu, QStringLiteral("Smoke probe")) && !itemNamed(submenuNamed(pluginsMenu, QStringLiteral("Smoke probe")), QStringLiteral("Probe: say it")));
+	dcapi2_id last = 0;
+	ui->log_open(session, str("Last"), &last);
+	waitFor([&] { return PluginUiQt::logFrame(last) != nullptr; }, 5000);
+	QPointer<QWidget> lastTab(PluginUiQt::logFrame(last));
+	manager->stopInProcess(session);
+	session = nullptr;
+	waitFor([&] {
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		return lastTab.isNull();
+	}, 5000);
+	openPluginsMenu();
+	report.check(QStringLiteral("plugins: when a plugin ends its tabs are closed and its items are gone from every menu"),
+		lastTab.isNull() && !PluginUiQt::hasMenuItems(DCAPI2_MENU_HUB) && !PluginUiQt::hasMenuItems(DCAPI2_MENU_USER) && !PluginUiQt::hasMenuItems(DCAPI2_MENU_PLUGINS) &&
+		actionTexts(pluginsMenu) == QStringList({ QStringLiteral("Add"), QStringLiteral("Configure") }), actionTexts(pluginsMenu).join(QLatin1Char('|')));
+	{
+		QMenu menu;
+		hub->fillTabMenu(&menu);
+		report.check(QStringLiteral("plugins: and from the menu of the hub"), !itemNamed(&menu, QStringLiteral("Probe: this hub")) && !submenuNamed(&menu, QStringLiteral("Smoke probe")));
+	}
 }
 
 /** The import of the settings of DC++ before the profile is read (--import and the offer at the first start), with answers given by
@@ -9899,7 +10552,7 @@ void toolFramesSection(MainWindow* window, HubWidget* hub, const QString& folder
 	window->showPage(hub);
 }
 
-void hubSection(MainWindow* window, const QString& folder, const QString& url, Report& report) {
+void hubSection(MainWindow* window, const QString& folder, const QString& url, const QString& plugin, Report& report) {
 	auto* settings = dcpp::SettingsManager::getInstance();
 	settings->set(dcpp::SettingsManager::AUTO_FOLLOW, false);
 	settings->set(dcpp::SettingsManager::POPUNDER_PM, true);
@@ -10188,6 +10841,7 @@ void hubSection(MainWindow* window, const QString& folder, const QString& url, R
 	userCommandSection(window, hub, report);
 	webWindowsSection(window, hub, report);
 	menusSection(window, hub, report);
+	pluginsSection(window, hub, plugin, folder, report);
 	importSection(report);
 	lockSection(window, hub, report);
 	idleSection(window, report);
@@ -10282,7 +10936,7 @@ int runFramesSmoke(MainWindow* window, const QString& folder, const FramesSmokeO
 	favoritesSection(window, folder, report);
 	publicHubsSection(window, folder, options, report);
 	if(!options.hub.isEmpty()) {
-		hubSection(window, folder, options.hub, report);
+		hubSection(window, folder, options.hub, options.plugin, report);
 	}
 	geoSection(window, options.geoServer, report);
 

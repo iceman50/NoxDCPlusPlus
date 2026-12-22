@@ -265,8 +265,11 @@
  
 		e. Developing plugins
 
-			The DC plugin SDK is at <https://launchpad.net/dc-plugin-sdk>.
+			The plugin SDK (the DCAPI2 interface) is in sdk/dcapi2; docs/dcapi2-sdk.md explains how
+			to use it, and sdk/dcapi2/tools/make-sdk.py puts together a folder with everything
+			a plugin author needs.
 
-			See dcpp/Plugin* files for implementation details.
+			See dcpp/plugins/dcapi2.h for the interface and the other dcpp/plugins files for
+			implementation details.
 
-			The "Plugin format (dcext).txt" document describes the way plugins are packaged.
+			The "Plugin format (dcext2).txt" document describes the way plugins are packaged.

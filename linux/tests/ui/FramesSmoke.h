@@ -26,6 +26,8 @@ struct FramesSmokeOptions {
 	QString hub;
 	/** The address (https://127.0.0.1:port) of a local server that has the country database to download; empty for none. */
 	QString geoServer;
+	/** A plugin package (.dcext2) to install, use and remove: the SDK's example plugin, which the build packs for the test. */
+	QString plugin;
 };
 
 /** Returns 0 when every check passed. */

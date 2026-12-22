@@ -24,6 +24,7 @@
 #include "settings/SettingsPage.h"
 #include "UserModel.h"
 #include "frames/TableState.h"
+#include "plugins/PluginUiQt.h"
 
 #include <algorithm>
 #include <iterator>
@@ -56,6 +57,7 @@
 
 #include <dcpp/connectivity/ConnectivityManager.h>
 #include <dcpp/favorites/FavoriteManager.h>
+#include <dcpp/plugins/PluginManager.h>
 #include <dcpp/settings/HubSettings.h>
 #include <dcpp/settings/SettingsManager.h>
 
@@ -850,6 +852,10 @@ void HubWidget::fillTabMenu(QMenu* menu) {
 void HubWidget::addHubCommands(QMenu* menu) {
 	addUserCommands(menu, dcpp::UserCommand::CONTEXT_HUB, QStringList(hub->url()), this,
 		[this](const dcpp::UserCommand& command, const LineParams& params) { hub->sendCommand(command, params); });
+	// What plugins add to the menu of a hub.
+	if(const auto* client = hub->coreClient()) {
+		PluginUiQt::addMenuItems(menu, DCAPI2_MENU_HUB, dcpp::PluginManager::hubId(*client));
+	}
 }
 
 QStringList HubWidget::nicks() const {
@@ -991,6 +997,11 @@ QMenu* HubWidget::makeMenu(const QVector<UserRow>& users) {
 				sendUserCommand(user.cid, hub->url(), command, params);
 			}
 		});
+	// What plugins add to the menu of a user (for one user at a time, as the items name the user they were chosen for).
+	if(users.size() == 1 && hub->coreClient() && PluginUiQt::hasMenuItems(DCAPI2_MENU_USER)) {
+		PluginUiQt::addMenuItems(menu, DCAPI2_MENU_USER, dcpp::PluginManager::hubId(*hub->coreClient()),
+			dcpp::PluginManager::getInstance()->userIdOf(dcpp::CID(ss(users.front().cid)), ss(hub->url())));
+	}
 	return menu;
 }
 

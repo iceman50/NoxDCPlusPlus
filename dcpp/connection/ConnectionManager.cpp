@@ -203,6 +203,17 @@ bool ConnectionManager::getPeerProtocol(const UserPtr& user, PeerProtocol& peer)
 	return user && peerProtocols.get(user->getCID(), peer);
 }
 
+bool ConnectionManager::withConnection(uint64_t pluginId, const std::function<void (UserConnection&)>& f) const {
+	Lock l(cs);
+	for(auto* connection: userConnections) {
+		if(connection->pluginId == pluginId) {
+			f(*connection);
+			return true;
+		}
+	}
+	return false;
+}
+
 namespace {
 
 /** What an ADC connection says in its SUP: the features of ProtocolFeatures::adcClient, each with the "AD". */

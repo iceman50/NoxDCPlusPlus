@@ -54,6 +54,13 @@ public:
 		FLAG_IS_PROTOCOL_SPOOF = 0x02
 	};
 
+	/** What a ClientLine is (a line that a plugin puts into the hub's window). */
+	enum LineType {
+		LINE_GENERAL = 0,	///< as if said in the chat
+		LINE_STATUS = 1,	///< a status message, in the style of spam notices
+		LINE_SYSTEM = 2		///< a status message in the style of the program's own messages
+	};
+
 	virtual void on(Connecting, Client*) noexcept { }
 	virtual void on(Connected, Client*) noexcept { }
 	virtual void on(UserUpdated, Client*, const OnlineUser&) noexcept { }

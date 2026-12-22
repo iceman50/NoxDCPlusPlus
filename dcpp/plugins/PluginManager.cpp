@@ -1,5 +1,4 @@
-/* 
- * Copyright (C) 2001-2025 Jacek Sieka, arnetheduck on gmail point com
+/*
  * Copyright (C) 2026 iceman50
  *
  * This program is free software; you can redistribute it and/or modify
@@ -16,861 +15,957 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** The plugin manager: the list of installed plugins, installing and removing them, and starting and
+stopping them. What happens while they run is in PluginDispatch.cpp and PluginHostApi.cpp. */
+
 #include "stdinc.h"
 #include <dcpp/plugins/PluginManager.h>
 
-#include <dcpp/core/io/compress/Archive.h>
-#include <dcpp/hub/Client.h>
-#include <dcpp/hub/ClientManager.h>
-#include <dcpp/connection/ConnectionManager.h>
-#include <dcpp/core/io/File.h>
-#include <dcpp/events/LogManager.h>
-#include <dcpp/queue/QueueManager.h>
-#include <dcpp/core/classes/ScopedFunctor.h>
-#include <dcpp/core/io/xml/SimpleXML.h>
-#include <dcpp/connection/UserConnection.h>
-#include <dcpp/core/version.h>
-
-#include <utility>
+#include <algorithm>
+#include <cstring>
 #include <filesystem>
-#include <cmath>
-#include <charconv>
+#include <thread>
+
+#include <dcpp/core/io/File.h>
+#include <dcpp/core/io/xml/SimpleXML.h>
+#include <dcpp/core/version.h>
+#include <dcpp/events/LogManager.h>
+#include <dcpp/hub/ClientManager.h>
+#include <dcpp/plugins/PluginHostApi.h>
 #include <dcpp/plugins/PluginHttp.h>
+#include <dcpp/queue/QueueManager.h>
+#include <dcpp/util/Util.h>
+#include <dcpp/util/text/StringTokenizer.h>
 
 #ifdef _WIN32
-# define PLUGIN_EXT "*.dll"
-
-# define LOAD_LIBRARY(filename) ::LoadLibraryExW(File::toNativePath(filename).c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
-# define FREE_LIBRARY(lib) ::FreeLibrary(lib)
-# define GET_ADDRESS(lib, name) ::GetProcAddress(lib, name)
-# define GET_ERROR() Util::translateError(GetLastError())
+# define PLUGIN_LOAD_LIBRARY(filename) ::LoadLibraryExW(File::toNativePath(filename).c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
+# define PLUGIN_FREE_LIBRARY(lib) ::FreeLibrary(static_cast<HMODULE>(lib))
+# define PLUGIN_GET_ADDRESS(lib, name) reinterpret_cast<void*>(::GetProcAddress(static_cast<HMODULE>(lib), name))
+# define PLUGIN_GET_ERROR() Util::translateError(GetLastError())
 #else
-# include "dlfcn.h"
-# define PLUGIN_EXT "*.so"
-
-# define LOAD_LIBRARY(filename) ::dlopen(filename.c_str(), RTLD_NOW | RTLD_LOCAL)
-# define FREE_LIBRARY(lib) ::dlclose(lib)
-# define GET_ADDRESS(lib, name) ::dlsym(lib, name)
-# define GET_ERROR() ::dlerror()
+# include <dlfcn.h>
+# define PLUGIN_LOAD_LIBRARY(filename) ::dlopen((filename).c_str(), RTLD_NOW | RTLD_LOCAL)
+# define PLUGIN_FREE_LIBRARY(lib) ::dlclose(lib)
+# define PLUGIN_GET_ADDRESS(lib, name) ::dlsym(lib, name)
+# define PLUGIN_GET_ERROR() string(::dlerror() ? ::dlerror() : "unknown error")
 #endif
 
 namespace dcpp {
 
-using std::make_unique;
-using std::swap;
+namespace fs = std::filesystem;
+
 namespace {
-thread_local vector<HookSubscriber*> callbackFrames;
-thread_local string activeOwner;
-thread_local vector<const void*> callbackObjects;
+
+/** Only one install, removal or start at a time. */
 struct Changing {
 	std::atomic<bool>& busy;
 	explicit Changing(std::atomic<bool>& flag) : busy(flag) {
-		if(busy.exchange(true)) throw Exception("A plugin lifecycle operation is already in progress");
+		if(busy.exchange(true)) throw Exception("Another plugin operation is in progress");
 	}
 	~Changing() { busy = false; }
 };
-bool safePluginId(const string& id) {
-	return Archive::isPackagePath(id) && id.find('/') == string::npos && id.size() <= 80;
-}
-}
 
-
-PluginManager::CallbackScope::CallbackScope(const string& owner) : previous(activeOwner) { activeOwner = owner; }
-PluginManager::CallbackScope::~CallbackScope() { activeOwner = std::move(previous); }
-string PluginManager::callbackOwner() { return activeOwner; }
-bool PluginManager::isCallbackObject(const void* object) {
-	return object && std::find(callbackObjects.begin(), callbackObjects.end(), object) != callbackObjects.end();
+void logPlugins(const string& text, LogMessage::Severity severity = LogMessage::SEV_INFO) {
+	try {
+		if(auto* log = LogManager::getInstance()) log->message(text, severity, _("Plugins"));
+	} catch(...) { }
 }
 
-string PluginManager::ownerForAddress(const void* address) {
-	if(!activeOwner.empty()) return activeOwner;
+fs::path pathOf(const string& utf8) { return fs::u8path(utf8); }
+
+string pluginsRoot() { return Util::getPath(Util::PATH_USER_LOCAL) + "Plugins2" PATH_SEPARATOR_STR; }
+
+/** The hash of a binary as the registry keeps it: 64 hexadecimal digits in lower case. */
+bool hashText(const string& text) {
+	return text.size() == 64 && std::all_of(text.begin(), text.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+
+/** The name of the folder of the files of a binary: the start of its hash, so that the same bytes land in the same place. */
+string packageFolderName(const string& sha256) { return sha256.substr(0, 24); }
+
+/** Where the files of a plugin are. Worked out from what identifies them, never read from a file: what is in the registry
+cannot point the program at another folder (to run a binary from, or to delete), and a profile that moved keeps its plugins. */
+string packageFolder(const string& uuid, const string& sha256) {
+	return pluginsRoot() + uuid + PATH_SEPARATOR_STR + "pkg" PATH_SEPARATOR_STR + packageFolderName(sha256) + PATH_SEPARATOR_STR;
+}
+
+/** A name of a file, not a path: what the registry keeps of where the binary is in its folder. */
+bool plainFileName(const string& name) {
+	if(name.empty() || name.size() > 200 || name == "." || name == "..") return false;
+	return std::none_of(name.begin(), name.end(), [](unsigned char c) { return c < 0x20 || c >= 0x7f || std::strchr("/\\:*?\"<>|", c); });
+}
+
+/** No folder of the files of a plugin may be a link, below the folder of the plugins: the files would end up somewhere else.
+What is above that folder is the user's own (a profile on a linked or redirected folder works). `folder` starts with `root`. */
+void requireNoLinks(const string& root, const string& folder) {
+	if(folder.compare(0, root.size(), root) != 0) throw Exception("The plugin folder is outside the plugins folder");
+	fs::path part = pathOf(root);
+	for(const auto& element: pathOf(folder.substr(root.size()))) {
+		if(element.empty() || element == ".") continue;
+		if(element == "..") throw Exception("The plugin folder is not valid");
+		part /= element;
+		std::error_code error;
+		const auto status = fs::symlink_status(part, error);
+		if(error || !fs::exists(status)) break;        // nothing there yet: nothing to redirect
+		if(fs::is_symlink(status)) throw Exception("The plugin folder is a link");
 #ifdef _WIN32
-	HMODULE module = nullptr;
-	if(address && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-		reinterpret_cast<LPCWSTR>(address), &module)) {
-		Lock l(csHook);
-		auto i = moduleOwners.find(module);
-		if(i != moduleOwners.end()) return i->second;
-	}
+		const auto attributes = GetFileAttributesW(part.c_str());
+		if(attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) throw Exception("The plugin folder is a reparse point");
 #endif
-	return {};
-}
-
-void PluginManager::revokeOwner(const string& owner) {
-	PluginHttp::cancelOwner(owner);
-	vector<HookSubscriber*> subscriptions;
-	vector<PluginHook*> ownedHooks;
-	{
-		Lock l(csHook);
-		revokedOwners.insert(owner);
-		for(const auto& hook: hooks) {
-			if(hook.second->owner == owner) ownedHooks.push_back(hook.second.get());
-			for(const auto& sub: hook.second->subscribers) if(sub->owner == owner) subscriptions.push_back(sub.get());
-		}
-		for(auto i = interfaceOwners.begin(); i != interfaceOwners.end();) {
-			if(i->second == owner) { releaseInterface(i->first); i = interfaceOwners.begin(); }
-			else ++i;
-		}
 	}
-	for(auto sub: subscriptions) releaseHook(sub);
-	for(auto hook: ownedHooks) destroyHook(hook);
 }
 
-PluginManager::PluginManager() : dcCore(), shutdown(false), secNum(Util::rand()) {
+template<class F> void bestEffort(F&& f) { try { f(); } catch(...) { } }
+
+/** What identifies a plugin and its manifest: kept so that an update that fails can be undone. */
+struct Record {
+	string version, name, description, author, website, installDir, path, sha256, ui;
+	vector<string> httpHosts, dependencies;
+	vector<PluginSettingDecl> settings;
+	uint64_t requested = 0, granted = 0;
+	bool enabled = true;
+};
+
+Record capture(const dcapi2_session& s) {
+	return { s.version, s.name, s.description, s.author, s.website, s.installDir, s.path, s.sha256, s.ui,
+		s.httpHosts, s.dependencies, s.settings, s.requested, s.granted, s.enabled };
 }
+
+void apply(dcapi2_session& s, const Record& r) {
+	s.version = r.version; s.name = r.name; s.description = r.description; s.author = r.author; s.website = r.website;
+	s.installDir = r.installDir; s.path = r.path; s.sha256 = r.sha256; s.ui = r.ui;
+	s.httpHosts = r.httpHosts; s.dependencies = r.dependencies; s.settings = r.settings;
+	s.requested = r.requested; s.granted = r.granted; s.enabled = r.enabled;
+}
+
+} // namespace
+
+PluginManager::PluginManager() : startedTick(GET_TICK()) { }
 
 PluginManager::~PluginManager() {
+	if(!shutdown.load()) bestEffort([&] { unloadPlugins(); });
 }
 
-DcextInfo PluginManager::extract(const string& path) {
-	Archive archive(path);
-	const auto entries = archive.packageEntries(1024, 64 * 1024 * 1024, 128 * 1024 * 1024);
-	SimpleXML xml;
-	xml.fromXML(archive.readFile("info.xml", 256 * 1024));
+bool PluginManager::stuck() const {
+	Lock l(cs);
+	const auto inside = [](const unique_ptr<dcapi2_session>& session) {
+		return session->queue.stuck() || session->inflight.load() != 0;
+	};
+	return std::any_of(sessions.begin(), sessions.end(), inside) || std::any_of(retired.begin(), retired.end(), inside);
+}
 
-	DcextInfo info { };
+string PluginManager::hostVersion() {
+	return versionString;
+}
 
-	if(xml.findChild("dcext")) {
-		xml.stepIn();
+void PluginManager::attach() {
+	if(listening.exchange(true)) return;
+	if(auto* timers = TimerManager::getInstance()) timers->addListener(this);
+	if(auto* clients = ClientManager::getInstance()) clients->addListener(this);
+	if(auto* queue = QueueManager::getInstance()) queue->addListener(this);
+}
 
-		auto parse = [&xml](string tag, string& out) {
-			xml.resetCurrentChild();
-			if(xml.findChild(tag)) {
-				out = xml.getChildData();
-				if(xml.findChild(tag)) throw Exception("Duplicate plugin metadata field");
-			}
-		};
+// ---- the list of sessions --------------------------------------------------------------------------------
 
-		auto checkPlatform = [&xml](bool emptyAllowed) {
-			auto platform = xml.getChildAttrib("Platform");
-			if(emptyAllowed && platform.empty()) {
-				return true;
-			}
-#if defined(_WIN32) && defined(_WIN64)
-			return platform == "pe-x64";
-#elif defined(_WIN32)
-			return platform == "pe-x86";
-#elif defined(__x86_64__)
-			return platform == "elf-x64";
-#elif defined(__i386__)
-			return platform == "elf-x86";
-#else
-#error Unknown platform
-#endif
-		};
+void PluginManager::publishSnapshot() {
+	// cs is held by the caller.
+	auto next = std::make_unique<SessionSnapshot>();
+	for(const auto& session: sessions) next->list.push_back(session.get());
+	for(const auto& session: retired) next->list.push_back(session.get());
+	snapshot.store(next.get(), std::memory_order_release);
+	snapshots.push_back(std::move(next));      // an old snapshot may still be in use by a reader: never freed
+}
 
-		string version;
-		parse("ApiVersion", version);
-		if(version != Util::toString(DCAPI_CORE_VER)) {
-			throw Exception(str(F_("%1% is not compatible with %2%") % Util::getFileName(path) % APPNAME));
-		}
+void PluginManager::addSession(unique_ptr<dcapi2_session> session) {
+	Lock l(cs);
+	session->order = static_cast<int>(sessions.size());
+	sessions.push_back(std::move(session));
+	publishSnapshot();
+}
 
-		parse("UUID", info.uuid);
-		parse("Name", info.name);
-		version.clear(); parse("Version", version);
-		// Package versions use a decimal point regardless of the user's locale.
-		const auto end = version.data() + version.size();
-		const auto parsed = std::from_chars(version.data(), end, info.version);
-		if(parsed.ec != std::errc{} || parsed.ptr != end) {
-			throw Exception("Invalid plugin version");
-		}
-		parse("Author", info.author);
-		parse("Description", info.description);
-		parse("Website", info.website);
+void PluginManager::retireSession(dcapi2_session& session) {
+	Lock l(cs);
+	auto it = std::find_if(sessions.begin(), sessions.end(), [&](const auto& s) { return s.get() == &session; });
+	if(it == sessions.end()) return;
+	retired.push_back(std::move(*it));       // late calls from the plugin's own threads must still find the object
+	sessions.erase(it);
+	int order = 0;
+	for(auto& s: sessions) s->order = order++;
+	publishSnapshot();
+}
 
-		xml.resetCurrentChild();
-		while(xml.findChild("Plugin")) {
-			if(checkPlatform(false)) {
-				if(!info.plugin.empty()) throw Exception("Multiple plugin binaries for this platform");
-				info.plugin = xml.getChildData();
-			}
-		}
+dcapi2_session* PluginManager::find(const string& uuid) const {
+	Lock l(cs);
+	for(const auto& session: sessions) if(session->uuid == uuid) return session.get();
+	return nullptr;
+}
 
-		xml.resetCurrentChild();
-		if(xml.findChild("Files")) {
-			xml.stepIn();
+bool PluginManager::valid(const dcapi2_session* session) const noexcept {
+	if(!session) return false;
+	const auto* current = snapshot.load(std::memory_order_acquire);
+	if(!current) return false;
+	return std::find(current->list.begin(), current->list.end(), session) != current->list.end();
+}
 
-			while(xml.findChild("File")) {
-				if(checkPlatform(true)) {
-					info.files.push_back(xml.getChildData());
-				}
-			}
+void PluginManager::setError(dcapi2_session& session, const string& text) {
+	Lock l(cs);
+	session.lastError = text;
+}
 
-			xml.stepOut();
-		}
+vector<string> PluginManager::getPluginList() const {
+	Lock l(cs);
+	vector<string> list;
+	for(const auto& session: sessions) list.push_back(session->uuid);
+	return list;
+}
 
-		xml.stepOut();
+PluginInfo PluginManager::getPlugin(const string& uuid) const {
+	Lock l(cs);
+	PluginInfo info;
+	for(const auto& session: sessions) {
+		if(session->uuid != uuid) continue;
+		info.uuid = session->uuid;
+		info.name = session->name;
+		info.version = session->version;
+		info.description = session->description;
+		info.author = session->author;
+		info.website = session->website;
+		info.path = session->path;
+		info.installDir = session->installDir;
+		info.sha256 = session->sha256;
+		info.ui = session->ui;
+		info.requested = session->requested;
+		info.granted = session->granted;
+		info.settings = session->settings;
+		info.httpHosts = session->httpHosts;
+		info.dependencies = session->dependencies;
+		info.state = session->currentState();
+		info.enabled = session->enabled;
+		info.restartPending = session->restartPending.load();
+		info.error = session->lastError;
+		info.eventsDelivered = session->queue.totalDelivered();
+		info.eventsDropped = session->queue.totalDropped();
+		info.deniedCalls = session->denied.load();
+		break;
 	}
-
-	if(!safePluginId(info.uuid) || info.name.empty() || !std::isfinite(info.version) || info.version <= 0) {
-		throw Exception(str(F_("%1% is not a valid plugin") % Util::getFileName(path)));
-	}
-	if(info.plugin.empty()) {
-		throw Exception(str(F_("%1% is not compatible with %2%") % Util::getFileName(path) % APPNAME));
-	}
-
-	{
-		Lock l(cs);
-
-		auto dupe = findPlugin(info.uuid);
-		if(dupe) {
-			if(dupe->version < info.version) {
-				info.updating = true;
-			} else {
-				throw Exception(str(F_("%1% is already installed") % dupe->name));
-			}
-		}
-	}
-
-	auto package = std::make_shared<DcextInfo::Package>();
-	package->uuid = info.uuid;
-	package->plugin = info.plugin;
-	package->version = info.version;
-	auto files = info.files;
-	files.push_back(info.plugin);
-	std::set<string> targets;
-	for(const auto& name: files) {
-		if(!Archive::isPackagePath(name) || std::find(entries.begin(), entries.end(), name) == entries.end() || package->contents.count(name))
-			throw Exception("Invalid or duplicate plugin manifest path");
-		auto target = name == info.plugin ? Util::getFileName(name, '/') : name;
-		std::transform(target.begin(), target.end(), target.begin(), [](unsigned char c) { return static_cast<char>(tolower(c)); });
-		if(!targets.insert(target).second) throw Exception("Conflicting plugin installation paths");
-		package->contents.emplace(name, archive.readFile(name, 64 * 1024 * 1024));
-	}
-	for(const auto& target: targets) {
-		for(auto slash = target.find('/'); slash != string::npos; slash = target.find('/', slash + 1))
-			if(targets.count(target.substr(0, slash))) throw Exception("Conflicting plugin installation paths");
-	}
-	info.package = package; // immutable bytes bind the review dialog to this package
-
 	return info;
 }
 
-void PluginManager::install(const DcextInfo& info) {
-	if(shutdown) throw Exception("Plugin manager is shutting down");
-	Changing change(changing);
-	if(!info.package || info.uuid != info.package->uuid || info.plugin != info.package->plugin || info.version != info.package->version)
-		throw Exception("Plugin package approval does not match the installation request");
-	{
-		Lock l(cs);
-		auto old = findPlugin(info.uuid);
-		if(old && (old->handle || old->version >= info.version))
-			throw Exception("Disable the installed plugin and restart before updating it");
-	}
-	namespace fs = std::filesystem;
-	fs::path target;
+bool PluginManager::isRunning(const string& uuid) const {
+	if(shutdown) return false;
+	auto* session = find(uuid);
+	return session && session->running();
+}
+
+// ---- the registry file -----------------------------------------------------------------------------------
+
+void PluginManager::initPaths(dcapi2_session& session) const {
+	const auto root = pluginsRoot() + session.uuid + PATH_SEPARATOR_STR;
+	session.dataDir = root + "data" PATH_SEPARATOR_STR;
+	File::ensureDirectory(session.dataDir);
+	session.config = std::make_unique<PluginConfigStore>(
+		Util::getPath(Util::PATH_USER_CONFIG) + "PluginSettings" PATH_SEPARATOR_STR + session.uuid + ".xml", session.settings);
+}
+
+string PluginManager::markerPath(const dcapi2_session& session) const {
+	return pluginsRoot() + session.uuid + PATH_SEPARATOR_STR + "loading.marker";
+}
+
+bool PluginManager::loadRegistry() {
+	const auto file = Util::getPath(Util::PATH_USER_CONFIG) + "Plugins2.xml";
+	vector<unique_ptr<dcapi2_session>> loaded;
+	// Whether every record could be used. Only then is it known which folders no plugin points to.
+	bool whole = true;
 	try {
-		const auto base = fs::absolute(fs::u8path(getInstallPath(info.uuid))).lexically_normal();
-		// Reject reparse points/symlinks in the destination ancestry.
-		for(auto part = base; !part.empty(); part = part.parent_path()) {
-#ifdef _WIN32
-			const auto attributes = GetFileAttributesW(part.c_str());
-			if(attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) throw Exception("Plugin destination is a reparse point");
-#else
-			if(fs::is_symlink(fs::symlink_status(part))) throw Exception("Plugin destination is a symlink");
-#endif
-			if(part == part.parent_path()) break;
+		if(File::getSize(file) < 0) return true;
+		SimpleXML xml;
+		xml.fromXML(File(file, File::READ, File::OPEN).read());
+		if(!xml.findChild("Plugins2")) throw Exception("Plugins2.xml has no Plugins2 element");
+		xml.stepIn();
+		while(xml.findChild("Plugin")) {
+			auto session = std::make_unique<dcapi2_session>();
+			session->uuid = canonicalPluginUuid(xml.getChildAttrib("Uuid"));
+			session->name = xml.getChildAttrib("Name");
+			session->version = xml.getChildAttrib("Version");
+			session->author = xml.getChildAttrib("Author");
+			session->description = xml.getChildAttrib("Description");
+			session->website = xml.getChildAttrib("Website");
+			const auto binary = xml.getChildAttrib("Binary");
+			session->sha256 = xml.getChildAttrib("Sha256");
+			session->ui = xml.getChildAttrib("Ui", "optional");
+			session->enabled = xml.getBoolChildAttrib("Enabled");
+			session->quarantined = xml.getBoolChildAttrib("Quarantined");
+			StringTokenizer<string> granted(xml.getChildAttrib("Granted"), ' ');
+			for(const auto& name: granted.getTokens())
+				session->granted |= pluginCapabilityBit(name);
+			// What the user reads about a plugin has to be what the checks of the manifest let through; the folder is where the hash
+			// says it is.
+			const bool complete = !session->uuid.empty() && validPluginVersion(session->version) && plainFileName(binary) &&
+				hashText(session->sha256) && !session->name.empty() &&
+				validPluginLabel(session->name.data(), session->name.size()) && validPluginLabel(session->author.data(), session->author.size()) &&
+				validPluginLabel(session->description.data(), session->description.size(), true) &&
+				(session->website.empty() || validPluginWebsite(session->website)) &&
+				(session->ui == "none" || session->ui == "optional" || session->ui == "required");
+			if(!complete) { whole = false; continue; }
+			session->installDir = packageFolder(session->uuid, session->sha256);
+			session->path = session->installDir + binary;
+			if(std::any_of(loaded.begin(), loaded.end(), [&](const auto& other) { return other->uuid == session->uuid; })) { whole = false; continue; }
+			loaded.push_back(std::move(session));
 		}
-		fs::create_directories(base);
-		for(unsigned attempt = 0; attempt < 32; ++attempt) {
-			auto candidate = base / ("package-" + Util::toString(Util::rand()));
-			if(fs::create_directory(candidate)) { target = candidate; break; }
+		xml.stepOut();
+	} catch(const Exception& e) {
+		// Never write over a file that could not be read: keep it for the user and start with an empty list.
+		const auto moved = pluginMoveAside(file);
+		logPlugins("Plugins2.xml could not be read (" + e.getError() + ")" +
+			(moved.empty() ? string() : "; it was kept as " + moved), LogMessage::SEV_ERROR);
+		loaded.clear();
+		whole = false;
+	}
+	for(auto& session: loaded) addSession(std::move(session));
+	return whole;
+}
+
+void PluginManager::saveRegistry() {
+	try {
+		SimpleXML xml;
+		xml.addTag("Plugins2");
+		xml.addChildAttrib("Version", 1);
+		xml.stepIn();
+		{
+			Lock l(cs);
+			for(const auto& session: sessions) {
+				if(session->inProcess) continue;
+				xml.addTag("Plugin");
+				xml.addChildAttrib("Uuid", session->uuid);
+				xml.addChildAttrib("Name", session->name);
+				xml.addChildAttrib("Version", session->version);
+				xml.addChildAttrib("Author", session->author);
+				xml.addChildAttrib("Description", session->description);
+				xml.addChildAttrib("Website", session->website);
+				xml.addChildAttrib("Binary", Util::getFileName(session->path));
+				xml.addChildAttrib("Sha256", session->sha256);
+				xml.addChildAttrib("Ui", session->ui);
+				xml.addChildAttrib("Enabled", session->enabled);
+				xml.addChildAttrib("Quarantined", session->quarantined.load());
+				string granted;
+				for(const auto& name: pluginCapabilityNames(session->granted)) granted += (granted.empty() ? "" : " ") + name;
+				xml.addChildAttrib("Granted", granted);
+			}
 		}
-		if(target.empty()) throw Exception("Cannot create a private plugin installation directory");
-		for(const auto& entry: info.package->contents) {
-			auto file = target / fs::u8path(entry.first == info.plugin ? Util::getFileName(info.plugin, '/') : entry.first);
-			fs::create_directories(file.parent_path());
-			File output(file.u8string(), File::WRITE, File::CREATE | File::TRUNCATE);
-			output.write(entry.second);
-		}
-		Plugin plugin {};
-		plugin.path = (target / fs::u8path(Util::getFileName(info.plugin, '/'))).u8string();
-		plugin.guid = info.uuid;
-		plugin.version = info.version;
-		plugin.name = info.name;
-		enable(plugin, true, true);
-	} catch(...) {
-		// Loaded DLLs are pinned: failure cleanup may leave a DLL until exit.
-		if(!target.empty()) { std::error_code ignored; fs::remove_all(target, ignored); }
-		try { throw; } catch(const fs::filesystem_error& e) { throw Exception(e.what()); }
+		xml.stepOut();
+		File::ensureDirectory(Util::getPath(Util::PATH_USER_CONFIG));
+		pluginWriteFileAtomically(Util::getPath(Util::PATH_USER_CONFIG) + "Plugins2.xml", SimpleXML::utf8Header + xml.toXML());
+	} catch(const Exception& e) {
+		logPlugins("Plugins2.xml could not be saved: " + e.getError(), LogMessage::SEV_ERROR);
 	}
 }
 
-void PluginManager::loadPlugins(function<void (const string&)> f) {
-	TimerManager::getInstance()->addListener(this);
-	ClientManager::getInstance()->addListener(this);
-	QueueManager::getInstance()->addListener(this);
-	SettingsManager::getInstance()->addListener(this);
+/** Read the manifest copy in the install folder: what a plugin declares beyond what the registry keeps. */
+static void loadManifestInto(dcapi2_session& session) {
+	const auto info = PluginPackage::parseManifest(File(session.installDir + "manifest.xml", File::READ, File::OPEN).read(), session.name);
+	if(info.uuid != session.uuid) throw Exception("The manifest copy belongs to another plugin");
+	session.requested = info.requested;
+	session.settings = info.settings;
+	session.httpHosts = info.httpHosts;
+	session.dependencies = info.dependencies;
+	if(session.description.empty()) session.description = info.description;
+	if(session.author.empty()) session.author = info.author;
+	if(session.website.empty()) session.website = info.website;
+	session.granted &= session.requested;      // never more than the manifest asks for
+}
 
-	loadSettings();
+void PluginManager::collectGarbage() {
+	// Package folders that no plugin points to any more: earlier versions, and plugins that were removed
+	// while their library could not be unloaded. A folder is named for a plugin and a hash, so that is what is compared
+	// (not paths, which differ in spelling): the folder a registered plugin uses is the one named for its binary.
+	std::map<string, string> keep;     // UUID -> name of the folder
+	{
+		Lock l(cs);
+		for(const auto& session: sessions) {
+			if(!session->inProcess) keep[session->uuid] = packageFolderName(session->sha256);
+		}
+	}
+	std::error_code error;
+	for(const auto& entry: fs::directory_iterator(pathOf(pluginsRoot()), error)) {
+		if(!entry.is_directory(error)) continue;
+		const auto uuid = entry.path().filename().u8string();
+		if(!validPluginUuid(uuid)) continue;             // not a folder of a plugin: not ours to clean
+		const auto pkg = entry.path() / "pkg";
+		if(!fs::is_directory(pkg, error)) continue;
+		const auto wanted = keep.find(uuid);
+		for(const auto& version: fs::directory_iterator(pkg, error)) {
+			if(wanted != keep.end() && version.path().filename().u8string() == wanted->second) continue;
+			std::error_code ignored;
+			fs::remove_all(version.path(), ignored);
+		}
+	}
+}
 
-	for(auto& plugin: plugins) {
-		if(!plugin.enabled) { continue; }
-		if(f) { f(plugin.name); }
-		try { enable(plugin, false, false); }
-		catch(const Exception& e) { LogManager::getInstance()->message(e.getError(), LogMessage::SEV_ERROR, _("Plugins")); }
+// ---- starting and ending the program ---------------------------------------------------------------------
+
+void PluginManager::loadPlugins(function<void (const string&)> progress) {
+	attach();
+	// What nothing points to is deleted, so only when the whole list is known.
+	if(loadRegistry()) collectGarbage();
+	else logPlugins("Not every plugin of the list could be used, so no plugin files were cleaned up", LogMessage::SEV_WARNING);
+
+	vector<dcapi2_session*> toStart;
+	{
+		Lock l(cs);
+		for(auto& session: sessions) {
+			try {
+				loadManifestInto(*session);
+				initPaths(*session);
+				session->config->load();
+			} catch(const Exception& e) {
+				session->lastError = "The plugin's files are damaged: " + e.getError();
+				session->state = static_cast<int>(PluginState::Failed);
+				logPlugins(session->name + ": " + session->lastError, LogMessage::SEV_ERROR);
+				continue;
+			}
+			if(File::getSize(markerPath(*session)) >= 0) {
+				// The program ended while this plugin was loading or had just started.
+				bestEffort([&] { File::deleteFile(markerPath(*session)); });
+				session->enabled = false;
+				session->quarantined = true;
+				session->lastError = "The program ended while this plugin was loading, so it was turned off. "
+					"Enable it again to retry.";
+				session->state = static_cast<int>(PluginState::Quarantined);
+				logPlugins(session->name + ": " + session->lastError, LogMessage::SEV_WARNING);
+				continue;
+			}
+			if(session->enabled) toStart.push_back(session.get());
+		}
+	}
+	saveRegistry();
+	for(auto* session: toStart) {
+		if(progress) progress(session->name);
+		try { startSession(*session); }
+		catch(const Exception&) { /* startSession has logged why */ }
+		catch(const std::exception& e) { logPlugins(session->name + ": " + e.what(), LogMessage::SEV_ERROR); }
 	}
 }
 
 void PluginManager::unloadPlugins() {
 	if(shutdown.exchange(true)) return;
-	TimerManager::getInstance()->removeListener(this);
-	ClientManager::getInstance()->removeListener(this);
-	QueueManager::getInstance()->removeListener(this);
-	SettingsManager::getInstance()->removeListener(this);
-
-	PluginHttp::stop(); // join requests before callbacks or plugin shutdown
-	{
-		Lock l(csHook);
-		hookCV.wait(l, [this] {
-			for(const auto& h: hooks) {
-				if(h.second->defaultSubscription && h.second->defaultSubscription->active) return false;
-				for(const auto& sub: h.second->subscribers) if(sub->active) return false;
-			}
-			for(const auto& sub: retiredSubscriptions) if(sub->active) return false;
-			return true;
-		});
+	if(listening.exchange(false)) {
+		if(auto* timers = TimerManager::getInstance()) timers->removeListener(this);
+		if(auto* clients = ClientManager::getInstance()) clients->removeListener(this);
+		if(auto* queue = QueueManager::getInstance()) queue->removeListener(this);
 	}
-	saveSettings();
-	for(auto it = plugins.rbegin(); it != plugins.rend(); ++it) {
-		if(it->handle && it->dcMain) {
-			try { it->dcMain(ON_UNLOAD, nullptr, nullptr); } catch(...) { }
-		}
-	}
-	// ABI 8 cannot establish worker-thread quiescence. Modules remain mapped
-	// until process exit, including plugins that refuse ON_UNLOAD.
-	Lock l(csHook);
-	hooks.clear();
-	interfaces.clear();
-	interfaceHandles.clear();
-}
+	PluginHttp::stop();
 
-void PluginManager::addPlugin(const string& path) {
-	Changing change(changing);
-	Plugin plugin {};
-	plugin.name = Util::getFileName(path);
-	plugin.path = path;
-	enable(plugin, true, true);
-}
-
-bool PluginManager::configPlugin(const string& guid, dcptr_t data) {
-	if(shutdown) return false;
-	DCMAIN callback = nullptr;
+	vector<dcapi2_session*> all;
 	{
 		Lock l(cs);
-		auto p = findPlugin(guid);
-		if(p && p->handle) callback = p->dcMain;
+		for(auto it = sessions.rbegin(); it != sessions.rend(); ++it) all.push_back(it->get());
 	}
-	if(!callback) return false;
-	CallbackScope scope(guid);
-	try { return callback(ON_CONFIGURE, &dcCore, data) != False; } catch(...) { return false; }
+	for(auto* session: all) {
+		const auto state = session->currentState();
+		if(state == PluginState::Running || state == PluginState::Starting) stopSession(*session, "the program is ending");
+		bestEffort([&] { if(session->config) session->config->flush(); });
+		bestEffort([&] { File::deleteFile(markerPath(*session)); });
+	}
+	saveRegistry();
 }
 
-void PluginManager::enablePlugin(const string& guid) {
-	Changing change(changing);
-	Plugin* p;
+// ---- starting and stopping one plugin --------------------------------------------------------------------
+
+void PluginManager::startSession(dcapi2_session& session) {
+	if(shutdown) throw Exception("The plugin manager is ending");
+	const auto current = session.currentState();
+	if(current == PluginState::Running || current == PluginState::Starting) return;
+	if(session.inProcess) throw Exception("Use startInProcess for in-process plugins");
+
+	auto fail = [&](const string& why) {
+		setError(session, why);
+		session.state = static_cast<int>(PluginState::Failed);
+		session.stopping = false;
+		logPlugins(session.name + ": " + why, LogMessage::SEV_ERROR);
+		throw Exception(why);
+	};
+
+	// Nothing is wrong: the old library is still mapped, so the new version starts with the next run.
+	if(session.restartPending) throw Exception("Restart " APPNAME " to finish updating this plugin");
+	if(session.queue.stuck() || session.inflight.load() != 0) fail("The plugin did not stop the last time; restart " APPNAME);
 	{
-		Lock l(cs);
-		p = findPlugin(guid);
-		if(!p) return;
-		p->enabled = true;
-		if(p->handle) return;
+		std::lock_guard<std::mutex> lock(session.ledger);
+		session.graveyard.clear();           // nothing runs: the subscriptions of the last run can go
 	}
-	enable(*p, false, true);
-}
+	setError(session, string());
 
-void PluginManager::disablePlugin(const string& guid) {
-	Lock l(cs);
-	auto p = findPlugin(guid);
-	if(p) p->enabled = false;
-}
+	// The binary must be what was approved when it was installed.
+	string hash;
+	try { hash = PluginPackage::sha256FileHex(session.path); }
+	catch(const Exception& e) { fail("The plugin file cannot be read: " + e.getError()); }
+	if(hash != session.sha256) fail("The plugin file changed since it was installed; install it again");
 
-void PluginManager::movePlugin(const string& guid, int delta) {
-	Changing change(changing);
-	Lock l(cs);
-	auto i = findPluginIter(guid);
-	const auto index = i - plugins.begin();
-	const auto target = static_cast<int64_t>(index) + delta;
-	if(i != plugins.end() && target >= 0 && target < static_cast<int64_t>(plugins.size())) swap(*i, plugins[static_cast<size_t>(target)]);
-}
-
-void PluginManager::removePlugin(const string& guid) {
-	Changing change(changing);
-	Lock l(cs);
-	auto i = findPluginIter(guid);
-	if(i == plugins.end()) return;
-	if(i->handle) throw Exception("Disable the plugin and restart before removing it");
-	plugins.erase(i);
-}
-
-bool PluginManager::isLoaded(const string& guid) const {
-	if(shutdown) return false;
-	Lock l(cs);
-	auto p = findPlugin(guid);
-	return p ? bool(p->handle) : false;
-}
-
-StringList PluginManager::getPluginList() const {
-	Lock l(cs);
-	StringList ret(plugins.size());
-	std::transform(plugins.begin(), plugins.end(), ret.begin(), [](const Plugin& p) { return p.guid; });
-	return ret;
-};
-
-Plugin PluginManager::getPlugin(const string& guid) const {
-	Lock l(cs);
-	auto p = findPlugin(guid);
-	return p ? *p : Plugin();
-}
-
-// Functions that call the plugin
-bool PluginManager::onUDP(bool out, const string& ip, const string& port, const string& data) {
-	UDPData udp = { ip.c_str(), static_cast<uint16_t>(Util::toUInt(port)) };
-	DataArray payload { data.data(), data.size() };
-	if(runHook(out ? HOOK_NETWORK_UDP_OUT2 : HOOK_NETWORK_UDP_IN2, &udp, &payload)) return true;
-	return runHook(out ? HOOK_NETWORK_UDP_OUT : HOOK_NETWORK_UDP_IN, &udp,
-		reinterpret_cast<dcptr_t>(const_cast<char*>(data.c_str())));
-}
-
-bool PluginManager::onChatTags(Tagger& tagger, OnlineUser* from) {
-	TagData data = { reinterpret_cast<dcptr_t>(&tagger), True };
-	return runHook(HOOK_UI_CHAT_TAGS, from, &data);
-}
-
-bool PluginManager::onChatDisplay(string& htmlMessage, OnlineUser* from) {
-	StringData data = { htmlMessage.c_str() };
-	bool handled = runHook(HOOK_UI_CHAT_DISPLAY, from, &data);
-	if(handled && data.out) {
-		htmlMessage = data.out;
-		return true;
+	for(const auto& dependency: session.dependencies) {
+		if(!isRunning(dependency)) fail("It needs another plugin that is not running: " + dependency);
 	}
-	return false;
+	if(session.ui == "required" && !uiHost.load()) fail("It needs a user interface, which this program does not have");
+
+	session.stopping = false;
+	session.state = static_cast<int>(PluginState::Starting);
+	// A marker that survives if the program dies while the plugin loads or is new.
+	try {
+		File::ensureDirectory(markerPath(session));
+		File marker(markerPath(session), File::WRITE, File::CREATE | File::TRUNCATE);
+		marker.write(string("loading\n"));
+		marker.close();
+		session.markerWritten = true;
+	} catch(const Exception&) {
+		session.markerWritten = false;
+	}
+	auto clearMarker = [&] {
+		bestEffort([&] { File::deleteFile(markerPath(session)); });
+		session.markerWritten = false;
+	};
+
+	void* module = PLUGIN_LOAD_LIBRARY(session.path);
+	if(!module) {
+		clearMarker();
+		fail("The plugin cannot be loaded: " + PLUGIN_GET_ERROR());
+	}
+	// A module that ran its initializers stays mapped when it is rejected: it may have started threads.
+	auto reject = [&](const string& why) {
+		clearMarker();
+		mapped.push_back(module);
+		fail(why);
+	};
+
+	dcapi2_plugin_describe_fn describe = nullptr;
+	dcapi2_plugin_start_fn start = nullptr;
+	dcapi2_plugin_stop_fn stop = nullptr;
+	void* const describeAddress = PLUGIN_GET_ADDRESS(module, "dcapi2_plugin_describe");
+	void* const startAddress = PLUGIN_GET_ADDRESS(module, "dcapi2_plugin_start");
+	void* const stopAddress = PLUGIN_GET_ADDRESS(module, "dcapi2_plugin_stop");
+	static_assert(sizeof(describe) == sizeof(describeAddress), "function pointers are as large as data pointers here");
+	memcpy(&describe, &describeAddress, sizeof(describe));
+	memcpy(&start, &startAddress, sizeof(start));
+	memcpy(&stop, &stopAddress, sizeof(stop));
+	if(!describe || !start || !stop) reject("It is not a DCAPI2 plugin (the three dcapi2_plugin_ functions are missing)");
+
+	dcapi2_plugin_desc desc {};
+	desc.size = sizeof(desc);
+	if(describe(&desc) != DCAPI2_OK) reject("The plugin could not describe itself");
+	if(desc.api_major != DCAPI2_MAJOR || desc.api_minor > DCAPI2_MINOR) {
+		reject("The plugin was built for DCAPI " + std::to_string(desc.api_major) + "." + std::to_string(desc.api_minor) +
+			"; this program offers " + std::to_string(DCAPI2_MAJOR) + "." + std::to_string(DCAPI2_MINOR));
+	}
+	if(!desc.uuid || canonicalPluginUuid(desc.uuid) != session.uuid) reject("The binary is not the plugin the manifest names (the UUID differs)");
+	if(!desc.version || session.version != desc.version) reject("The binary is not the version the manifest names");
+	if(desc.capabilities & ~session.requested) reject("The binary asks for more capabilities than its manifest declares");
+
+	session.module = module;
+	session.stopFn = stop;
+	session.pluginFlags = desc.flags;
+	session.infoHostName = APPNAME;
+	session.infoHostVersion = hostVersion();
+	session.infoPlatform = PluginPackage::hostPlatform();
+	session.infoLocale = Util::getIETFLang();
+	session.startedAt = GET_TICK();
+	session.queue.reopen();
+	session.moduleMapped = false;
+
+	logPlugins("Starting " + session.name + " " + session.version);
+	const auto status = start(&session, PluginHostApi::table());
+	if(status != DCAPI2_OK) {
+		session.state = static_cast<int>(PluginState::Stopping);
+		revokeAll(session);
+		session.queue.close();
+		session.queue.join(std::chrono::milliseconds(2000));
+		clearMarker();
+		mapped.push_back(module);
+		session.module = nullptr;
+		session.stopFn = nullptr;
+		session.moduleMapped = false;
+		fail("The plugin did not start (status " + std::to_string(status) + ")");
+	}
+	{
+		std::lock_guard<std::mutex> lock(session.ledger);
+		session.state = static_cast<int>(PluginState::Running);
+	}
+	publishPending(session);
+	if(auto* host = uiHost.load()) host->pluginsChanged();
 }
 
-bool PluginManager::onChatCommand(Client* client, const string& line) {
-	string cmd, param;
-	auto si = line.find(' ');
-	if(si != string::npos) {
-		param = line.substr(si + 1);
-		cmd = line.substr(1, si - 1);
-	} else {
-		cmd = line.substr(1);
+void PluginManager::stopSession(dcapi2_session& session, const char* why) {
+	// Move to Stopping exactly once.
+	for(;;) {
+		int expected = session.state.load();
+		const auto current = static_cast<PluginState>(expected);
+		if(current != PluginState::Running && current != PluginState::Starting) return;
+		if(session.state.compare_exchange_weak(expected, static_cast<int>(PluginState::Stopping))) break;
+	}
+	logPlugins("Stopping " + session.name + " (" + why + ")");
+	session.stopping = true;
+	revokeAll(session);          // no new callbacks from here on
+
+	// Wait for the callbacks that are running. A plugin stopped from inside one of its own callbacks cannot wait
+	// for itself; its library then stays loaded.
+	const bool inside = session.queue.onDispatcherThread();
+	bool quiet = true;
+	if(!inside) {
+		session.queue.close();
+		quiet = session.waitIdle(std::chrono::milliseconds(5000));
+		quiet = session.queue.join(quiet ? std::chrono::milliseconds(2000) : std::chrono::milliseconds(0)) && quiet;
+	}
+	if(!quiet) {
+		logPlugins(session.name + " did not finish its callbacks; it stays loaded and is not asked to stop", LogMessage::SEV_ERROR);
+		setError(session, "It did not finish its callbacks in time. Restart " APPNAME " before using it again.");
+		session.moduleMapped = session.module != nullptr;
+		session.state = static_cast<int>(PluginState::Failed);
+		if(auto* host = uiHost.load()) host->pluginsChanged();
+		return;
 	}
 
-	CommandData data = { cmd.c_str(), param.c_str() };
-	return runHook(HOOK_UI_CHAT_COMMAND, client, &data);
-}
+	if(session.inProcessStop) {
+		session.inProcessStop(&session);
+	} else if(session.stopFn) {
+		session.stopFn(&session);
+	}
+	bestEffort([&] { if(session.config) session.config->flush(); });
+	bestEffort([&] { File::deleteFile(markerPath(session)); });
+	session.markerWritten = false;
 
-bool PluginManager::onChatCommandPM(const HintedUser& user, const string& line) {
-	// Hopefully this is safe...
-	bool res = false;
-	auto lock = ClientManager::getInstance()->lock();
-	OnlineUser* ou = ClientManager::getInstance()->findOnlineUser(user.user->getCID(), user.hint);
-
-	if(ou) {
-		string cmd, param;
-		auto si = line.find(' ');
-		if(si != string::npos) {
-			param = line.substr(si + 1);
-			cmd = line.substr(1, si - 1);
+	if(session.module) {
+		if(!inside && (session.pluginFlags & DCAPI2_PLUGIN_UNLOAD_SAFE)) {
+			PLUGIN_FREE_LIBRARY(session.module);
+			session.moduleMapped = false;
 		} else {
-			cmd = line.substr(1);
+			mapped.push_back(session.module);
+			session.moduleMapped = true;
 		}
-
-		CommandData data = { cmd.c_str(), param.c_str() };
-		res = runHook(HOOK_UI_CHAT_COMMAND_PM, ou, &data);
 	}
-
-	return res;
+	session.module = nullptr;
+	session.stopFn = nullptr;
+	session.state = static_cast<int>(PluginState::Stopped);
+	if(auto* host = uiHost.load()) host->pluginsChanged();
 }
 
-// Plugin interface registry
-intfHandle PluginManager::registerInterface(const string& guid, dcptr_t funcs) {
-	Lock l(csHook);
-	if(shutdown || guid.empty() || !funcs || interfaces.count(guid) || revokedOwners.count(ownerForAddress(funcs))) return nullptr;
-	interfaces.emplace(guid, funcs);
-	// Monotonic opaque tokens are never derived from a provider's address.
-	auto handle = reinterpret_cast<intfHandle>(++secNum);
-	interfaceHandles.emplace(handle, guid);
-	interfaceOwners.emplace(handle, ownerForAddress(funcs));
-	return handle;
-}
-
-dcptr_t PluginManager::queryInterface(const string& guid) {
-	Lock l(csHook);
-	auto i = interfaces.find(guid);
-	return shutdown || i == interfaces.end() ? nullptr : i->second;
-}
-
-bool PluginManager::releaseInterface(intfHandle handle) {
-	Lock l(csHook);
-	auto i = interfaceHandles.find(handle);
-	if(i == interfaceHandles.end()) return false;
-	interfaces.erase(i->second);
-	interfaceHandles.erase(i);
-	interfaceOwners.erase(handle);
-	return true;
-}
-
-PluginHook* PluginManager::createHook(const string& guid, DCHOOK defProc) {
-	Lock l(csHook);
-	if(shutdown || guid.empty() || hooks.count(guid) || revokedOwners.count(ownerForAddress(reinterpret_cast<const void*>(defProc)))) return nullptr;
-	auto hook = std::make_shared<PluginHook>();
-	hook->guid = guid;
-	hook->defProc = defProc;
-	hook->owner = ownerForAddress(reinterpret_cast<const void*>(defProc));
-	if(defProc) {
-		hook->defaultSubscription = std::make_shared<HookSubscriber>();
-		hook->defaultSubscription->hookProc = defProc;
-		hook->defaultSubscription->common = nullptr;
-		hook->defaultSubscription->owner = hook->owner;
-	}
-	hooks.emplace(guid, hook);
-	return hook.get();
-}
-
-bool PluginManager::destroyHook(PluginHook* handle) {
-	Lock l(csHook);
-	for(auto i = hooks.begin(); i != hooks.end(); ++i) {
-		if(i->second.get() != handle) continue;
-		auto hook = i->second;
-		hook->removed = true;
-		if(hook->defaultSubscription) hook->subscribers.push_back(hook->defaultSubscription);
-		for(auto& sub: hook->subscribers) { sub->removed = true; retiredSubscriptions.push_back(sub); }
-		retiredHooks.push_back(hook);
-		hooks.erase(i);
-		for(const auto& sub: hook->subscribers) {
-			const auto depth = std::count(callbackFrames.begin(), callbackFrames.end(), sub.get());
-			if(callbackFrames.empty()) hookCV.wait(l, [&] { return sub->active <= static_cast<size_t>(depth); });
-		}
-		return true;
-	}
-	return false;
-}
-
-HookSubscriber* PluginManager::bindHook(const string& guid, DCHOOK callback, void* common) {
-	Lock l(csHook);
-	auto i = hooks.find(guid);
-	if(shutdown || i == hooks.end() || !callback || revokedOwners.count(ownerForAddress(reinterpret_cast<const void*>(callback)))) return nullptr;
-	auto sub = std::make_shared<HookSubscriber>();
-	sub->hookProc = callback;
-	sub->common = common;
-	sub->owner = ownerForAddress(reinterpret_cast<const void*>(callback));
-	i->second->subscribers.push_back(sub);
-	return sub.get();
-}
-
-bool PluginManager::runHook(const string& guid, dcptr_t object, dcptr_t data) {
-	PluginHook* handle;
+void PluginManager::revokeAll(dcapi2_session& session) {
+	vector<unique_ptr<PluginSub>> subs;
+	vector<uint64_t> menuIds, viewIds;
+	vector<PluginCommand> owned;
 	{
-		Lock l(csHook);
-		auto i = hooks.find(guid);
-		if(shutdown || i == hooks.end()) return false;
-		handle = i->second.get();
+		std::lock_guard<std::mutex> lock(session.ledger);
+		subs.swap(session.subs);
+		session.pending.clear();
+		menuIds.swap(session.menus);
+		viewIds.swap(session.views);
+		owned.swap(session.commands);
 	}
-	return runHook(handle, object, data);
-}
-
-bool PluginManager::runHook(PluginHook* handle, dcptr_t object, dcptr_t data) {
-	std::shared_ptr<PluginHook> hook;
-	vector<std::shared_ptr<HookSubscriber>> snapshot;
+	for(auto& sub: subs) table.remove(sub.get());
+	// Not waiting for a callback that is running: the caller waits for all of them together, and not for ever.
+	for(auto& sub: subs) if(!sub->interceptor) session.queue.removeSubscription(sub->id, false);
 	{
-		Lock l(csHook);
-		if(shutdown) return false;
-		for(const auto& entry: hooks) if(entry.second.get() == handle) { hook = entry.second; break; }
-		if(!hook) return false;
-		snapshot = hook->subscribers;
-		if(snapshot.empty() && hook->defaultSubscription) snapshot.push_back(hook->defaultSubscription);
+		// Interceptor calls that are running hold pointers to these: keep them until the plugin is quiet.
+		std::lock_guard<std::mutex> lock(session.ledger);
+		for(auto& sub: subs) session.graveyard.push_back(std::move(sub));
 	}
-	Bool stop = False;
-	bool handled = false;
-	for(const auto& sub: snapshot) {
+	const auto until = pluginWaitLimit();       // one limit for everything that is waited for here
+	for(const auto& command: owned) {
+		if(auto record = findCommand(command.name)) {
+			if(record->id == command.id) removeCommandRecord(record, until);
+		}
+	}
+	for(const auto id: menuIds) {
+		std::shared_ptr<MenuRecord> record;
 		{
-			Lock l(csHook);
-			if(shutdown || hook->removed || sub->removed) continue;
-			++sub->active;
+			std::lock_guard<std::mutex> lock(menusMutex);
+			const auto found = menus.find(id);
+			if(found != menus.end()) record = found->second;
 		}
-		CallbackScope scope(sub->owner);
-		callbackFrames.push_back(sub.get());
-		callbackObjects.push_back(object);
-		try { if(sub->hookProc(object, data, sub->common, &stop) != False) handled = true; } catch(...) { }
-		callbackObjects.pop_back();
-		callbackFrames.pop_back();
-		{
-			Lock l(csHook);
-			--sub->active;
-			hookCV.notify_all();
-		}
-		if(stop) break;
+		if(record) removeMenuRecord(record, until);
 	}
-	return handled;
+	if(auto* host = uiHost.load()) {
+		for(const auto id: viewIds) host->closeLog(id);
+		if(!menuIds.empty()) host->pluginsChanged();
+	}
+	PluginHttp::cancelSession(&session);
 }
 
-size_t PluginManager::releaseHook(HookSubscriber* handle) {
-	Lock l(csHook);
-	for(auto& entry: hooks) {
-		auto& subscriptions = entry.second->subscribers;
-		for(auto i = subscriptions.begin(); i != subscriptions.end(); ++i) {
-			if(i->get() != handle) continue;
-			auto sub = *i;
-			sub->removed = true;
-			retiredSubscriptions.push_back(sub);
-			subscriptions.erase(i);
-			const auto remaining = subscriptions.size();
-			const auto depth = std::count(callbackFrames.begin(), callbackFrames.end(), handle);
-			if(callbackFrames.empty()) hookCV.wait(l, [&] { return sub->active <= static_cast<size_t>(depth); });
-			return remaining;
+void PluginManager::publishPending(dcapi2_session& session) {
+	// Under the plugin's ledger, like every other change of its subscriptions: a stop that begins now finds them.
+	std::lock_guard<std::mutex> lock(session.ledger);
+	if(session.running()) {
+		for(auto* sub: session.pending) {
+			table.add(sub);
+			replayState(*sub);
 		}
 	}
-	return 0;
+	session.pending.clear();
 }
 
-bool PluginManager::drainHook(HookSubscriber* handle) {
-	if(!callbackFrames.empty()) return false; // cross-callback waits can deadlock
-	Lock l(csHook);
-	for(auto sub: retiredSubscriptions) {
-		if(sub.get() != handle) continue;
-		hookCV.wait(l, [&] { return sub->active == 0; });
-		return true;
-	}
-	return false;
-}
+// ---- enable, disable, remove, move -----------------------------------------------------------------------
 
-// Plugin configuration
-void PluginManager::setPluginSetting(const string& guid, const string& setting, const string& value) {
-	Lock l(cs);
-	auto p = findPlugin(guid);
-	if(p) {
-		p->settings[setting] = value;
-	}
-}
-
-string PluginManager::getPluginSetting(const string& guid, const string& setting) {
-	string value;
-	tryGetPluginSetting(guid, setting, value);
-	return value;
-}
-
-bool PluginManager::tryGetPluginSetting(const string& guid, const string& setting, string& value) {
-	Lock l(cs);
-	auto p = findPlugin(guid);
-	if(!p) return false;
-	auto i = p->settings.find(setting);
-	if(i == p->settings.end()) return false;
-	value = i->second;
-	return true;
-}
-
-void PluginManager::removePluginSetting(const string& guid, const string& setting) {
-	Lock l(cs);
-
-	auto p = findPlugin(guid);
-	if(p) {
-		auto i = p->settings.find(setting);
-		if(i != p->settings.end()) {
-			p->settings.erase(i);
-		}
-	}
-}
-
-string PluginManager::getInstallPath(const string& uuid) {
-	if(!safePluginId(uuid)) throw Exception("Invalid plugin identifier");
-	return Util::getPath(Util::PATH_USER_LOCAL) + "Plugins" PATH_SEPARATOR_STR + uuid + PATH_SEPARATOR_STR;
-}
-
-void PluginManager::enable(Plugin& original, bool install, bool runtime) {
-	if(shutdown) throw Exception("Plugin manager is shutting down");
-	Plugin candidate = original;
-	try { candidate.path = std::filesystem::absolute(std::filesystem::u8path(candidate.path)).u8string(); }
-	catch(const std::filesystem::filesystem_error& e) { throw Exception(e.what()); }
-	candidate.handle = LOAD_LIBRARY(candidate.path);
-	if(!candidate.handle) throw Exception(str(F_("Error loading %1%: %2%") % candidate.name % GET_ERROR()));
-	// Even a rejected native plugin can have started threads in its initializer.
-	// Retain every successful loader reference until process exit.
-	inactive.push_back(candidate.handle);
-	DCMAIN (DCAPI *initialize)(MetaDataPtr) = nullptr;
-	const auto address = GET_ADDRESS(candidate.handle, "pluginInit");
-	static_assert(sizeof(initialize) == sizeof(address), "Plugin function pointer size");
-	memcpy(&initialize, &address, sizeof(initialize));
-	MetaData info {};
-	try { candidate.dcMain = initialize ? initialize(&info) : nullptr; }
-	catch(...) { throw Exception("Plugin metadata initialization failed"); }
-	if(!candidate.dcMain || !info.guid || !safePluginId(info.guid) || !info.name || !*info.name ||
-		!std::isfinite(info.version) || info.version <= 0 || info.apiVersion != DCAPI_CORE_VER ||
-		(info.numDependencies && !info.dependencies) || info.numDependencies > 128)
-		throw Exception("Invalid or incompatible plugin metadata");
-	if(!original.guid.empty() && (original.guid != info.guid || (install && original.version != info.version)))
-		throw Exception("Plugin binary identity does not match its manifest or installed identity");
-	for(decltype(info.numDependencies) i = 0; i < info.numDependencies; ++i) {
-		if(!info.dependencies[i] || !isLoaded(info.dependencies[i])) throw Exception("Missing plugin dependency");
-	}
-	candidate.guid = info.guid;
-	candidate.name = info.name;
-	candidate.version = info.version;
-	candidate.author = info.author ? info.author : "";
-	candidate.description = info.description ? info.description : "";
-	candidate.website = info.web ? info.web : "";
-	candidate.enabled = true;
-	Plugin previous {};
-	bool added = false;
+void PluginManager::enablePlugin(const string& uuid) {
+	Changing change(changing);
+	auto* session = find(uuid);
+	if(!session) throw Exception("Unknown plugin");
 	{
 		Lock l(cs);
-		auto existing = findPlugin(candidate.guid);
-		if(install && existing && (existing->handle || existing->version >= candidate.version))
-			throw Exception("Disable the installed plugin and restart before updating it");
+		session->enabled = true;
+		session->quarantined = false;
+	}
+	saveRegistry();
+	startSession(*session);
+}
+
+void PluginManager::disablePlugin(const string& uuid) {
+	Changing change(changing);
+	auto* session = find(uuid);
+	if(!session) return;
+	{
+		Lock l(cs);
+		session->enabled = false;
+	}
+	stopSession(*session, "turned off by the user");
+	saveRegistry();
+}
+
+void PluginManager::movePlugin(const string& uuid, int delta) {
+	Changing change(changing);
+	{
+		Lock l(cs);
+		auto it = std::find_if(sessions.begin(), sessions.end(), [&](const auto& s) { return s->uuid == uuid; });
+		if(it == sessions.end()) return;
+		const auto index = static_cast<int64_t>(it - sessions.begin());
+		const auto target = index + delta;
+		if(target < 0 || target >= static_cast<int64_t>(sessions.size())) return;
+		std::swap(*it, sessions[static_cast<size_t>(target)]);
+		int order = 0;
+		for(auto& session: sessions) session->order = order++;
+	}
+	saveRegistry();
+}
+
+void PluginManager::removePlugin(const string& uuid) {
+	Changing change(changing);
+	auto* session = find(uuid);
+	if(!session) return;
+	if(session->inProcess) throw Exception("This plugin is part of the program");
+	stopSession(*session, "removed by the user");
+	const auto dir = session->installDir;
+	const bool stillMapped = session->moduleMapped.load();
+	retireSession(*session);
+	saveRegistry();
+	// Only what is inside the folder of the plugins (the folder is worked out from the plugin, but a deletion is checked anyway).
+	if(!stillMapped && !dir.empty() && dir.compare(0, pluginsRoot().size(), pluginsRoot()) == 0) {
+		std::error_code ignored;
+		fs::remove_all(pathOf(dir), ignored);
+	}
+	if(auto* host = uiHost.load()) host->pluginsChanged();
+}
+
+// ---- installing ------------------------------------------------------------------------------------------
+
+PluginPackageInfo PluginManager::inspect(const string& packagePath) {
+	if(shutdown) throw Exception("The plugin manager is ending");
+	auto info = PluginPackage::read(packagePath);
+	if(auto* session = find(info.uuid)) {
+		info.installedVersion = session->version;
+		const int order = comparePluginVersions(session->version, info.version);
+		if(order > 0) {
+			throw Exception(session->name + " " + session->version + " is installed, which is newer than " + info.version +
+				". Remove it first to go back.");
+		}
+		if(order == 0 && session->sha256 == info.sha256) throw Exception(session->name + " " + session->version + " is already installed");
+		info.updating = true;
+	}
+	return info;
+}
+
+void PluginManager::install(const PluginPackageInfo& info, uint64_t approved) {
+	if(shutdown) throw Exception("The plugin manager is ending");
+	Changing change(changing);
+	if(!info.contents || !validPluginUuid(info.uuid) || !hashText(info.sha256)) throw Exception("The package was not read");
+	const auto granted = approved & info.requested;
+
+	auto* existing = find(info.uuid);
+	bool wasRunning = false;
+	if(existing) {
+		const int order = comparePluginVersions(existing->version, info.version);
+		if(order > 0 || (order == 0 && existing->sha256 == info.sha256)) throw Exception("This version is already installed");
+		wasRunning = existing->running();
+	}
+
+	// The files go to a folder named for the hash of the binary: the same bytes land in the same place.
+	const auto folder = packageFolder(info.uuid, info.sha256);
+	try {
+		requireNoLinks(pluginsRoot(), folder);
+		const auto base = pathOf(folder);
+		std::error_code ignored;
+		fs::remove_all(base, ignored);       // a half-written earlier attempt
+		fs::create_directories(base);
+		PluginPackage::writeFiles(info, base.u8string());
+		File manifest(base.u8string() + PATH_SEPARATOR_STR + "manifest.xml", File::WRITE, File::CREATE | File::TRUNCATE);
+		manifest.write(info.manifest);
+		manifest.close();
+	} catch(const fs::filesystem_error& e) {
+		throw Exception(e.what());
+	}
+
+	// The new files are in place beside the old ones (a folder of their own); only now does the old version stop,
+	// so that a package that cannot be written leaves the plugin as it was.
+	if(existing) stopSession(*existing, "being updated");
+
+	Record previous;
+	dcapi2_session* session = existing;
+	if(!session) {
+		auto created = std::make_unique<dcapi2_session>();
+		session = created.get();
+		session->uuid = info.uuid;
+		addSession(std::move(created));
+	} else {
+		Lock l(cs);
+		previous = capture(*session);
+	}
+	{
+		Lock l(cs);
+		Record next;
+		next.name = info.name;
+		next.version = info.version;
+		next.description = info.description;
+		next.author = info.author;
+		next.website = info.website;
+		next.installDir = folder;
+		next.path = folder + Util::getFileName(info.binary, '/');
+		next.sha256 = info.sha256;
+		next.ui = info.ui;
+		next.httpHosts = info.httpHosts;
+		next.dependencies = info.dependencies;
+		next.settings = info.settings;
+		next.requested = info.requested;
+		next.granted = granted;
+		next.enabled = true;
+		apply(*session, next);
+		session->lastError.clear();
+		session->quarantined = false;
+		session->restartPending = false;
+		session->state = static_cast<int>(PluginState::Stopped);
+	}
+	// What is done when the plugin cannot be started after all: put things back the way they were.
+	const auto undo = [&] {
+		std::error_code ignored;
+		// (The files of the version that was there are in the same folder when the binary is the same.)
+		if(!session->moduleMapped && !(existing && previous.installDir == folder)) fs::remove_all(pathOf(folder), ignored);
 		if(existing) {
-			previous = *existing;
-			candidate.settings = existing->settings;
-			*existing = candidate;
-			install = false;
-		} else { plugins.push_back(candidate); added = true; }
+			{
+				Lock l(cs);
+				apply(*session, previous);
+				session->state = static_cast<int>(PluginState::Stopped);
+			}
+			bestEffort([&] { initPaths(*session); session->config->load(); });
+			saveRegistry();
+			if(wasRunning) bestEffort([&] { startSession(*session); });
+		} else {
+			retireSession(*session);
+			saveRegistry();
+		}
+	};
+
+	try {
+		initPaths(*session);
+		session->config->load();
+	} catch(const Exception& e) {
+		undo();
+		throw Exception("The plugin's folders cannot be created: " + e.getError());
 	}
-	{ Lock l(csHook); moduleOwners[candidate.handle] = candidate.guid; revokedOwners.erase(candidate.guid); }
-	CallbackScope scope(candidate.guid);
-	bool accepted = false;
-	try { accepted = candidate.dcMain(install ? ON_INSTALL : runtime ? ON_LOAD_RUNTIME : ON_LOAD, &dcCore, nullptr) != False; }
-	catch(...) { }
-	if(!accepted) {
-		revokeOwner(candidate.guid);
+	saveRegistry();
+
+	if(existing && existing->moduleMapped) {
+		// The earlier version's library is still in memory: the new one starts with the next run.
+		session->restartPending = true;
+		logPlugins(session->name + " " + session->version + " is installed and starts after a restart");
+		if(auto* host = uiHost.load()) host->pluginsChanged();
+		return;
+	}
+
+	try {
+		startSession(*session);
+	} catch(const Exception&) {
+		undo();
+		throw;
+	}
+	if(existing && previous.installDir != folder && !previous.installDir.empty()) {
+		std::error_code ignored;
+		fs::remove_all(pathOf(previous.installDir), ignored);
+	}
+}
+
+// ---- the settings page -----------------------------------------------------------------------------------
+
+string PluginManager::getSettingText(const string& uuid, const string& key) const {
+	auto* session = find(uuid);
+	return session && session->config ? session->config->textOf(key) : string();
+}
+
+dcapi2_status PluginManager::setSettingText(const string& uuid, const string& key, const string& text) {
+	auto* session = find(uuid);
+	if(!session || !session->config) return DCAPI2_E_NOTFOUND;
+	const auto status = session->config->setFromText(key, text);
+	if(status == DCAPI2_OK) {
+		session->config->flush();
+		notifyConfigChanged(*session, vector<string> { key });
+	}
+	return status;
+}
+
+// ---- in-process plugins ----------------------------------------------------------------------------------
+
+dcapi2_session* PluginManager::startInProcess(const InProcessPlugin& plugin) {
+	if(shutdown) throw Exception("The plugin manager is ending");
+	attach();
+	auto created = std::make_unique<dcapi2_session>();
+	auto* session = created.get();
+	session->uuid = canonicalPluginUuid(plugin.uuid);
+	if(session->uuid.empty()) throw Exception("Invalid UUID");
+	session->name = plugin.name;
+	session->version = plugin.version;
+	session->requested = session->granted = plugin.capabilities;
+	session->httpHosts = plugin.httpHosts;
+	session->inProcess = true;
+	session->infoHostName = APPNAME;
+	session->infoHostVersion = hostVersion();
+	session->infoPlatform = PluginPackage::hostPlatform();
+	session->infoLocale = Util::getIETFLang();
+	session->dataDir = pluginsRoot() + session->uuid + PATH_SEPARATOR_STR + "data" PATH_SEPARATOR_STR;
+	session->installDir = session->dataDir;
+	bestEffort([&] { File::ensureDirectory(session->dataDir); });
+	session->config = std::make_unique<PluginConfigStore>(session->dataDir + "settings.xml", vector<PluginSettingDecl>());
+	session->config->load();
+	session->inProcessStop = plugin.stop;
+	{
 		Lock l(cs);
-		auto it = findPluginIter(candidate.guid);
-		if(added) plugins.erase(it); else *it = previous;
-		throw Exception("Plugin rejected initialization: " + candidate.name);
+		if(std::any_of(sessions.begin(), sessions.end(), [&](const auto& s) { return s->uuid == session->uuid; }))
+			throw Exception("A plugin with this UUID exists");
 	}
-}
-
-void PluginManager::loadSettings() noexcept {
-	Lock l(cs);
-
-	plugins.clear();
-
-	try {
-		Util::migrate(Util::getPath(Util::PATH_USER_CONFIG) + "Plugins.xml");
-
-		SimpleXML xml;
-		xml.fromXML(File(Util::getPath(Util::PATH_USER_CONFIG) + "Plugins.xml", File::READ, File::OPEN).read());
-		if(xml.findChild("Plugins")) {
-			xml.stepIn();
-
-			while(xml.findChild("Plugin")) {
-				Plugin plugin { xml.getChildAttrib("Guid"), xml.getChildAttrib("Name"),
-					Util::toDouble(xml.getChildAttrib("Version")), xml.getChildAttrib("Author"),
-					xml.getChildAttrib("Description"), xml.getChildAttrib("Website"),
-					xml.getChildAttrib("Path"), nullptr,
-					nullptr };
-				plugin.enabled = xml.getBoolChildAttrib("Enabled");
-
-				if(plugin.guid.empty() || plugin.path.empty()) { continue; }
-				if(plugin.name.empty()) { plugin.name = Util::getFileName(plugin.path); }
-
-				xml.stepIn();
-				for(auto& i: xml.getCurrentChildren()) {
-					plugin.settings[i.first] = i.second;
-				}
-				xml.stepOut();
-
-				plugins.push_back(move(plugin));
-			}
-
-			xml.stepOut();
-		}
-	} catch(const Exception& e) {
-		dcdebug("PluginManager::loadSettings: %s\n", e.getError().c_str());
+	session->state = static_cast<int>(PluginState::Starting);
+	addSession(std::move(created));
+	dcapi2_status status = DCAPI2_E_FAIL;
+	try { status = plugin.start ? plugin.start(session, PluginHostApi::table()) : DCAPI2_OK; }
+	catch(...) { status = DCAPI2_E_FAIL; }
+	if(status != DCAPI2_OK) {
+		session->state = static_cast<int>(PluginState::Stopping);
+		revokeAll(*session);
+		session->state = static_cast<int>(PluginState::Failed);
+		retireSession(*session);
+		throw Exception("The in-process plugin did not start");
 	}
-}
-
-void PluginManager::saveSettings() noexcept {
-	Lock l(cs);
-
-	try {
-		SimpleXML xml;
-		xml.addTag("Plugins");
-		xml.stepIn();
-
-		for(auto& plugin: plugins) {
-			xml.addTag("Plugin");
-
-			xml.addChildAttrib("Guid", plugin.guid);
-			xml.addChildAttrib("Name", plugin.name);
-			xml.addChildAttrib("Version", plugin.version);
-			xml.addChildAttrib("Author", plugin.author);
-			xml.addChildAttrib("Description", plugin.description);
-			xml.addChildAttrib("Website", plugin.website);
-			xml.addChildAttrib("Path", plugin.path);
-			xml.addChildAttrib("Enabled", plugin.enabled);
-
-			xml.stepIn();
-			for(auto& i: plugin.settings) {
-				xml.addTag(i.first, i.second);
-			}
-			xml.stepOut();
-		}
-
-		xml.stepOut();
-
-		string fname = Util::getPath(Util::PATH_USER_CONFIG) + "Plugins.xml";
-		File f(fname + ".tmp", File::WRITE, File::CREATE | File::TRUNCATE);
-		f.write(SimpleXML::utf8Header);
-		f.write(xml.toXML());
-		f.close();
-		#ifdef _WIN32
-		if(!MoveFileExW(File::toNativePath(fname + ".tmp").c_str(), File::toNativePath(fname).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-			throw Exception(Util::translateError(GetLastError()));
-#else
-		std::error_code error;
-		std::filesystem::rename(std::filesystem::u8path(fname + ".tmp"), std::filesystem::u8path(fname), error);
-		if(error) throw Exception(error.message());
-#endif
-	} catch(const Exception& e) {
-		dcdebug("PluginManager::saveSettings: %s\n", e.getError().c_str());
+	{
+		std::lock_guard<std::mutex> lock(session->ledger);
+		session->state = static_cast<int>(PluginState::Running);
 	}
+	publishPending(*session);
+	return session;
 }
 
-const Plugin* PluginManager::findPlugin(const string& guid) const {
-	auto it = findPluginIter(guid);
-	return it != plugins.end() ? &*it : nullptr;
-}
-
-Plugin* PluginManager::findPlugin(const string& guid) {
-	auto it = findPluginIter(guid);
-	return it != plugins.end() ? &*it : nullptr;
-}
-
-vector<Plugin>::const_iterator PluginManager::findPluginIter(const string& guid) const {
-	return std::find_if(plugins.begin(), plugins.end(), [&guid](const Plugin& p) { return p.guid == guid; });
-}
-
-vector<Plugin>::iterator PluginManager::findPluginIter(const string& guid) {
-	return std::find_if(plugins.begin(), plugins.end(), [&guid](const Plugin& p) { return p.guid == guid; });
-}
-
-// Listeners
-void PluginManager::on(ClientManagerListener::ClientConnected, Client* aClient) noexcept {
-	runHook(HOOK_HUB_ONLINE, aClient);
-}
-
-void PluginManager::on(ClientManagerListener::ClientDisconnected, Client* aClient) noexcept {
-	runHook(HOOK_HUB_OFFLINE, aClient);
-}
-
-void PluginManager::on(QueueManagerListener::Added, QueueItem* qi) noexcept {
-	runHook(HOOK_QUEUE_ADDED, qi);
-}
-
-void PluginManager::on(QueueManagerListener::Moved, QueueItem* qi, const string& /*aSource*/) noexcept {
-	runHook(HOOK_QUEUE_MOVED, qi);
-}
-
-void PluginManager::on(QueueManagerListener::Removed, QueueItem* qi) noexcept {
-	runHook(HOOK_QUEUE_REMOVED, qi);
-}
-
-void PluginManager::on(QueueManagerListener::Finished, QueueItem* qi, const string& /*dir*/, int64_t /*speed*/) noexcept {
-	runHook(HOOK_QUEUE_FINISHED, qi);
-}
-
-void PluginManager::on(SettingsManagerListener::Save, SimpleXML& /*xml*/) noexcept {
-	saveSettings();
+void PluginManager::stopInProcess(dcapi2_session* session) {
+	if(!valid(session)) return;
+	stopSession(*session, "stopped by its owner");
+	retireSession(*session);
 }
 
 } // namespace dcpp

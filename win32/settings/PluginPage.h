@@ -32,18 +32,20 @@ public:
 private:
 	TablePtr plugins;
 
-	ButtonPtr add, configure, enable, disable, moveUp, moveDown, remove;
+	ButtonPtr add, settings, enable, disable, moveUp, moveDown, remove;
 
 	GridPtr pluginInfo;
 
 	void handleDoubleClick();
 	bool handleKeyDown(int c);
 	void handleSelectionChanged();
+	/** Show what changed for a plugin (its status) without losing the selection. */
+	void refreshRow(int row);
 
 	bool handleContextMenu(dwt::ScreenCoordinate pt);
 
 	void handleAddPlugin();
-	void handleConfigurePlugin();
+	void handlePluginSettings();
 	void handleEnable();
 	void handleDisable();
 	void handleMovePluginUp();

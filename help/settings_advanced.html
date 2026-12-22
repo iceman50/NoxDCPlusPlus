@@ -39,10 +39,12 @@ Disabling will make NoxDC++ remove the key from
 the Windows registry.
 </dd>
 
-<dt>Register with Windows to handle .dcext files</dt>
+<dt>Register with Windows to handle .dcext2 files</dt>
 <dd cshelp="IDH_SETTINGS_ADVANCED_DCEXT_REGISTER">
-Associate NoxDC++ with the .dcext file extension in Windows. Those files are plugins that can be
-installed into NoxDC++ to extend its functionality.
+Associate NoxDC++ with the .dcext2 file extension in Windows. Those files are plugins that can be
+installed into NoxDC++ to extend its functionality. Opening one starts the installation, which shows what the
+plugin asks to be allowed to do before anything is installed. Registering also removes the association with the
+older .dcext extension if it pointed to NoxDC++, because the older plugin format is not supported.
 </dd>
 
   <dt>Don't delete file lists when exiting</dt>

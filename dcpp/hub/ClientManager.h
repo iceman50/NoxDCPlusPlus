@@ -41,6 +41,7 @@ using std::unordered_multimap;
 using std::unordered_set;
 
 class UserCommand;
+class PluginHostApi;
 
 class ClientManager : public Speaker<ClientManagerListener>,
 	private ClientListener, public Singleton<ClientManager>,
@@ -191,6 +192,7 @@ private:
 	CID pid;
 
 	friend class Singleton<ClientManager>;
+	friend class PluginHostApi;      // sends datagrams for plugins (udp_send)
 
 	ClientManager();
 	virtual ~ClientManager();

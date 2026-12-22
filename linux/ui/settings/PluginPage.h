@@ -7,7 +7,8 @@
  * (at your option) any later version.
  */
 
-// The Plugins page: the plugins installed and what can be done with them.
+// The Plugins page (win32/settings/PluginPage): the plugins installed, what each is doing and what the user can do with it.
+// What happens takes effect at once, as in the Windows program; the page has nothing to write.
 
 #pragma once
 
@@ -15,9 +16,10 @@
 
 #include <QString>
 
-class QGridLayout;
+class QLabel;
+class QPlainTextEdit;
 class QPushButton;
-class QWidget;
+class QTreeWidgetItem;
 
 namespace nox {
 
@@ -27,39 +29,33 @@ class PluginPage : public SettingsPage {
 public:
 	explicit PluginPage(QWidget* parent);
 
-	/** What the page's buttons do, for the File > Plugins menu as well: they ask and tell as the page does, and return
-	 * after they did (or could not). `addPlugin` asks for the file; false when nothing was installed. */
-	static bool addPlugin(QWidget* parent);
-	static void enablePlugin(const QString& guid, QWidget* parent);
-	static void disablePlugin(const QString& guid);
-	static void configurePlugin(const QString& guid, QWidget* parent);
-
 private:
 	void handleSelectionChanged();
 	void handleContextMenu(const QPoint& position);
 	void handleAddPlugin();
-	void handleConfigurePlugin();
+	void handlePluginSettings();
 	void handleEnable();
 	void handleDisable();
 	void handleMovePlugin(int delta);
 	void handleRemovePlugin();
 
 	void refreshList();
-	void addEntry(int index, const QString& guid);
-	/** The GUID of the plugin that is selected. */
+	void refreshRow(QTreeWidgetItem* item);
+	void addEntry(int index, const QString& uuid);
+	/** The UUID of the plugin that is selected. */
 	QString sel() const;
 	bool hasSelection() const;
 
 	Table* plugins;
 	QPushButton* add;
-	QPushButton* configure;
+	QPushButton* settings;
 	QPushButton* enable;
 	QPushButton* disable;
 	QPushButton* moveUp;
 	QPushButton* moveDown;
 	QPushButton* remove;
-	QWidget* pluginInfo;
-	QGridLayout* infoLayout;
+	QLabel* website;
+	QPlainTextEdit* details;
 };
 
 }

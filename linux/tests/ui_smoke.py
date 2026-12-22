@@ -105,16 +105,27 @@ def geoip_server(folder):
 
 
 def run_ui(exe, profile, home, *args, timeout=60, env_extra=None):
-    env = dict(os.environ, HOME=home, QT_QPA_PLATFORM="offscreen", **(env_extra or {}))
-    return subprocess.run([exe, "--config", profile, "--nick", NICK, "--passive", *args], env=env, capture_output=True, text=True, timeout=timeout)
+    # NOX_SMOKE_TRACE makes a self-test say each check as it is made: when the program hangs, the end of its output
+    # names the one it was at.
+    env = dict(os.environ, HOME=home, QT_QPA_PLATFORM="offscreen", NOX_SMOKE_TRACE="1", **(env_extra or {}))
+    try:
+        return subprocess.run([exe, "--config", profile, "--nick", NICK, "--passive", *args], env=env, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as hung:
+        # A hang is a failure to report (with what the program said last), not a reason to stop the whole test.
+        said = hung.stderr.decode("utf-8", "replace") if isinstance(hung.stderr, bytes) else (hung.stderr or "")
+        return subprocess.CompletedProcess(hung.cmd, -1, "", "TIMED OUT after %d seconds. The end of what it said:\n%s" % (timeout, said[-1500:]))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ui", required=True, help="the nox-qt program")
     parser.add_argument("--keep", help="a folder to copy the pictures of the windows into")
+    parser.add_argument("--plugin", help="the package of a plugin to install, use and remove (the SDK's example, packed by the build; "
+                                         "default: test/hello.dcext2 of the build folder, next to bin/)")
     options = parser.parse_args()
     exe = os.path.abspath(options.ui)
+    plugin = options.plugin or os.path.join(os.path.dirname(exe), "..", "test", "hello.dcext2")
+    plugin = os.path.abspath(plugin) if os.path.exists(plugin) else ""
 
     checks = Checks()
     root = tempfile.mkdtemp(prefix="nox-qt-smoke-")
@@ -414,8 +425,10 @@ def main():
             geo_server, geo_ca = geoip_server(root)
             geo_args = ["--smoke-geo-url", "https://127.0.0.1:%d" % geo_server.server_address[1]] if geo_server else []
             checks.check(geo_server is not None, "the local server of the country database is up (openssl and the test database are there)")
+            plugin_args = ["--smoke-plugin", plugin] if plugin else []
+            checks.check(bool(plugin), "the package of the example plugin is there (the build packs it as test/hello.dcext2)")
             done = run_ui(exe, folder, home, "--smoke-frames", shots, "--smoke-hublist", "http://127.0.0.1:%d/hublist.xml" % server.server_address[1],
-                          "--smoke-frames-hub", url, *geo_args, timeout=180, env_extra={"SSL_CERT_FILE": geo_ca} if geo_ca else None)
+                          "--smoke-frames-hub", url, *geo_args, *plugin_args, timeout=180, env_extra={"SSL_CERT_FILE": geo_ca} if geo_ca else None)
             if geo_server:
                 geo_server.shutdown()
             path = os.path.join(shots, "frames.json")
@@ -423,7 +436,7 @@ def main():
             if not report:
                 # A sanitizer report starts at its first line; the end of it is only the legend of the shadow bytes.
                 found = [i for i in (done.stderr.find("runtime error"), done.stderr.find("ERROR: AddressSanitizer")) if i >= 0]
-                detail = done.stderr[min(found):min(found) + 2500] if found else done.stderr[-400:]
+                detail = done.stderr[min(found):min(found) + 2500] if found else done.stderr[-1600:]
                 checks.check(False, "the windows that are tabs ran their self-test", "exit %s: %s" % (done.returncode, detail))
             for entry in report.get("checks", []):
                 checks.check(entry["ok"], entry["name"], entry.get("detail", ""))

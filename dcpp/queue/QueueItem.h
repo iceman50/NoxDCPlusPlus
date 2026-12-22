@@ -32,7 +32,6 @@
 #include <dcpp/util/Util.h>
 #include <dcpp/core/types/GetSet.h>
 #include <dcpp/user/HintedUser.h>
-#include <dcpp/plugins/PluginEntity.h>
 
 namespace dcpp {
 
@@ -40,7 +39,7 @@ using std::set;
 
 class QueueManager;
 
-class QueueItem : public Flags, public FastAlloc<QueueItem>, public PluginEntity<QueueData> {
+class QueueItem : public Flags, public FastAlloc<QueueItem> {
 public:
 	typedef unordered_map<string*, QueueItemPtr, noCaseStringHash, noCaseStringEq> StringMap;
 
@@ -213,8 +212,6 @@ public:
 
 	const string& getTempTarget();
 	void setTempTarget(const string& aTempTarget);
-
-	QueueData* getPluginObject() noexcept;
 
 	GETSET(SegmentSet, done, Done);
 	GETSET(DownloadList, downloads, Downloads);

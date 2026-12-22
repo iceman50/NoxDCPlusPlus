@@ -109,6 +109,41 @@ public:
 		}
 	}
 
+	/** Call f as a callback of a listener that is still registered, as fire() calls the listener: removeListener() and
+	removeListeners() wait for it to return, so f may use the object of the listener. For work that is handed to another
+	thread (a function that runs on the speaker's own thread, say) and must not outlive the listener. Returns false, and does
+	not call f, when the listener is not registered (any more). */
+	template<typename F>
+	bool callListener(Listener* listener, F&& f) {
+		{
+			Lock l(listenerCS);
+			if(std::find(listeners.begin(), listeners.end(), listener) == listeners.end()) {
+				return false;
+			}
+			++activeCallbacks[listener];
+		}
+
+		// Whether f returns or throws, the callback ends.
+		struct Done {
+			Speaker& speaker;
+			Listener* listener;
+			~Done() {
+				Lock l(speaker.listenerCS);
+				auto i = speaker.activeCallbacks.find(listener);
+				if(i != speaker.activeCallbacks.end()) {
+					if(--i->second == 0) {
+						speaker.activeCallbacks.erase(i);
+					}
+					speaker.listenerCV.notify_all();
+				}
+			}
+		} done { *this, listener };
+
+		CallbackFrame frame(this, listener);
+		f();
+		return true;
+	}
+
 	void addListener(Listener* aListener) {
 		Lock l(listenerCS);
 		if(std::find(listeners.begin(), listeners.end(), aListener) == listeners.end())

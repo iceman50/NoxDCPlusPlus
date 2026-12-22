@@ -107,6 +107,24 @@ bool registerHandler_(const tstring& name, const tstring& descr, bool url, const
 	return ret;
 }
 
+/** An earlier version registered .dcext (the plugin format before DCAPI2): take that away if it is ours. */
+void forgetOldDcextHandler() {
+	HKEY hk;
+	if(::RegOpenKeyEx(HKEY_CURRENT_USER, _T("Software\\Classes\\.dcext\\Shell\\Open\\Command"),
+		0, KEY_READ, &hk) != ERROR_SUCCESS)
+	{
+		return;
+	}
+	const auto registered = readRegistryString(hk, nullptr);
+	::RegCloseKey(hk);
+
+	const tstring ours = _T("\"") + dwt::Application::instance().getModuleFileName() + _T("\" \"dcext:%1\"");
+	if(Util::stricmp(ours, registered) == 0) {
+		::SHDeleteKey(HKEY_CURRENT_USER, _T("Software\\Classes\\.dcext"));
+		regChanged();
+	}
+}
+
 /// @todo var template
 bool registerHandler(const tstring& name, const tstring& description, bool url, const tstring& prefix = Util::emptyStringT) {
 	bool ret = registerHandler_(name, description, url, prefix);
@@ -153,10 +171,11 @@ void registerMagnetHandler() {
 void registerDcextHandler() {
 	if(SETTING(DCEXT_REGISTER)) {
 		if(!dcextRegistered) {
-			dcextRegistered = registerHandler(_T(".dcext"), _T("DC plugin"), false, _T("dcext:"));
+			dcextRegistered = registerHandler(_T(".dcext2"), _T("NoxDC++ plugin"), false, _T("dcext2:"));
+			forgetOldDcextHandler();
 		}
 	} else if(dcextRegistered) {
-		dcextRegistered = ::SHDeleteKey(HKEY_CURRENT_USER, _T("Software\\Classes\\.dcext")) != ERROR_SUCCESS;
+		dcextRegistered = ::SHDeleteKey(HKEY_CURRENT_USER, _T("Software\\Classes\\.dcext2")) != ERROR_SUCCESS;
 		regChanged();
 	}
 }

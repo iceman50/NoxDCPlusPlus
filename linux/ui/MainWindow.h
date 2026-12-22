@@ -206,6 +206,13 @@ public:
 	/** The tabs of the window. */
 	QTabWidget* tabView() const { return tabs; }
 
+	/** The log tab a plugin opens (DCAPI2 log_open): one for each view, in a tab that does not take the focus. */
+	Frame* openPluginLog(quint64 id, const QString& owner, const QString& title);
+	/** Closes the tab of a frame the program opened for something else than the user's choice (the log of a plugin). */
+	void closeFrame(Frame* frame);
+	/** What a plugin says (DCAPI2 notify): a balloon of the notifications, with the tray's message or the status bar's. */
+	void pluginNotice(const QString& title, const QString& text);
+
 	/** What asks before the program exits, when the settings say so. The real ones are dialogs; the self-test puts its own. The
 	password is null when the question was canceled. */
 	struct ExitPrompts {
@@ -309,7 +316,9 @@ private:
 	program to import it (main() starts it again with --import). `requestImport` is the part after the file was chosen: whether
 	the user agreed. */
 	void importSettings();
-	void fillPluginMenu();
+	/** The items of the Plugins menu (File > Plugins and the drop-down of the toolbar's button): Add and Configure, then a submenu
+	for each plugin. */
+	void fillPluginMenu(QMenu* menu);
 	void showContextHelp();
 	void unlock();
 	void lockWhenFree();

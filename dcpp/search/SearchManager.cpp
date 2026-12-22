@@ -220,8 +220,16 @@ int SearchManager::run() {
 					}
 				}
 
-				if(PluginManager::getInstance()->onUDP(false, remoteAddr, port, data))
-					continue;
+				// Plugins see the datagram after SUDP decryption (the sender's port is not known here).
+				if(auto* plugins = PluginManager::getInstance(); plugins->wants(DCAPI2_EV_NET_UDP_IN)) {
+					auto verdict = plugins->udp(false, remoteAddr, Util::emptyString, data);
+					if(verdict.consumed())
+						continue;
+					if(verdict.replaced()) {
+						onData(verdict.data, remoteAddr);
+						continue;
+					}
+				}
 
 				onData(data, remoteAddr);
 				continue;

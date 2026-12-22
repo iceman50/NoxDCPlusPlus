@@ -129,7 +129,7 @@ with zipfile.ZipFile(temporary) as archive:
     assert archive.testzip() is None
     assert set(archive.namelist()) == set(files) | set(extra)
     assert not any(name.lower().startswith('profile/') for name in archive.namelist())
-    assert not any(name.lower() in {'dcplusplus.xml', 'noxdcplusplus.xml', 'favorites.xml', 'queue.xml', 'hashstore.sqlite3', 'plugins.xml'} for name in archive.namelist())
+    assert not any(name.lower() in {'dcplusplus.xml', 'noxdcplusplus.xml', 'favorites.xml', 'queue.xml', 'hashstore.sqlite3', 'plugins.xml', 'plugins2.xml'} for name in archive.namelist())
     for name, path in files.items():
         with archive.open(name) as packed, path.open('rb') as source:
             assert hashlib.file_digest(packed, 'sha256').digest() == hashlib.file_digest(source, 'sha256').digest(), name

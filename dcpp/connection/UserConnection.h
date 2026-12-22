@@ -31,11 +31,11 @@
 #include <dcpp/protocol/AdcCommand.h>
 #include <dcpp/hash/value/MerkleTree.h>
 #include <dcpp/connection/MCN.h>
-#include <dcpp/plugins/PluginEntity.h>
+#include <dcpp/plugins/PluginIds.h>
 
 namespace dcpp {
 
-class UserConnection : public PluginEntity<ConnectionData>, public Speaker<UserConnectionListener>,
+class UserConnection : public Speaker<UserConnectionListener>,
 	private BufferedSocketListener, public Flags, private CommandHandler<UserConnection>
 
 {
@@ -197,7 +197,9 @@ public:
 	void setDataMode(int64_t aBytes = -1) { dcassert(socket); socket->setDataMode(aBytes); }
 	void setLineMode(size_t rollback) { dcassert(socket); socket->setLineMode(rollback); }
 
-	void sendRaw(const string& raw);
+	/** Send a line a plugin made: an NMDC line as it is, or an ADC command that is valid in the state of this connection.
+	 *  Returns false when nothing was sent (a command that is not valid in this state, or one that is not one). */
+	bool sendRaw(const string& raw);
 	void connect(const string& aServer, const string& aPort, const string& localPort, const BufferedSocket::NatRoles natRole, UserPtr user = nullptr);
 	void accept(const Socket& aServer, bool deferHandshake = false);
 	void completeAccept() { dcassert(socket); socket->completeAccept(); }
@@ -294,7 +296,8 @@ public:
 	GETSET(double, speed, Speed);
 	GETSET(int, maxRemoteConnections, MaxRemoteConnections);
 
-	ConnectionData* getPluginObject() noexcept;
+	/** The ID plugins know this connection by (see PluginIds.h): fixed for the life of the object and never reused. */
+	const uint64_t pluginId = newPluginId(PluginIdKind::Peer);
 private:
 	std::atomic<uint64_t> lastActivity;
 	std::atomic<States> state;

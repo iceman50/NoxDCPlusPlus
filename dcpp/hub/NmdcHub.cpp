@@ -428,7 +428,7 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 		}
 
 		auto chatMessage = unescape(message);
-		if(PluginManager::getInstance()->runHook(HOOK_CHAT_IN, this, chatMessage))
+		if(PluginManager::getInstance()->chat(DCAPI2_EV_CHAT_IN, this, from, chatMessage))
 			return;
 
 		fire(ClientListener::Message(), this, ChatMessage(chatMessage, from));
@@ -928,7 +928,7 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 		}
 
 		auto chatMessage = unescape(param.substr(j + 2));
-		if(PluginManager::getInstance()->runHook(HOOK_CHAT_PM_IN, replyTo, chatMessage))
+		if(PluginManager::getInstance()->chat(DCAPI2_EV_PM_IN, this, replyTo, chatMessage))
 			return;
 
 		fire(ClientListener::Message(), this, ChatMessage(chatMessage, from, &getUser(getMyNick()), replyTo));
@@ -1225,9 +1225,16 @@ void NmdcHub::revConnectToMe(const OnlineUser& aUser) {
 
 bool NmdcHub::hubMessage(const string& aMessage, bool thirdPerson, bool explicitRichText) {
 	if(explicitRichText || state != STATE_NORMAL) return false;
-	if(!PluginManager::getInstance()->runHook(HOOK_CHAT_OUT, this, aMessage)) {
-		send(fromUtf8( "<" + getMyNick() + "> " + escape(thirdPerson ? "/me " + aMessage : aMessage) + "|" ) );
+	// Plugins may change or keep back what is said.
+	string changed;
+	const string* body = &aMessage;
+	if(auto* plugins = PluginManager::getInstance(); plugins->wants(DCAPI2_EV_CHAT_OUT)) {
+		changed = aMessage;
+		if(plugins->chat(DCAPI2_EV_CHAT_OUT, this, nullptr, changed, thirdPerson ? DCAPI2_CHATF_THIRD_PERSON : 0u))
+			return true;
+		body = &changed;
 	}
+	send(fromUtf8( "<" + getMyNick() + "> " + escape(thirdPerson ? "/me " + *body : *body) + "|" ) );
 	return true;
 }
 
@@ -1477,8 +1484,17 @@ void NmdcHub::on(Line, const string& aLine) noexcept {
 		return;
 	}
 
-	if(PluginManager::getInstance()->runHook(HOOK_NETWORK_HUB_IN, this, validateMessage(aLine, true)))
-		return;
+	// Plugins see the line as the hub sent it (in the hub's charset).
+	if(auto* plugins = PluginManager::getInstance(); plugins->wants(DCAPI2_EV_NET_HUB_IN)) {
+		const auto verdict = plugins->hubLine(*this, false, aLine.data(), aLine.size());
+		if(verdict.consumed())
+			return;
+		if(verdict.replaced()) {
+			if(!verdict.data.empty())
+				onLine(verdict.data);
+			return;
+		}
+	}
 
 	onLine(aLine);
 }

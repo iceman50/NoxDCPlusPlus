@@ -8,39 +8,62 @@
 <body>
 	<h1>Plugin configuration</h1>
 	<p>
-	This page is for individual configuration, addition and removal of plugins made for DC++.
+	This page is for adding, configuring and removing plugins. Plugins are installed from packages with the extension
+	<b>.dcext2</b> (the plugin interface of NoxDC++ is called DCAPI2). Plugins made for the older <b>.dcext</b> format
+	do not work with NoxDC++; they have to be ported to the new interface.
+	</p>
+	<p>
+	A plugin is a program that runs inside NoxDC++ with the same rights as NoxDC++ itself. Install only plugins that
+	you trust. The abilities that are shown when a plugin is installed limit what the plugin may ask NoxDC++ to do (for
+	example to read chat, to send messages or to contact a web site); they do not limit what the plugin's own code can
+	do on this computer.
 	</p>
 	<h2>Installed plugins</h2>
 	<p cshelp="IDH_SETTINGS_PLUGINS_LIST">
-	List of currently installed plugins.<br/>
+	List of installed plugins and their status: running, stopped, disabled, or could not start (with the reason). A
+	plugin that crashed the program is not started again until you enable it. A plugin that was updated while the
+	earlier version was in use starts after NoxDC++ is restarted. Double-click a plugin to open its settings.<br/>
+	The order of the list matters: plugins are told about chat lines and network traffic in that order, and a plugin that
+	is above another one sees (and may change) a line first.
 	</p>
 
 	<dl style="margin-left: 40px;">
 		<dt>Add</dt>
 		<dd cshelp="IDH_SETTINGS_PLUGINS_ADD">
-		Open a file selection dialog and offer to install the selected plugin if it is compatible
-		with NoxDC++.<br/>
-		Some plugins may require you to restart NoxDC++.
+		Open a file selection dialog for a .dcext2 package. Before anything is installed, a window shows what the
+		package is (name, version, description, author and web site), what the plugin asks to be allowed to do (clear a
+		check box to refuse that ability), and details that can be checked: the SHA-256 hash of the plugin's library, its
+		size, the web sites it may contact, the plugins it needs and how many settings it has. When you update a plugin,
+		abilities that it did not ask for before are marked as new.<br/>
+		The window starts with the focus on Cancel, so that pressing Enter by accident does not install anything.<br/>
+		A plugin whose earlier version is still in use may need NoxDC++ to be restarted to finish updating; its
+		status says so.
 		</dd>
 
-		<dt>Configure</dt>
+		<dt>Settings...</dt>
 		<dd cshelp="IDH_SETTINGS_PLUGINS_CONFIGURE">
-		Open the selected plugin's own configuration page in order to edit its properties.
+		Open the settings of the selected plugin. The plugin only describes its settings; NoxDC++ shows them, checks the
+		values and saves them. The button is not available for a plugin that has no settings of its own.
 		</dd>
 
 		<dt>Enable</dt>
 		<dd cshelp="IDH_SETTINGS_PLUGINS_ENABLE">
-		Enable the selected plugin.
+		Start the selected plugin, and start it again every time NoxDC++ starts. A plugin that needs other plugins
+		starts only while those are running, and enabling one does not start the ones that need it: enable those
+		yourself if they have not started.
 		</dd>
 
 		<dt>Disable</dt>
 		<dd cshelp="IDH_SETTINGS_PLUGINS_DISABLE">
-		Disable the selected plugin.
+		Stop the selected plugin at once and do not start it again until you enable it. Some plugins cannot be unloaded
+		from memory while NoxDC++ runs; they stop doing anything, and the files are released when NoxDC++ is
+		restarted.
 		</dd>
 
 		<dt>Move Up</dt>
 		<dd cshelp="IDH_SETTINGS_PLUGINS_MOVE_UP">
-		Move the selected plugin upwards in the list.
+		Move the selected plugin upwards in the list. Plugins higher in the list see chat lines and network traffic
+		first.
 		</dd>
 
 		<dt>Move Down</dt>
@@ -50,13 +73,15 @@
 
 		<dt>Remove</dt>
 		<dd cshelp="IDH_SETTINGS_PLUGINS_REMOVE">
-		Disable and uninstall the selected plugin.
+		Stop and uninstall the selected plugin. The settings and the data that the plugin saved are kept, so that
+		installing it again finds them.
 		</dd>
 	</dl>
 
 	<h1>Plugin information</h1>
 	<p cshelp="IDH_SETTINGS_PLUGINS_INFO">
-	This panel shows information about the selected plugin.
+	This panel shows information about the selected plugin: its web site, status, version, author, description,
+	the abilities that you allowed, and the folder it is installed in. The text can be selected and copied.
 	</p>
 </body>
 </html>

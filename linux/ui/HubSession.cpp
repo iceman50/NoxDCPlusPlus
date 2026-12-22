@@ -200,6 +200,13 @@ public:
 		line(ChatLine::Status, tr("Search flood: %1").arg(qs(text)));
 	}
 
+	void on(ClientLine, Client*, const string& text, int type) noexcept override {
+		// A line a plugin puts into the window of the hub. The Windows program draws the three kinds differently (as chat, as
+		// a system message, as a status line in the style of spam notices); this window has one style for what the program
+		// says, so all three are status lines, and the one in the style of spam notices is left out when the user filters those.
+		line(ChatLine::Status, qs(text), type == ClientListener::LINE_STATUS);
+	}
+
 private:
 	// The names of the states, apart from the ClientListener events of the same name.
 	static constexpr State Connecting_ = HubSession::Connecting;

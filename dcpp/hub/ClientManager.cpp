@@ -413,7 +413,7 @@ void ClientManager::putOnline(OnlineUser* ou) noexcept {
 		onlineUsers.emplace(ou->getUser()->getCID(), ou);
 	}
 
-	PluginManager::getInstance()->runHook(HOOK_USER_ONLINE, ou);
+	PluginManager::getInstance()->userOnline(ou);
 	if(!ou->getUser()->isOnline()) {
 		ou->getUser()->setFlag(User::ONLINE);
 		fire(ClientManagerListener::UserConnected(), ou->getUser());
@@ -436,7 +436,7 @@ void ClientManager::putOffline(OnlineUser* ou, bool disconnect) noexcept {
 		}
 	}
 
-	if(diff) PluginManager::getInstance()->runHook(HOOK_USER_OFFLINE, ou);
+	if(diff) PluginManager::getInstance()->userOffline(ou);
 	if(diff == 1) { //last user
 		UserPtr& u = ou->getUser();
 		u->unsetFlag(User::ONLINE);
@@ -502,14 +502,23 @@ void ClientManager::connect(const HintedUser& user, const string& token, Connect
 bool ClientManager::privateMessage(const HintedUser& user, const string& msg, bool thirdPerson, bool echo,
 	bool explicitRichText)
 {
+	// Plugins may change or keep back what is sent. None of their code runs under our lock.
+	string changed;
+	const string* body = &msg;
+	if(auto* plugins = PluginManager::getInstance(); plugins->wants(DCAPI2_EV_PM_OUT)) {
+		changed = msg;
+		if(plugins->pm(DCAPI2_EV_PM_OUT, user, changed))
+			return true;
+		body = &changed;
+	}
+
 	Lock l(cs);
 	OnlineUser* u = user.hint.empty() ?
 		findOnlineUser(user) :
 		findOnlineUserHint(user);
 
 	if(!u) return false;
-	if(PluginManager::getInstance()->runHook(HOOK_CHAT_PM_OUT, u, msg)) return true;
-	return u->getClient().privateMessage(*u, msg, thirdPerson, echo, explicitRichText);
+	return u->getClient().privateMessage(*u, *body, thirdPerson, echo, explicitRichText);
 }
 
 bool ClientManager::supportsRichText(const HintedUser& user) const {
@@ -555,9 +564,15 @@ void ClientManager::sendUDP(AdcCommand& cmd, const OnlineUser& user, const strin
 	}
 }
 
-void ClientManager::sendUDP(const string& ip, const string& port, const string& data, const string& aKey) {
-	if(PluginManager::getInstance()->onUDP(true, ip, port, data))
-		return;
+void ClientManager::sendUDP(const string& ip, const string& port, const string& original, const string& aKey) {
+	// Plugins see the datagram before it is encrypted, and may change it or keep it back.
+	PluginNetVerdict verdict;
+	if(auto* plugins = PluginManager::getInstance(); plugins->wants(DCAPI2_EV_NET_UDP_OUT)) {
+		verdict = plugins->udp(true, ip, port, original);
+		if(verdict.consumed())
+			return;
+	}
+	const string& data = verdict.replaced() ? verdict.data : original;
 
 	string encryptedData;
 

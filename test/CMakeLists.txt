@@ -86,19 +86,38 @@ foreach(component IN ITEMS dcpp win32 dwarf)
     endif()
     register_component_test(${component}_tests ${component} --gtest_fail_if_no_test_linked)
     if(component STREQUAL "dcpp")
-        add_library(plugin_repair_fixture SHARED EXCLUDE_FROM_ALL dcpp/plugin-repair-fixture.cpp)
-        target_link_libraries(plugin_repair_fixture PRIVATE dcpp_options)
-        set_target_properties(plugin_repair_fixture PROPERTIES
-            PREFIX "" OUTPUT_NAME "plugin-repair-fixture"
+        add_library(plugin_dcapi2_fixture SHARED EXCLUDE_FROM_ALL dcpp/plugin-dcapi2-fixture.cpp)
+        target_link_libraries(plugin_dcapi2_fixture PRIVATE dcpp_options)
+        set_target_properties(plugin_dcapi2_fixture PROPERTIES
+            PREFIX "" OUTPUT_NAME "plugin-dcapi2-fixture"
             RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test/dcpp/$<CONFIG>"
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test/dcpp/$<CONFIG>"
             EXCLUDE_FROM_DEFAULT_BUILD TRUE FOLDER Tests/dcpp)
-        add_dependencies(dcpp_tests plugin_repair_fixture)
+        add_dependencies(dcpp_tests plugin_dcapi2_fixture)
         if(DCPP_TEST_EXTENDED AND extended_sources)
             add_executable(dcpp_extended_tests EXCLUDE_FROM_ALL ${extended_sources})
             target_link_libraries(dcpp_extended_tests PRIVATE dcpp_options dcpp_gtest dcpp dwt)
+            # The SDK's C++ wrapper is tested with the host it is written for; it finds dcapi2.h in the core.
+            target_include_directories(dcpp_extended_tests PRIVATE
+                "${DCPP_ROOT}/sdk/dcapi2/include" "${DCPP_ROOT}/dcpp/plugins")
             register_component_test(dcpp_extended_tests dcpp --gtest_fail_if_no_test_linked)
-            add_dependencies(dcpp_extended_tests plugin_repair_fixture)
+            add_dependencies(dcpp_extended_tests plugin_dcapi2_fixture)
+            # The SDK's example plugin, built as a plugin author builds it, with its manifest next to it.
+            add_library(plugin_dcapi2_sdk_hello SHARED EXCLUDE_FROM_ALL "${DCPP_ROOT}/sdk/dcapi2/examples/hello/hello.cpp")
+            target_link_libraries(plugin_dcapi2_sdk_hello PRIVATE dcpp_options)
+            target_include_directories(plugin_dcapi2_sdk_hello PRIVATE
+                "${DCPP_ROOT}/sdk/dcapi2/include" "${DCPP_ROOT}/dcpp/plugins")
+            set_target_properties(plugin_dcapi2_sdk_hello PROPERTIES
+                PREFIX "" OUTPUT_NAME "dcapi2-sdk-hello"
+                RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test/dcpp/$<CONFIG>"
+                LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test/dcpp/$<CONFIG>"
+                EXCLUDE_FROM_DEFAULT_BUILD TRUE FOLDER Tests/dcpp)
+            add_custom_command(TARGET plugin_dcapi2_sdk_hello POST_BUILD
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${DCPP_ROOT}/sdk/dcapi2/examples/hello/info.xml"
+                    "$<TARGET_FILE_DIR:plugin_dcapi2_sdk_hello>/dcapi2-sdk-hello.info.xml"
+                VERBATIM)
+            add_dependencies(dcpp_extended_tests plugin_dcapi2_sdk_hello)
         endif()
     endif()
 endforeach()

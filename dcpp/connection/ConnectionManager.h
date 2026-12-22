@@ -510,6 +510,11 @@ public:
 	/** What a user's client said about itself when it connected to us or we to it; false when it hasn't. */
 	bool getPeerProtocol(const UserPtr& user, PeerProtocol& peer) const;
 
+	/** Run f on the connection that plugins know by this ID (UserConnection::pluginId), with the list of
+	connections locked, so that it cannot be deleted meanwhile. Keep f short and don't call back into this class.
+	@return whether there is such a connection */
+	bool withConnection(uint64_t pluginId, const std::function<void (UserConnection&)>& f) const;
+
 private:
 
 	class Server : public Thread {

@@ -153,13 +153,11 @@ protected:
 		Tagger tags(Text::fromT(message));
 		ChatMessage::format(tags, tmp);
 
-		PluginManager::getInstance()->onChatTags(tags);
+		PluginManager::getInstance()->decorate(tags, nullptr, true);
 
 		string htmlMessage = "<span id=\"systemMessage\" style=\"white-space: pre-wrap;\">"
 			"<span id=\"timestamp\">" + SimpleXML::escape("[" + Util::getShortTimeString() + "]", tmp, false) + "</span> "
 			"<span id=\"text\">" + tags.merge(tmp) + "</span></span>";
-
-		PluginManager::getInstance()->onChatDisplay(htmlMessage);
 
 		addChatHTML(htmlMessage, message, Util::emptyStringT, Util::emptyString, time(nullptr));
 		t().addedChat(message);

@@ -43,6 +43,8 @@ file(CONFIGURE OUTPUT "${flags_qrc}" CONTENT "${flags_qrc_text}" @ONLY NEWLINE_S
 
 # The settings dialog and its pages: every file of settings/ is part of it.
 file(GLOB settings_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/settings/*.cpp")
+# What plugins can use of the interface (menu items, log tabs, notices) and the dialogs that install and set them up.
+file(GLOB plugin_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/plugins/*.cpp")
 # The look of the program: themes, the palette and the fonts it draws with.
 file(GLOB theme_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/theme/*.cpp")
 # The windows that are a tab of their own (favorite hubs, public hubs, the queue, ...) and what they share.
@@ -103,6 +105,7 @@ add_executable(nox-qt
     UserCommands.cpp
     UserStyle.cpp
     ${settings_sources}
+    ${plugin_sources}
     ${theme_sources}
     ${frame_sources}
     settings/icons.qrc

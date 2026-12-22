@@ -51,7 +51,6 @@ const Item items[] = {
 	{ "Favorites.xml", "Favorites.xml", false, false, false, false, false },
 	{ "Queue.xml", "Queue.xml", false, false, false, false, false },
 	{ "ADLSearch.xml", "ADLSearch.xml", false, false, false, false, false },
-	{ "Plugins.xml", "Plugins.xml", false, false, false, false, false },
 	{ "StatsTemplates.txt", "StatsTemplates.txt", false, false, false, false, false },
 	{ "Notepad.txt", "Notepad.txt", false, false, false, false, false },
 	{ "Certificates", "Certificates", false, true, false, false, false },
@@ -61,12 +60,13 @@ const Item items[] = {
 	{ "HashStore.sqlite3", "HashStore.sqlite3", false, false, true, false, false },
 	{ "Users.xml", "Users.xml", true, false, false, false, false },
 	{ "BBS", "BBS", true, true, false, false, false },
-	{ "Plugins", "Plugins", true, true, false, false, false },
 	{ "Logs", "Logs", true, true, false, true, false },
 };
 
 // What is not copied: the file lists and hub lists of others, the share cache and the incomplete downloads (all
-// rebuilt or fetched again when they are needed), and the files that came with the program itself.
+// rebuilt or fetched again when they are needed), the files that came with the program itself, and the plugins:
+// DC++ plugins are made for an interface that this program does not have (see docs/dcapi2-migration.md), so the
+// list of them and their files are of no use here.
 
 string withSeparator(string path) {
 	if(!path.empty() && path.back() != '\\' && path.back() != '/') {

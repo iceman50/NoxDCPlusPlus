@@ -2,7 +2,10 @@
 #include "testbase.h"
 
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
+#include <mutex>
+#include <thread>
 
 // Drive the real login handlers and capture their outgoing commands without a hub.
 #define private public
@@ -38,6 +41,9 @@ public:
 		sock->setSocket(unique_ptr<Socket>(new Socket(Socket::TYPE_TCP)));
 	}
 	~LoginHub() { shutdown(); }
+
+	/** The hub hears its socket, as it does once it is connected. */
+	void listen() { sock->addListener(this); }
 
 	void begin() {
 		setMyIdentity(Identity(ClientManager::getInstance()->getMe(), 0));
@@ -325,6 +331,52 @@ TEST_F(AdcLoginTest, BBSBoardsPerHubAreCapped) {
 	entry.timestamp = 1;
 	EXPECT_FALSE(BBSManager::getInstance()->updateEntry(url, entry));
 	EXPECT_EQ(2u, BBSManager::getInstance()->getBoards(url).size());
+}
+
+// What a plugin hands to the hub's thread (hub_emulate) uses the hub: the hub cannot be closed, and deleted, in the middle of it.
+TEST_F(AdcLoginTest, ClosingAHubWaitsForAFunctionRunningOnItsThread) {
+	LoginHub hub;
+	hub.listen();
+	std::mutex mutex;
+	std::condition_variable changed;
+	bool inside = false, release = false, finished = false, closed = false;
+	std::thread::id threadOfFunction;
+
+	hub.callAsync([&] {
+		std::unique_lock<std::mutex> lock(mutex);
+		threadOfFunction = std::this_thread::get_id();
+		inside = true;
+		changed.notify_all();
+		changed.wait(lock, [&] { return release; });
+		finished = true;
+	});
+	{
+		std::unique_lock<std::mutex> lock(mutex);
+		ASSERT_TRUE(changed.wait_for(lock, std::chrono::seconds(10), [&] { return inside; })) << "the function was not called";
+	}
+	EXPECT_NE(std::this_thread::get_id(), threadOfFunction) << "it runs on the thread of the hub's socket";
+
+	std::thread closing([&] {
+		hub.shutdown();
+		std::lock_guard<std::mutex> lock(mutex);
+		closed = true;
+		changed.notify_all();
+	});
+	{
+		std::unique_lock<std::mutex> lock(mutex);
+		EXPECT_FALSE(changed.wait_for(lock, std::chrono::milliseconds(200), [&] { return closed; }))
+			<< "the hub was closed while a function was using it";
+		release = true;
+	}
+	changed.notify_all();
+	closing.join();
+	EXPECT_TRUE(finished);
+	EXPECT_TRUE(closed);
+
+	// A hub that is closed takes no more work.
+	bool called = false;
+	hub.callAsync([&] { called = true; });
+	EXPECT_FALSE(called);
 }
 
 } // namespace

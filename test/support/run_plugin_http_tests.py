@@ -14,7 +14,7 @@ import tempfile
 import threading
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--program", default="build/release-mingw-x64/test/dcpp/dcpp_tests.exe")
+parser.add_argument("--program", default="build/release-mingw-x64/test/dcpp/dcpp_extended_tests.exe")
 parser.add_argument("--https-url", default="https://example.com/")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[2]
@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory(dir=work) as directory:
         env["DCPP_PLUGIN_HTTP_OK_URL"] = args.https_url
         env["DCPP_PLUGIN_HTTP_BAD_CERT_URL"] = f"https://127.0.0.1:{server.server_port}/"
         result = subprocess.run([str((root / args.program).resolve()),
-                                 "--gtest_filter=PluginRepair.OptInHTTPSRequestsAreIsolatedAndAtomic"],
+                                 "--gtest_filter=Dcapi2Http.OptInHttpsRequestsAreIsolatedAndAtomic"],
                                 cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=150)
         (work / "results.log").write_bytes(result.stdout)
         print(result.stdout.decode("utf-8", errors="replace"))

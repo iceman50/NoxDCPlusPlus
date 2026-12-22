@@ -28,8 +28,8 @@
 	<dd>This file stores your defined ADLSearch queries.</dd>
 	<dt><untranslated>Users.xml</untranslated></dt>
 	<dd>This is a temporary file for storing some user nicks to be able to display nicks correctly in the program interface when the users are offline.</dd>
-	<dt><untranslated>Plugins.xml</untranslated></dt>
-	<dd>This file contains the list of installed plugins and their specific settings.</dd>
+	<dt><untranslated>Plugins2.xml</untranslated></dt>
+	<dd>This file contains the list of installed plugins: their order, whether they are enabled, and the abilities that you allowed them when you installed them. The settings of each plugin are in a file of its own in the <untranslated>PluginSettings</untranslated> folder next to it.</dd>
 	<dt><untranslated>Notepad.txt</untranslated></dt>
 	<dd>This stores the contents of the <a href="window_notepad.html">Notepad window</a>. Through this file the text can be kept across sessions.</dd>
 	<dt><untranslated>noxboot.xml</untranslated></dt>
@@ -75,7 +75,7 @@ The actual location of the files depend on the contents of the file called <i>no
 	<li><u>Security certificates</u> : you may need to move your own or generated certificate files to have them when you log on to secure hubs. Their location is set in the <a href="settings_certs.html">Security Cerificates</a> panel. By default they are in a subfolder named 'Certificates' which located at the same folder as your settings files.</li>
 	<li><u>Cached hublists</u> : its possible that you won't be able to download some of your old hublists with the new installation (they can be permanently unavailable, discontinued, etc...). To avoid loss of your favourite hublists you can copy their cached versions. You can find them in in a subfolder named 'HubLists' located at the NoxDC++ temporary data folder (see below).</li>
 	<li><u>Saved filelists</u> : if you keep downloaded filelists you can move them as well. Just copy the contents of the subfolder named 'FileLists' located at the NoxDC++ temporary data folder (see below).</li>
-	<li><u>Plugin settings</u> : to move the settings specific to your installed plugins you need to copy the file named 'Plugins.xml'. In case of .dcext packaged plugins you have to reinstall them manually in the target system. If any of your plugins are in pure .dll format then the only way of reusing the plugin settings is to copy the .dll files to the very same path as they were before in the old installation.</li>
+	<li><u>Plugin settings</u> : plugins are installed from .dcext2 packages, so first install them again in the new installation; that also shows you what they ask to be allowed to do. To keep what they saved, close NoxDC++ and copy the files in the folder named 'PluginSettings' (one for each plugin, next to your settings files) and, from the temporary data folder (see below), the subfolder named 'data' inside the folder of each plugin in 'Plugins2'. The folder of a plugin is named after its unique ID (the installation path shown in the plugin's information on the Plugins page is inside it), and its file in 'PluginSettings' has the same name.</li>
 </ul>
 <p>The actual location of the temporary data folder corelates with the location of settings files <a href="#location">(described above)</a>: </p>
 <ul>

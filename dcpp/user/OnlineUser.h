@@ -28,7 +28,6 @@
 #include <dcpp/message/Style.h>
 #include <dcpp/util/Util.h>
 #include <dcpp/user/User.h>
-#include <dcpp/plugins/PluginEntity.h>
 
 namespace dcpp {
 
@@ -139,7 +138,7 @@ private:
 	static FastCriticalSection cs;
 };
 
-class OnlineUser : public FastAlloc<OnlineUser>, public PluginEntity<UserData> {
+class OnlineUser : public FastAlloc<OnlineUser> {
 public:
 	typedef vector<OnlineUser*> List;
 	typedef List::iterator Iter;
@@ -157,8 +156,6 @@ public:
 	Identity& getIdentity() { return identity; }
 	Client& getClient() { return client; }
 	const Client& getClient() const { return client; }
-
-	UserData* getPluginObject() noexcept;
 
 	GETSET(Identity, identity, Identity);
 private:

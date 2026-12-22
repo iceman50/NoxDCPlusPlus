@@ -5,6 +5,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 
 #include <dcpp/core/Speaker.h>
@@ -229,4 +230,88 @@ TEST(testspeaker, listener_removed_earlier_in_the_same_event_is_not_called) {
 	speaker.fire(TestSpeakerListener::Event(), false);
 	EXPECT_EQ(0, victim.calls);
 	EXPECT_FALSE(speaker.contains(&victim));
+}
+
+// A function that is handed to another thread for a listener (Client::callAsync does it for a hub) is called for the
+// listener as an event is: the listener is not removed, and so not deleted, while it runs, and it is not called after.
+TEST(testspeaker, a_call_for_a_listener_is_waited_for_by_its_removal) {
+	auto speaker = new TestSpeaker;
+	auto listener = new CountingListener;
+	speaker->addListener(listener);
+
+	std::mutex mutex;
+	std::condition_variable changed;
+	bool inside = false, release = false, removed = false, called = false;
+	std::thread calling([&] {
+		called = speaker->callListener(listener, [&] {
+			std::unique_lock<std::mutex> l(mutex);
+			inside = true;
+			changed.notify_all();
+			changed.wait(l, [&] { return release; });
+		});
+	});
+	{
+		std::unique_lock<std::mutex> l(mutex);
+		if(!changed.wait_for(l, 2s, [&] { return inside; })) {
+			calling.detach();
+			ADD_FAILURE() << "The function was not called";
+			return;
+		}
+	}
+
+	std::thread removing([&] {
+		speaker->removeListener(listener);
+		std::lock_guard<std::mutex> l(mutex);
+		removed = true;
+		changed.notify_all();
+	});
+	{
+		std::unique_lock<std::mutex> l(mutex);
+		EXPECT_FALSE(changed.wait_for(l, 100ms, [&] { return removed; })) << "the listener was removed while a call for it ran";
+		release = true;
+	}
+	changed.notify_all();
+	removing.join();
+	calling.join();
+	EXPECT_TRUE(called);
+	EXPECT_TRUE(removed);
+
+	bool again = false;
+	EXPECT_FALSE(speaker->callListener(listener, [&] { again = true; })) << "a listener that is gone is not called";
+	EXPECT_FALSE(again);
+	delete listener;
+	delete speaker;
+}
+
+TEST(testspeaker, a_call_for_a_listener_that_was_never_added_or_that_removeListeners_took_away_is_refused) {
+	TestSpeaker speaker;
+	CountingListener listener;
+	bool ran = false;
+	EXPECT_FALSE(speaker.callListener(&listener, [&] { ran = true; }));
+	speaker.addListener(&listener);
+	EXPECT_TRUE(speaker.callListener(&listener, [&] { ran = true; }));
+	EXPECT_TRUE(ran);
+	ran = false;
+	speaker.removeListeners();
+	EXPECT_FALSE(speaker.callListener(&listener, [&] { ran = true; }));
+	EXPECT_FALSE(ran);
+}
+
+TEST(testspeaker, a_listener_may_remove_itself_in_a_call_made_for_it) {
+	TestSpeaker speaker;
+	CountingListener listener;
+	speaker.addListener(&listener);
+	// The removal waits for the calls that are running, not for the one it is in.
+	EXPECT_TRUE(speaker.callListener(&listener, [&] { speaker.removeListener(&listener); }));
+	EXPECT_FALSE(speaker.contains(&listener));
+}
+
+TEST(testspeaker, a_call_that_throws_ends_for_the_listener_all_the_same) {
+	TestSpeaker speaker;
+	CountingListener listener;
+	speaker.addListener(&listener);
+	EXPECT_THROW(speaker.callListener(&listener, [] { throw std::runtime_error("failed"); }), std::runtime_error);
+	// If the call had not ended, this would wait for it for ever.
+	speaker.removeListener(&listener);
+	EXPECT_FALSE(speaker.contains(&listener));
 }

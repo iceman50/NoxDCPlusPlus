@@ -52,6 +52,7 @@
 #include <dcpp/search/SearchManager.h>
 #include <dcpp/core/io/xml/SimpleXML.h>
 #include <dcpp/plugins/PluginManager.h>
+#include <win32/plugins/PluginUiWin.h>
 #include <dcpp/core/crypto/CryptoManager.h>
 #include <dcpp/message/RichText.h>
 #include <dcpp/user/User.h>
@@ -1649,9 +1650,9 @@ void HubFrame::on(SearchFlood, Client*, const string& line) noexcept {
 }
 
 void HubFrame::on(ClientLine, Client*, const string& line, int type) noexcept {
-	if(type == MSG_STATUS) {
+	if(type == ClientListener::LINE_STATUS) {
 		callAsync([=] { onStatusMessage(line, ClientListener::FLAG_IS_SPAM); });
-	} else if(type == MSG_SYSTEM) {
+	} else if(type == ClientListener::LINE_SYSTEM) {
 		callAsync([=] { onStatusMessage(line, ClientListener::FLAG_NORMAL); });
 	} else {
 		callAsync([=] { addChat(Text::toT(line)); });
@@ -1893,6 +1894,7 @@ bool HubFrame::handleChatContextMenu(dwt::ScreenCoordinate pt) {
 	menu->setTitle(escapeMenu(getText()), getParent()->getIcon(this));
 
 	prepareMenu(menu.get(), UserCommand::CONTEXT_HUB, url);
+	PluginUiWin::addMenuItems(menu.get(), DCAPI2_MENU_HUB, PluginManager::hubId(*client));
 
 	hubMenu = true;
 	menu->open(pt);
@@ -1916,6 +1918,11 @@ bool HubFrame::handleUsersContextMenu(dwt::ScreenCoordinate pt) {
 		TableActions::addCopyMenu(menu.get(), users);
 
 		prepareMenu(menu.get(), UserCommand::CONTEXT_USER, url);
+		if(sel.size() == 1 && PluginUiWin::hasMenuItems(DCAPI2_MENU_USER)) {
+			auto* plugins = PluginManager::getInstance();
+			PluginUiWin::addMenuItems(menu.get(), DCAPI2_MENU_USER, PluginManager::hubId(*client),
+				plugins->userIdOf(sel[0]->getUser().user->getCID(), url));
+		}
 
 		hubMenu = false;
 		menu->open(pt);
@@ -1941,6 +1948,7 @@ void HubFrame::tabMenuImpl(dwt::Menu* menu) {
 	menu->appendItem(T_("&Disconnect"), [this] { disconnect(false); }, IconManager::menuIcon(IDI_HUB_OFF));
 
 	prepareMenu(menu, UserCommand::CONTEXT_HUB, url);
+	PluginUiWin::addMenuItems(menu, DCAPI2_MENU_HUB, PluginManager::hubId(*client));
 
 	menu->appendSeparator();
 

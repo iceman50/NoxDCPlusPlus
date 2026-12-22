@@ -36,7 +36,8 @@
 #include "frames/SystemLogFrame.h"
 #include "frames/UsersFrame.h"
 #include "settings/HashProgressDialog.h"
-#include "settings/PluginPage.h"
+#include "plugins/PluginLogFrame.h"
+#include "plugins/PluginUiQt.h"
 #include "frames/Frame.h"
 #include "frames/MagnetDialog.h"
 #include "frames/MessageOutboxDialog.h"
@@ -268,7 +269,7 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	file->addAction(tr("GeoIP database update"), this, &MainWindow::updateGeo);
 	file->addSeparator();
 	pluginMenu = file->addMenu(resIcon("Plugins"), tr("Plugins"));
-	connect(pluginMenu, &QMenu::aboutToShow, this, &MainWindow::fillPluginMenu);
+	connect(pluginMenu, &QMenu::aboutToShow, this, [this] { fillPluginMenu(pluginMenu); });
 	file->addSeparator();
 	auto* quit = file->addAction(resIcon("Exit"), tr("E&xit"), this, &QWidget::close);
 	quit->setShortcut(QKeySequence(Qt::ALT | Qt::Key_F4));
@@ -354,7 +355,6 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	addLink(tr("Homepage"), QStringLiteral("https://github.com/iceman50/NoxDCPlusPlus"));
 	addLink(tr("Report a bug"), QStringLiteral("https://github.com/iceman50/NoxDCPlusPlus/issues"));
 	addLink(tr("DC Network Foundation community"), QStringLiteral("https://www.dcbase.org/"));
-	addLink(tr("Plugin repository"), QStringLiteral("https://dcplusplus.sourceforge.io/plugins/"));
 	connect(new QShortcut(QKeySequence(Qt::Key_F1), this), &QShortcut::activated, this, &MainWindow::showContextHelp);
 
 	geoUpdate = std::make_unique<GeoIpUpdate>();
@@ -440,6 +440,9 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	lastInputAt = QDateTime::currentMSecsSinceEpoch();
 	qApp->installEventFilter(this);
 
+	// Plugins that wait for the interface are told; what they asked for meanwhile is done.
+	PluginUiQt::attach(this);
+
 	// Lock before the window first shows, and before anything opened from the command line can.
 	if(manager->get(dcpp::SettingsManager::LOCK_ON_STARTUP)) {
 		lock();
@@ -457,6 +460,8 @@ MainWindow::~MainWindow() {
 			matcher.join();
 		}
 	}
+	// What plugins ask for from now on has no window to go to.
+	PluginUiQt::detach();
 }
 
 QString MainWindow::settingsPath() const {
@@ -1863,28 +1868,54 @@ void MainWindow::openSettingsPage(const QString& page) {
 	}
 }
 
-void MainWindow::fillPluginMenu() {
-	pluginMenu->clear();
-	pluginMenu->addAction(tr("Add"), this, [this] { PluginPage::addPlugin(this); });
-	pluginMenu->addAction(tr("Configure"), this, [this] { openSettingsPage(QStringLiteral("PluginPage")); });
+void MainWindow::fillPluginMenu(QMenu* menu) {
+	menu->clear();
+	// The submenus of the last filling are children of the menu: they go with what they were made for.
+	qDeleteAll(menu->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly));
+	menu->addAction(tr("Add"), this, [this] { PluginActions::addPlugin(this); });
+	menu->addAction(tr("Configure"), this, [this] { openSettingsPage(QStringLiteral("PluginPage")); });
 
 	auto* manager = dcpp::PluginManager::getInstance();
 	const auto plugins = manager->getPluginList();
 	if(!plugins.empty()) {
-		pluginMenu->addSeparator();
+		menu->addSeparator();
 	}
-	for(const auto& guid: plugins) {
-		const auto enabled = manager->isLoaded(guid);
-		const auto plugin = manager->getPlugin(guid);
-		const auto name = qs(plugin.name + (enabled && !plugin.enabled ? " (disabled after restart)" : ""));
-		const auto id = qs(guid);
+	const auto items = manager->menuItems(DCAPI2_MENU_PLUGINS);
+	for(const auto& uuid: plugins) {
+		const auto plugin = manager->getPlugin(uuid);
+		const bool running = plugin.state == dcpp::PluginState::Running;
+		const bool startable = plugin.state == dcpp::PluginState::Stopped || plugin.state == dcpp::PluginState::Failed ||
+			plugin.state == dcpp::PluginState::Quarantined;
+		const auto id = qs(uuid);
 
-		auto* sub = pluginMenu->addMenu(resIcon(enabled ? "BallGreen" : "BallRed"), name);
-		sub->addAction(resIcon("BallGreen"), tr("Enable"), this, [this, id] { PluginPage::enablePlugin(id, this); })->setEnabled(!plugin.enabled || !enabled);
-		sub->addAction(resIcon("BallRed"), tr("Disable after restart"), this, [id] { PluginPage::disablePlugin(id); })->setEnabled(plugin.enabled);
+		auto* sub = menu->addMenu(resIcon(running ? "BallGreen" : "BallRed"), PluginActions::menuLabel(plugin).replace(QLatin1Char('&'), QStringLiteral("&&")));
+		sub->addAction(resIcon("BallGreen"), tr("Enable"), this, [this, id] { PluginActions::enable(id, this); })->setEnabled(startable);
+		sub->addAction(resIcon("BallRed"), tr("Disable"), this, [id] { PluginActions::disable(id); })->setEnabled(running || plugin.state == dcpp::PluginState::Starting);
 		sub->addSeparator();
-		sub->addAction(tr("Configure"), this, [this, id] { PluginPage::configurePlugin(id, this); })->setEnabled(enabled);
+		sub->addAction(tr("Settings..."), this, [this, id] { PluginActions::configure(id, this); })->setEnabled(!plugin.settings.empty());
+
+		if(running && std::any_of(items.begin(), items.end(), [&uuid](const dcpp::PluginMenuItem& item) { return item.owner == uuid; })) {
+			sub->addSeparator();
+			PluginUiQt::addMenuItemsOf(sub, uuid, DCAPI2_MENU_PLUGINS);
+		}
 	}
+}
+
+Frame* MainWindow::openPluginLog(quint64 id, const QString& owner, const QString& title) {
+	auto* frame = new PluginLogFrame(id, owner, title, tabs);
+	addFrame(frame, false);
+	return frame;
+}
+
+void MainWindow::closeFrame(Frame* frame) {
+	const int tab = tabs->indexOf(frame);
+	if(tab >= 0) {
+		closeTab(tab, false);
+	}
+}
+
+void MainWindow::pluginNotice(const QString& title, const QString& text) {
+	showBalloon(title, text, nullptr, "Plugins");
 }
 
 bool MainWindow::requestImport(const QString& folder) {
@@ -2274,6 +2305,7 @@ void MainWindow::initToolbar() {
 	toolbar->addButton(QStringLiteral("Refresh"), resIcon("Refresh"), tr("Refresh file list"), [this] { refreshShare(); });
 	toolbar->addButton(QStringLiteral("Recents"), resIcon("Recents"), tr("Recent windows"), nullptr, false, [this](QMenu* menu) { fillRecentsMenu(menu); });
 	toolbar->addButton(QStringLiteral("Settings"), resIcon("Settings"), tr("Settings"), [this] { openSettings(); });
+	toolbar->addButton(QStringLiteral("Plugins"), resIcon("Plugins"), tr("Plugins"), nullptr, false, [this](QMenu* menu) { fillPluginMenu(menu); });
 	frameButton(NotepadFrame::id, "Notepad", tr("Notepad"));
 	frameButton(StatsFrame::id, "NetStats", tr("Network Statistics"));
 	frameButton(ExperimentalFrame::id, "Expert", tr("Experimental"));

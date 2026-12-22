@@ -470,10 +470,23 @@ void AdcHub::handle(AdcCommand::MSG, AdcCommand& c) noexcept {
 			return;
 		}
 		replyTo = findUser(AdcCommand::toSID(temp));
-		if(!replyTo || PluginManager::getInstance()->runHook(HOOK_CHAT_PM_IN, replyTo, chatMessage))
+		if(!replyTo)
 			return;
-	} else if(PluginManager::getInstance()->runHook(HOOK_CHAT_IN, this, chatMessage))
-		return;
+	}
+
+	// Plugins see what others say, and may change it or keep it back (not our own private messages, which they
+	// saw on their way out: the hub may echo them).
+	{
+		const uint32_t flags = (c.hasFlag("ME", 1) ? DCAPI2_CHATF_THIRD_PERSON : 0u) | (richText ? DCAPI2_CHATF_RICH_TEXT : 0u);
+		auto* plugins = PluginManager::getInstance();
+		if(replyTo) {
+			if(from->getUser() != ClientManager::getInstance()->getMe() &&
+				plugins->chat(DCAPI2_EV_PM_IN, this, replyTo, chatMessage, flags))
+				return;
+		} else if(plugins->chat(DCAPI2_EV_CHAT_IN, this, from, chatMessage, flags)) {
+			return;
+		}
+	}
 
 	fire(ClientListener::Message(), this, ChatMessage(chatMessage, from, to, replyTo, c.hasFlag("ME", 1),
 		c.getParam("TS", 1, temp) ? Util::toInt64(temp) : 0, richText));
@@ -822,7 +835,7 @@ void AdcHub::handle(AdcCommand::GET, AdcCommand& c) noexcept {
 		cmd.addParam(c.getParam(4));
 		send(cmd);
 		if (m > 0) {
-			send((char*)&v[0], v.size());
+			send((char*)&v[0], v.size(), true);
 		}
 	}
 }
@@ -1015,7 +1028,8 @@ bool AdcHub::hubMessage(const string& aMessage, bool thirdPerson, bool explicitR
 		return false;
 
 	string message = aMessage;
-	if(PluginManager::getInstance()->runHook(HOOK_CHAT_OUT, this, message))
+	if(PluginManager::getInstance()->chat(DCAPI2_EV_CHAT_OUT, this, nullptr, message,
+		(thirdPerson ? DCAPI2_CHATF_THIRD_PERSON : 0u) | (explicitRichText ? DCAPI2_CHATF_RICH_TEXT : 0u)))
 		return true;
 	const bool richText = supportsRTF0 && RichText::prepareOutgoingMessage(message, explicitRichText, getHubUrl());
 	if(explicitRichText && !richText)
@@ -1165,7 +1179,7 @@ bool AdcHub::privateMessage(const OnlineUser& user, const string& aMessage, bool
 
 	if(!echo) {
 		auto me = findUser(sid);
-		if(me && !PluginManager::getInstance()->runHook(HOOK_CHAT_PM_IN, me, message)) {
+		if(me) {
 			fire(ClientListener::Message(), this, ChatMessage(message, me, &user, me, thirdPerson, 0, richText));
 		}
 	}
@@ -1743,8 +1757,16 @@ void AdcHub::on(Line l, const string& aLine) noexcept {
 		return;
 	}
 
-	if(PluginManager::getInstance()->runHook(HOOK_NETWORK_HUB_IN, this, aLine))
-		return;
+	if(auto* plugins = PluginManager::getInstance(); plugins->wants(DCAPI2_EV_NET_HUB_IN)) {
+		const auto verdict = plugins->hubLine(*this, false, aLine.data(), aLine.size());
+		if(verdict.consumed())
+			return;
+		if(verdict.replaced()) {
+			if(!verdict.data.empty() && Text::validateUtf8(verdict.data))
+				processCommand(verdict.data);
+			return;
+		}
+	}
 
 	processCommand(aLine);
 }

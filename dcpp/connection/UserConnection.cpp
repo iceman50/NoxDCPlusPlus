@@ -103,9 +103,21 @@ void UserConnection::on(BufferedSocketListener::Line, const string& aLine) noexc
 	if(aLine[0] == '$')
 		setFlag(FLAG_NMDC);
 
-	if(PluginManager::getInstance()->runHook(HOOK_NETWORK_CONN_IN, this, aLine))
-		return;
+	// Plugins see the line only here, after the private transfer records above, which they never see.
+	if(auto* plugins = PluginManager::getInstance(); plugins->wants(DCAPI2_EV_NET_PEER_IN)) {
+		const auto verdict = plugins->peerLine(*this, false, aLine.data(), aLine.size());
+		if(verdict.consumed())
+			return;
+		if(verdict.replaced()) {
+			if(!verdict.data.empty())
+				onLine(verdict.data);
+			return;
+		}
+	}
+	onLine(aLine);
+}
 
+void UserConnection::onLine(const string& aLine) noexcept {
 	if(aLine[0] == 'C' && !isSet(FLAG_NMDC)) {
 		if(!Text::validateUtf8(aLine)) {
 			fire(UserConnectionListener::ProtocolError(), this, _("Non-UTF-8 data in an ADC connection"));
@@ -257,14 +269,17 @@ void UserConnection::snd(const string& aType, const string& aName, const int64_t
 	send(AdcCommand(AdcCommand::CMD_SND).addParam(aType).addParam(aName).addParam(Util::toString(aStart)).addParam(Util::toString(aBytes)));
 }
 
-bool UserConnection::pm(const string& message, bool thirdPerson, bool explicitRichText) {
-	{
-		auto lock = ClientManager::getInstance()->lock();
-		auto ou = ClientManager::getInstance()->findOnlineUserHint(getHintedUser());
-
-		if(PluginManager::getInstance()->runHook(HOOK_CHAT_PM_OUT, ou, message))
+bool UserConnection::pm(const string& original, bool thirdPerson, bool explicitRichText) {
+	// Plugins may change or consume what is sent (none of their code runs under a lock of ours).
+	string changed;
+	const string* body = &original;
+	if(auto* plugins = PluginManager::getInstance(); plugins->wants(DCAPI2_EV_PM_OUT)) {
+		changed = original;
+		if(plugins->pm(DCAPI2_EV_PM_OUT, getHintedUser(), changed))
 			return true;
+		body = &changed;
 	}
+	const string& message = *body;
 
 	if(isSet(FLAG_NMDC)) {
 		// An NMDC chat channel carries plain UTF-8 text, whatever the hub's encoding is.
@@ -378,10 +393,10 @@ void UserConnection::sendPrivate(const string& line) {
 	socket->write(line.data(), line.size());
 }
 
-void UserConnection::sendRaw(const string& raw) {
+bool UserConnection::sendRaw(const string& raw) {
 	if(isSet(FLAG_NMDC)) {
 		send(raw);
-		return;
+		return true;
 	}
 
 	string line = raw;
@@ -390,9 +405,16 @@ void UserConnection::sendRaw(const string& raw) {
 	}
 	try {
 		AdcCommand command(line);
+		AdcCommand::ProtocolState protocolState;
+		if(!getProtocolState(protocolState) || !command.isValidFor(protocolState, AdcCommand::CONTEXT_CLIENT)) {
+			dcdebug("Refusing invalid or out-of-state raw C-C ADC command %.4s\n", line.c_str());
+			return false;
+		}
 		send(command);
+		return true;
 	} catch(const ParseException&) {
 		dcdebug("Refusing malformed raw C-C ADC command: %.50s\n", line.c_str());
+		return false;
 	}
 }
 
@@ -428,10 +450,22 @@ void UserConnection::handle(AdcCommand::STA t, const AdcCommand& c) {
 	fire(t, this, c);
 }
 
-void UserConnection::onChannelLine(const string& aLine) noexcept {
+void UserConnection::onChannelLine(const string& received) noexcept {
 	setLastActivity(GET_TICK());
-	if(PluginManager::getInstance()->runHook(HOOK_NETWORK_CONN_IN, this, aLine))
-		return;
+	string replacement;
+	const string* current = &received;
+	if(auto* plugins = PluginManager::getInstance(); plugins->wants(DCAPI2_EV_NET_PEER_IN)) {
+		auto verdict = plugins->peerLine(*this, false, received.data(), received.size());
+		if(verdict.consumed())
+			return;
+		if(verdict.replaced()) {
+			if(verdict.data.empty())
+				return;
+			replacement = std::move(verdict.data);
+			current = &replacement;
+		}
+	}
+	const string& aLine = *current;
 
 	const auto space = aLine.find(' ');
 	const auto command = aLine.substr(0, space);
@@ -509,8 +543,27 @@ void UserConnection::handlePM(const AdcCommand& c, bool echo) noexcept {
 	deliverPM(message, echo, c.hasFlag("ME", 1), c.getParam("TS", 1, tmp) ? Util::toInt64(tmp) : 0, richText);
 }
 
-void UserConnection::deliverPM(const string& message, bool echo, bool thirdPerson, int64_t timestamp, bool richText) noexcept {
+void UserConnection::deliverPM(const string& original, bool echo, bool thirdPerson, int64_t timestamp, bool richText) noexcept {
 	auto cm = ClientManager::getInstance();
+
+	// Plugins see what others send (not what an ignored user sends, and not our own echo, which they saw on its
+	// way out) and may change it or keep it back. None of their code runs under the lock.
+	string changed;
+	const string* body = &original;
+	if(auto* plugins = PluginManager::getInstance(); !echo && plugins->wants(DCAPI2_EV_PM_IN)) {
+		{
+			auto lock = cm->lock();
+			auto sender = cm->findOnlineUserHint(user->getCID(), hubUrl);
+			if(sender && sender->getIdentity().noChat())
+				return;
+		}
+		changed = original;
+		if(plugins->pm(DCAPI2_EV_PM_IN, getHintedUser(), changed))
+			return;
+		body = &changed;
+	}
+	const string& message = *body;
+
 	auto lock = cm->lock();
 	auto peer = cm->findOnlineUserHint(user->getCID(), hubUrl);
 	auto me = cm->findOnlineUserHint(cm->getMe()->getCID(), hubUrl);
@@ -522,9 +575,6 @@ void UserConnection::deliverPM(const string& message, bool echo, bool thirdPerso
 	}
 
 	if(peer && peer->getIdentity().noChat())
-		return;
-
-	if(PluginManager::getInstance()->runHook(HOOK_CHAT_PM_IN, peer, message))
 		return;
 
 	const auto sender = echo ? cm->getMe() : user;
@@ -606,25 +656,20 @@ void UserConnection::updateChunkSize(int64_t leafSize, int64_t lastChunk, uint64
 	chunkSize = targetSize;
 }
 
-ConnectionData* UserConnection::getPluginObject() noexcept {
-	resetEntity();
-
-	pod.ip = pluginString(getRemoteIp());
-	pod.object = this;
-	pod.port = Util::toInt(port);
-	pod.protocol = isSet(UserConnection::FLAG_NMDC) ? PROTOCOL_NMDC : PROTOCOL_ADC; // TODO: isSet(...) not practical if more than two protocols
-	pod.isOp = isSet(UserConnection::FLAG_OP) ? True : False;
-	pod.isSecure = isSecure() ? True : False;
-
-	return &pod;
-}
-
 void UserConnection::send(const string& aString) {
 	// Capability-bearing records have a single path which bypasses raw hooks.
 	if(aString.compare(0, 4, "CPFT") == 0)
 		return;
-	if(PluginManager::getInstance()->runHook(HOOK_NETWORK_CONN_OUT, this, aString))
-		return;
+	if(auto* plugins = PluginManager::getInstance(); plugins->wants(DCAPI2_EV_NET_PEER_OUT)) {
+		const auto verdict = plugins->peerLine(*this, true, aString.data(), aString.size());
+		if(verdict.consumed())
+			return;
+		if(verdict.replaced()) {
+			setLastActivity(GET_TICK());
+			socket->write(verdict.data);
+			return;
+		}
+	}
 
 	setLastActivity(GET_TICK());
 	socket->write(aString);

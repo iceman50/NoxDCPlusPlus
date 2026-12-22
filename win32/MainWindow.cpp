@@ -99,8 +99,7 @@
 #include <win32/frames/hub/HubFrame.h>
 #include <win32/frames/notepad/NotepadFrame.h>
 #include <win32/dialog/ParamDlg.h>
-#include <win32/plugins/PluginApiWin.h>
-#include <win32/plugins/PluginInfoDlg.h>
+#include <win32/plugins/PluginUiWin.h>
 #include <win32/frames/private_chat/PrivateFrame.h>
 #include <win32/frames/private_transfer/PrivateSendDlg.h>
 #include <win32/frames/hublist/PublicHubsFrame.h>
@@ -128,8 +127,6 @@ using dwt::Rebar;
 using dwt::SplitterContainer;
 using dwt::Spinner;
 using dwt::ToolBar;
-
-decltype(MainWindow::pluginCommands) MainWindow::pluginCommands;
 
 static dwt::IconPtr mainIcon;
 static dwt::IconPtr mainSmallIcon;
@@ -166,7 +163,6 @@ lockedStatus(false)
 	links.homepage = _T("https://github.com/iceman50/NoxDCPlusPlus");
 	links.bugs = _T("https://github.com/iceman50/NoxDCPlusPlus/issues");
 	links.community = _T("https://www.dcbase.org/");
-	links.pluginrepo = _T("https://dcplusplus.sourceforge.io/plugins/");
 
 
 	initWindow();
@@ -385,7 +381,7 @@ lockedStatus(false)
 		});
 	}
 
-	PluginManager::getInstance()->runHook(HOOK_UI_CREATED, handle(), NULL);
+	PluginUiWin::mainWindowReady(handle());
 
 	if(SETTING(SETTINGS_SAVE_INTERVAL) > 0)
 		setSaveTimer();
@@ -535,7 +531,6 @@ void MainWindow::initMenu() {
 		help->appendItem(T_("Homepage"), [this] { ShellActions::openLink(links.homepage); });
 		help->appendItem(T_("Report a bug"), [this] { ShellActions::openLink(links.bugs); });
 		help->appendItem(T_("DC Network Foundation community"), [this] { ShellActions::openLink(links.community); });
-		help->appendItem(T_("Plugin repository"), [this] { ShellActions::openLink(links.pluginrepo); });
 	}
 
 	mainMenu->setMenu();
@@ -941,72 +936,54 @@ bool MainWindow::filter(MSG& msg) {
 	return false;
 }
 
-void MainWindow::addPluginCommand(const string& guid, const tstring& text, function<void ()> command, const tstring& icon) {
-	pluginCommands[guid][text] = make_pair(command, icon);
-
-	if(UiServices::mainWindow && !UiServices::mainWindow->closing()) {
-		UiServices::mainWindow->refreshPluginMenu();
-	}
-}
-
-void MainWindow::removePluginCommand(const string& guid, const tstring& text) {
-	auto commandIt = pluginCommands.find(guid);
-	if(commandIt == pluginCommands.end()) { return; }
-	auto& commands = commandIt->second;
-
-	auto i = commands.find(text);
-	if(i == commands.end()) { return; }
-	commands.erase(i);
-
-	if(commands.empty()) {
-		pluginCommands.erase(commandIt);
-	}
-
-	if(UiServices::mainWindow && !UiServices::mainWindow->closing()) {
-		UiServices::mainWindow->refreshPluginMenu();
-	}
-}
-
 void MainWindow::refreshPluginMenu() {
 	pluginMenu->clear();
 	addPluginCommands(pluginMenu);
 }
 
 void MainWindow::addPluginCommands(Menu* menu) {
-	menu->appendItem(T_("Add"), [this] { PluginUtils::addPlugin(this); });
+	auto* manager = PluginManager::getInstance();
+
+	menu->appendItem(T_("Add"), [this] { PluginActions::addPlugin(this); });
 	menu->appendItem(T_("Configure"), [this] { handlePluginSettings(); });
 
-	const auto plugins = PluginManager::getInstance()->getPluginList();
+	const auto plugins = manager->getPluginList();
 	if(!plugins.empty()) {
 		menu->appendSeparator();
 	}
 
-	for(auto& guid: plugins) {
-		const auto enabled = PluginManager::getInstance()->isLoaded(guid);
-		const auto plugin = PluginManager::getInstance()->getPlugin(guid);
-		const auto name = Text::toT(plugin.name + (enabled && !plugin.enabled ? " (disabled after restart)" : ""));
+	const auto items = manager->menuItems(DCAPI2_MENU_PLUGINS);
 
-		auto sub = menu->appendPopup(name, IconManager::menuIcon(enabled ? IDI_GREEN_BALL : IDI_RED_BALL), false);
+	for(auto& uuid: plugins) {
+		const auto plugin = manager->getPlugin(uuid);
+		const bool running = plugin.state == PluginState::Running;
+		const bool startable = plugin.state == PluginState::Stopped || plugin.state == PluginState::Failed ||
+			plugin.state == PluginState::Quarantined;
+
+		string label = plugin.name;
+		if(plugin.state == PluginState::Failed)
+			label += string(" (") + _("failed") + ")";
+		else if(plugin.state == PluginState::Quarantined)
+			label += string(" (") + _("stopped after a crash") + ")";
+		else if(!plugin.enabled)
+			label += string(" (") + _("disabled") + ")";
+		else if(plugin.restartPending)
+			label += string(" (") + _("starts after a restart") + ")";
+		const auto name = escapeMenu(Text::toT(label));
+
+		auto sub = menu->appendPopup(name, IconManager::menuIcon(running ? IDI_GREEN_BALL : IDI_RED_BALL), false);
 		sub->setTitle(name); // don't want the enabled/disabled icon repeated there
 
-		sub->appendItem(T_("Enable"), [this, guid] { PluginUtils::enablePlugin(guid, this); }, IconManager::menuIcon(IDI_GREEN_BALL), !plugin.enabled || !enabled);
-		sub->appendItem(T_("Disable after restart"), [this, guid] { PluginUtils::disablePlugin(guid, this); }, IconManager::menuIcon(IDI_RED_BALL), plugin.enabled);
+		sub->appendItem(T_("Enable"), [this, uuid] { PluginActions::enable(uuid, this); }, IconManager::menuIcon(IDI_GREEN_BALL), startable);
+		sub->appendItem(T_("Disable"), [this, uuid] { PluginActions::disable(uuid, this); }, IconManager::menuIcon(IDI_RED_BALL),
+			running || plugin.state == PluginState::Starting);
 
 		sub->appendSeparator();
-		sub->appendItem(T_("Configure"), [this, guid] { PluginUtils::configPlugin(guid, this); }, nullptr, enabled);
+		sub->appendItem(T_("Settings..."), [this, uuid] { PluginActions::configure(uuid, this); }, nullptr, !plugin.settings.empty());
 
-		auto commandIt = pluginCommands.find(guid);
-		if(enabled && commandIt != pluginCommands.end()) {
+		if(running && std::any_of(items.begin(), items.end(), [&uuid](const PluginMenuItem& item) { return item.owner == uuid; })) {
 			sub->appendSeparator();
-
-			for(auto& i: commandIt->second) {
-				dwt::IconPtr icon;
-				if(!i.second.second.empty()) {
-					try { icon = new dwt::Icon(File::toNativePath(Text::fromT(i.second.second)), dwt::Point(16, 16)); }
-					catch(const dwt::DWTException&) { }
-				}
-				sub->appendItem(i.first, i.second.first, icon);
-			}
+			PluginUiWin::addMenuItemsOf(sub, uuid, DCAPI2_MENU_PLUGINS);
 		}
 	}
 }
@@ -1325,6 +1302,8 @@ void MainWindow::saveWindowSettings() {
 
 		for(auto& i: views) {
 			auto child = static_cast<MDIChildFrame<dwt::Container>*>(i);
+			if(child->getId().empty())
+				continue; // not saved (the log of a plugin: the plugin opens it again)
 			auto params = child->getWindowParams();
 			if(child == active)
 				addActiveParam(params);
@@ -1913,10 +1892,16 @@ void MainWindow::parseCommandLine(const tstring& cmdLine) {
 	{
 		LinkActions::parseLink(cmdLine.substr(i), false);
 
+	} else if((i = cmdLine.find(_T("dcext2:"))) != tstring::npos) {
+		auto path = Text::fromT(cmdLine.substr(i + 7));
+		Util::sanitizeUrl(path);
+		PluginActions::installPackage(this, path);
+
 	} else if((i = cmdLine.find(_T("dcext:"))) != tstring::npos) {
+		// A package of the format before DCAPI2 (what Windows still has registered): the reason it cannot be used is shown.
 		auto path = Text::fromT(cmdLine.substr(i + 6));
 		Util::sanitizeUrl(path);
-		PluginInfoDlg(this, path).run();
+		PluginActions::installPackage(this, path);
 	}
 }
 

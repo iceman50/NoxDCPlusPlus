@@ -27,7 +27,7 @@
 #include <dcpp/forward.h>
 #include <dcpp/settings/HubSettings.h>
 #include <dcpp/user/OnlineUser.h>
-#include <dcpp/plugins/PluginEntity.h>
+#include <dcpp/plugins/PluginIds.h>
 #include <dcpp/core/Speaker.h>
 #include <dcpp/core/timer/TimerManager.h>
 #include <dcpp/core/header/typedefs.h>
@@ -38,7 +38,6 @@ namespace dcpp {
 
 /** Yes, this should probably be called a Hub */
 class Client :
-	public PluginEntity<HubData>,
 	public Speaker<ClientListener>,
 	public BufferedSocketListener,
 	protected TimerManagerListener,
@@ -73,7 +72,12 @@ public:
 	OnlineUserList getOnlineUsers() const { return getUsers(); }
 	virtual int64_t getAvailable() const = 0;
 
+	/** Handle a line as if the hub had sent it. Only on the hub's own thread (see callAsync): what the hub object keeps
+	about the connection is not for other threads. */
 	virtual void emulateCommand(const string& cmd) = 0;
+	/** Run something on the thread of this hub's socket, where its lines are handled; later, and not at all if the hub has no
+	connection or is going away. Thread-safe. Closing the hub waits for a function that is running, so it may use the hub. */
+	void callAsync(std::function<void ()> f);
 	virtual void send(const AdcCommand& command) = 0;
 
 	/** Whether the last connection was refused because the hub's certificate didn't have the expected keyprint. */
@@ -109,9 +113,13 @@ public:
 	bool isActiveV6() const;
 
 	void send(const string& aMessage) { send(aMessage.c_str(), aMessage.length()); }
-	void send(const char* aMessage, size_t aLen);
+	/** @param binary whether the bytes are not a text line (plugins are told) */
+	void send(const char* aMessage, size_t aLen, bool binary = false);
 
-	HubData* getPluginObject() noexcept;
+	/** The ID plugins know this hub by (see PluginIds.h): fixed for the life of the object and never reused. */
+	const uint64_t pluginId;
+	/** The byte that ends a command of this hub's protocol ('|' for NMDC, a newline for ADC). */
+	char getSeparator() const noexcept { return separator; }
 
 	string getMyNick() const { return getMyIdentity().getNick(); }
 	string getHubName() const { return getHubIdentity().getNick().empty() ? getHubUrl() : getHubIdentity().getNick(); }

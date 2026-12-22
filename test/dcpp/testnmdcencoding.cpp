@@ -23,7 +23,6 @@
 #include <dcpp/events/LogManager.h>
 #include <dcpp/hash/HashManager.h>
 #include <dcpp/message/ChatMessage.h>
-#include <dcpp/plugins/PluginApiImpl.h>
 #include <dcpp/plugins/PluginManager.h>
 #include <dcpp/queue/QueueManager.h>
 #include <dcpp/search/SearchManager.h>
@@ -34,6 +33,8 @@
 #include <dcpp/transfer/upload/UploadManager.h>
 #include <dcpp/user/UserMatchManager.h>
 #include <dcpp/util/text/Text.h>
+
+#include "plugincapture.h"
 
 using namespace dcpp;
 
@@ -58,15 +59,10 @@ const string fileText = "\xD1\x84\xD0\xB0\xD0\xB9\xD0\xBB.txt";
 
 const string tth = string(39, 'A');
 
-Bool DCAPI captureLine(dcptr_t, dcptr_t data, dcptr_t common, Bool*) {
-	static_cast<StringList*>(common)->emplace_back(static_cast<const char*>(data));
-	return True; // handled: nothing reaches a socket
-}
-
 class EncodingHub : public NmdcHub {
 public:
 	EncodingHub() : NmdcHub(testHubUrl) {
-		// Plugin hooks read the socket's state; it is never connected or written to.
+		// Plugins read the socket's state; it is never connected or written to.
 		sock = BufferedSocket::getSocket('|');
 		sock->setSocket(unique_ptr<Socket>(new Socket(Socket::TYPE_TCP)));
 	}
@@ -137,12 +133,9 @@ public:
 		ConnectionManager::newInstance();
 		CryptoManager::newInstance();
 		PluginManager::newInstance();
-		PluginApiImpl::init();
 		UserMatchManager::newInstance();
 
-		auto plugins = PluginManager::getInstance();
-		ASSERT_NE(nullptr, plugins->bindHook(HOOK_NETWORK_HUB_OUT, captureLine, &hubOut));
-		ASSERT_NE(nullptr, plugins->bindHook(HOOK_NETWORK_CONN_OUT, captureLine, &peerOut));
+		ASSERT_NO_THROW(capture.start());
 		SearchManager::getInstance()->addListener(&recorder);
 	}
 
@@ -156,7 +149,7 @@ public:
 		BufferedSocket::waitShutdown();
 
 		UserMatchManager::deleteInstance();
-		PluginApiImpl::shutdown();
+		capture.stop();
 		PluginManager::deleteInstance();
 		CryptoManager::deleteInstance();
 		ConnectionManager::deleteInstance();
@@ -242,8 +235,9 @@ public:
 	unique_ptr<EncodingHub> hub;
 	vector<unique_ptr<UserConnection>> peers;
 	Recorder recorder;
-	StringList hubOut;
-	StringList peerOut;
+	LineCapture capture;
+	StringList& hubOut = capture.hubOut;
+	StringList& peerOut = capture.peerOut;
 };
 
 TEST_F(NmdcEncodingTest, HubKeepsUsersWithDifferentNickBytesApart) {

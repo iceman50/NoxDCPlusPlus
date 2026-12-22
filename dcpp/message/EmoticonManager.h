@@ -22,7 +22,7 @@ using std::vector;
 /** Loads rules and image assets from a .dcemo ZIP package.
  *
  * A package contains an info.xml file and local BMP, ICO, or PNG files. Paths are relative to the
- * archive root. The manifest follows the same root-metadata style as .dcext packages:
+ * archive root. The manifest follows the same root-metadata style as .dcext2 packages:
  *
  * <dcemo>
  *   <Name>Example set</Name>

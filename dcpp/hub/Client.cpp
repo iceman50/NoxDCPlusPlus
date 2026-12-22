@@ -38,6 +38,7 @@ std::atomic_long Client::counts[COUNT_UNCOUNTED];
 uint32_t idCounter = 0;
 
 Client::Client(const string& hubURL, char separator_, bool secure_) :
+	pluginId(newPluginId(PluginIdKind::Hub)),
 	myIdentity(ClientManager::getInstance()->getMe(), 0), uniqueId(++idCounter),
 	reconnDelay(120), registered(false), autoReconnect(false),
 	encoding(Text::systemCharset), state(STATE_DISCONNECTED), sock(0), lastActivity(GET_TICK()),
@@ -328,31 +329,35 @@ void Client::info(Holder h) {
 	}
 }
 
-void Client::send(const char* aMessage, size_t aLen) {
+void Client::callAsync(std::function<void ()> f) {
+	if(auto* const socket = sock) {
+		// The function runs as a callback of this hub, like the lines of the hub do: closing the hub (shutdown) waits for it,
+		// and it is not run once the hub has stopped listening to its socket, so it may use the hub.
+		socket->callAsync([socket, this, f = std::move(f)] { socket->callListener(this, f); });
+	}
+}
+
+void Client::send(const char* aMessage, size_t aLen, bool binary) {
 	if(!isConnected()) {
 		dcassert(0);
 		return;
 	}
 
-	if(PluginManager::getInstance()->runHook(HOOK_NETWORK_HUB_OUT, this, aMessage))
-		return;
+	// Plugins may change or keep back what is sent (a line that a plugin sends itself does not come this way
+	// to its interceptors, see PluginSuppress).
+	if(auto* plugins = PluginManager::getInstance(); plugins->wants(DCAPI2_EV_NET_HUB_OUT)) {
+		const auto verdict = plugins->hubLine(*this, true, aMessage, aLen, binary);
+		if(verdict.consumed())
+			return;
+		if(verdict.replaced()) {
+			updateActivity();
+			sock->write(verdict.data.data(), verdict.data.size());
+			return;
+		}
+	}
 
 	updateActivity();
 	sock->write(aMessage, aLen);
-}
-
-HubData* Client::getPluginObject() noexcept {
-	resetEntity();
-
-	pod.url = pluginString(hubUrl);
-	pod.ip = pluginString(ip);
-	pod.object = this;
-	pod.port = Util::toInt(port);
-	pod.protocol = dynamic_cast<AdcHub*>(this) ? PROTOCOL_ADC : PROTOCOL_NMDC; // TODO: dynamic_cast not practical if more than two protocols
-	pod.isOp = isOp() ? True : False;
-	pod.isSecure = isSecure() ? True : False;
-
-	return &pod;
 }
 
 void Client::on(Connected) noexcept {

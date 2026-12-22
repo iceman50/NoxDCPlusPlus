@@ -16,7 +16,7 @@
  */
 
 // What the core says about a connection or a transfer, as the list of transfers takes it. Kept apart from
-// TransferView.h: the plugin header of the core defines Bool, which the code Qt generates for a header can not stand.
+// TransferView.h, so that what only hands the updates over does not have to include the view.
 
 #pragma once
 
