@@ -225,7 +225,7 @@ msgstr ""
 #: help/chat_commands.html:82
 msgid ""
 "Sets the current number of upload slots to the number you specify. If this "
-"is less than the current number of slots, no uploads are cancelled."
+"is less than the current number of slots, no uploads are canceled."
 msgstr ""
 "Настройва броя на текущите ъплоуд слотове до специфичен брой. Ако те са по-"
 "малко от текущите, няма да бъдат затворени текущо отворените."
@@ -234,7 +234,7 @@ msgstr ""
 #: help/chat_commands.html:86
 msgid ""
 "Sets the current number of download slots to the number you specify. If this "
-"is less than the current number of slots, no downloads are cancelled."
+"is less than the current number of slots, no downloads are canceled."
 msgstr ""
 "Настройва броя на текущите даунлоуд слотове до специфичен брой. Ако те са по-"
 "малко от текущите, няма да бъдат затворени текущо отворените."
@@ -1694,7 +1694,7 @@ msgstr "Премести нагоре"
 #. type: Content of: <html><body><dl><dd>
 #: help/dialog_public_hub_lists.html:23
 msgid ""
-"Move selected hub lists upwards in the list. The hub list on top will be "
+"Move selected hub lists upward in the list. The hub list on top will be "
 "tried first."
 msgstr ""
 "Преместване на избраните списъци на хъбове, нагоре в списъка. Списъкът с "
@@ -1710,7 +1710,7 @@ msgstr "Премести надолу"
 #. type: Content of: <html><body><dl><dd>
 #: help/dialog_public_hub_lists.html:25
 msgid ""
-"Move selected hub lists downwards in the list. The hub list on top will be "
+"Move selected hub lists downward in the list. The hub list on top will be "
 "tried first."
 msgstr ""
 "Преместване на избраните списъци на хъбове, надолу в списъка. Списъкът с "
@@ -1778,12 +1778,12 @@ msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/dialog_string_list.html:24
-msgid "Move selected items upwards in the list."
+msgid "Move selected items upward in the list."
 msgstr "Преместване на избраните елементи нагоре в списъка."
 
 #. type: Content of: <html><body><dl><dd>
 #: help/dialog_string_list.html:26
-msgid "Move selected items downwards in the list."
+msgid "Move selected items downward in the list."
 msgstr "Преместване на избраните елементи надолу в списъка."
 
 #. type: Content of: <html><body><dl><dd>
@@ -2918,7 +2918,7 @@ msgstr "Стандартна потребителска икона (не е ли
 
 #. type: Content of: <html><body><dl><dt>
 #: help/faq_different_icons.html:14
-msgid "Grey"
+msgid "Gray"
 msgstr "Сива"
 
 #. type: Content of: <html><body><dl><dd>
@@ -4319,7 +4319,7 @@ msgstr ""
 msgid ""
 "<u>Cached hublists</u> : its possible that you won't be able to download "
 "some of your old hublists with the new installation (they can be permanently "
-"unavailable, discontinued, etc...). To avoid loss of your favourite hublists "
+"unavailable, discontinued, etc...). To avoid loss of your favorite hublists "
 "you can copy their cached versions. You can find them in in a subfolder "
 "named 'HubLists' located at the NoxDC++ temporary data folder (see below)."
 msgstr ""
@@ -5536,7 +5536,7 @@ msgid ""
 "There are two basic kinds of hubs. <b>Public hubs</b> are available to "
 "anyone who adheres to the rules and require no registration for connecting.  "
 "Some allow you to connect, but require registration to search or download "
-"&#45; this is a grey area.  In contrast, <b>private hubs</b> always require "
+"&#45; this is a gray area.  In contrast, <b>private hubs</b> always require "
 "user authentication at login, using a username/password combination. To gain "
 "access to these hubs, one must get registered through other channels, such "
 "as a web forum or a public hub maintained by the same people."
@@ -6744,7 +6744,7 @@ msgstr "Незавършени файлове"
 #: help/netiquette.html:43
 msgid ""
 "Don't disconnect from Hubs in which you are downloading from a particular "
-"user. (NoxDC++ users have the option to punish this behaviour by setting the "
+"user. (NoxDC++ users have the option to punish this behavior by setting the "
 "appropriate option in Advanced settings that closes downloads of peers that "
 "leave the Hub.)"
 msgstr ""
@@ -6944,7 +6944,7 @@ msgstr "Не премахвай дубликатните файлове от м�
 msgid ""
 "Decides whether to remove duplicate files from your share or to list them "
 "but subtract their size from your total reported share size.  Duplicate "
-"files never count towards your share size, no matter what this is set to."
+"files never count toward your share size, no matter what this is set to."
 msgstr ""
 "От тук можете да решите, дали да се премахнат дублиращите се файлове от "
 "Вашия списък със споделени файлове, или да бъдат показани, без размерът им "
@@ -7038,7 +7038,7 @@ msgid ""
 "you are connected to one or more hubs. In the past, users of questionable "
 "integrity and spirit logged onto a hub, selected a download, and "
 "disconnected from the hub again. If everyone did that, there would be "
-"nothing to download. Enable this option to avert that kind of behaviour. "
+"nothing to download. Enable this option to avert that kind of behavior. "
 "<em>Note that you might need to disable this option if you're connected to a "
 "hub that has a bad connection. The user will regain his/her slot if he/she "
 "reconnects within 10 minutes, but you might have opened up another slot for "
@@ -8661,7 +8661,7 @@ msgstr ""
 msgid ""
 "You can use the <b>%[targetdrive]</b> variable in order to have unfinished "
 "download directories in all of your target drives. This way, unfinished "
-"download directories will be distributed amongst all of your drives, "
+"download directories will be distributed among all of your drives, "
 "resulting in a smaller chance of runnig out of disk space."
 msgstr ""
 "Можете да използвате променливата <b>%[targetdrive]</b>, за да имат "
@@ -10177,7 +10177,7 @@ msgid ""
 "When this box is checked, balloons popups will fire to signal the selected "
 "event only when NoxDC++ is in the background (either minimized or not the "
 "active window). Otherwise, they will always be displayed whenever the "
-"selected event is signalled."
+"selected event is signaled."
 msgstr ""
 "Когато това квадратче е отметнато, балони със съобщения ще се появяват, за "
 "да сигнализират за избраното събитие, само когато NoxDC++ е на заден план "
@@ -10281,12 +10281,12 @@ msgstr "Деактивиране на избраната приставка."
 
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_plugins.html:43
-msgid "Move the selected plugin upwards in the list."
+msgid "Move the selected plugin upward in the list."
 msgstr "Преместване на избраната приставка нагоре в списъка"
 
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_plugins.html:48
-msgid "Move the selected plugin downwards in the list."
+msgid "Move the selected plugin downward in the list."
 msgstr "Преместване на избраната приставка надолу в списъка."
 
 #. type: Content of: <html><body><dl><dd>
@@ -11213,7 +11213,7 @@ msgid ""
 "The style used to display chat logs that show up in new chat windows, "
 "assuming there is a relevant chat history to be found. A default value is "
 "generated when NoxDC++ is started, based on the global text color (NoxDC++ "
-"tries to make it look more grey)."
+"tries to make it look more gray)."
 msgstr ""
 "Стилът се използва за показване на чат логове, които се показват в новите "
 "чат прозорци, ако е налице съответната историята на чата. Стойността по "
@@ -11544,12 +11544,12 @@ msgstr ""
 
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_user_commands.html:19
-msgid "Move the currently selected user command upwards in the list."
+msgid "Move the currently selected user command upward in the list."
 msgstr "Преместване на избраната потребителска команда нагоре в списъка."
 
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_user_commands.html:21
-msgid "Move the currently selected user command downwards in the list."
+msgid "Move the currently selected user command downward in the list."
 msgstr "Преместване на избраната потребителска команда надолу в списъка."
 
 #. type: Content of: <html><body><dl><dd>
@@ -11605,7 +11605,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_user_matching.html:35
 msgid ""
-"Move the currently selected user matching definitions upwards in the list."
+"Move the currently selected user matching definitions upward in the list."
 msgstr ""
 "Преместване на избраната в момента дефиниция на съвпадащ потребител, нагоре "
 "в списъка."
@@ -11613,7 +11613,7 @@ msgstr ""
 #. type: Content of: <html><body><dl><dd>
 #: help/settings_user_matching.html:40
 msgid ""
-"Move the currently selected user matching definitions downwards in the list."
+"Move the currently selected user matching definitions downward in the list."
 msgstr ""
 "Преместване на избраната в момента дефиниция на съвпадащ потребител, надолу "
 "в списъка."
@@ -13199,7 +13199,7 @@ msgstr "Предишно търсене"
 #: help/window_file_list.html:48
 msgid ""
 "Find items that match the search strings specified in the text-box. The "
-"search starts from the current selection and goes backwards."
+"search starts from the current selection and goes backward."
 msgstr ""
 "Използвайте този бутон, за да намерите елементи, които съвпадат с търсените "
 "низове, посочени в текстовото поле. Търсенето започва от текущата селекция и "
@@ -15118,7 +15118,7 @@ msgstr "Индикатор \"Отсъстващ\""
 #. type: Content of: <html><body><dl><dd>
 #: help/window_main.html:352
 msgid ""
-"The user icon turns from green to grey when NoxDC++ is in <a po4a-id=0>away "
+"The user icon turns from green to gray when NoxDC++ is in <a po4a-id=0>away "
 "mode</a>."
 msgstr ""
 "Иконата на потребителя се превръща от зелена в сива, когато NoxDC++ е в <a "

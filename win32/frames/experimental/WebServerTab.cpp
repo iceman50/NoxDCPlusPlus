@@ -375,7 +375,7 @@ void WebServerTab::handleAllowHttp() {
 	const bool on = allowHttp->getChecked();
 	if(on && dwt::MessageBox(this).show(T_("Anyone who can see the traffic between a device and this computer can read the "
 		"password and everything else sent over HTTP, and use the account. Use this for testing only, and turn it off "
-		"afterwards.\r\n\r\nOpen the HTTP port to other devices?"), T_("Web server"), dwt::MessageBox::BOX_YESNO,
+		"afterward.\r\n\r\nOpen the HTTP port to other devices?"), T_("Web server"), dwt::MessageBox::BOX_YESNO,
 		dwt::MessageBox::BOX_ICONEXCLAMATION) != IDYES)
 	{
 		allowHttp->setChecked(false);

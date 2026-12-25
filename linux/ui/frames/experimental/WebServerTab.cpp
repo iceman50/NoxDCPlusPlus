@@ -437,7 +437,7 @@ void WebServerTab::handleAllowHttp() {
 	const bool on = allowHttp->isChecked();
 	if(on && !prompts().ask(this, tr("Anyone who can see the traffic between a device and this computer can read the "
 		"password and everything else sent over HTTP, and use the account. Use this for testing only, and turn it off "
-		"afterwards.\n\nOpen the HTTP port to other devices?")))
+		"afterward.\n\nOpen the HTTP port to other devices?")))
 	{
 		allowHttp->setChecked(false);
 		return;
