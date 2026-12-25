@@ -537,7 +537,13 @@ UsersFrame::UsersFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 	info->header()->setStretchLastSection(false);
 	info->setItemDelegate(new InfoDelegate(info));
 	setHelp(info, "IDH_USERS_DETAILS");
-	info->resized = [this] { layoutInfo(); };
+	// Not from the resize itself: that can come from inside the list (new rows show or hide its scroll bar), and filling
+	// the list then deletes the rows that it, or fillInfo, is still working with.
+	layoutTimer = new QTimer(this);
+	layoutTimer->setSingleShot(true);
+	layoutTimer->setInterval(0);
+	connect(layoutTimer, &QTimer::timeout, this, &UsersFrame::layoutInfo);
+	info->resized = [this] { layoutTimer->start(); };
 	info->copyRequested = [this](bool all) { copyInfo(all); };
 	info->menuRequested = [this](const QPoint& at) { infoMenu(at); };
 	infoEmpty = tr("Select a user to see their details");
@@ -962,6 +968,11 @@ QString UsersFrame::detailsText() const {
 	return userdetails::toText(infoLines, all);
 }
 
+int UsersFrame::infoWidth() const {
+	// The same with and without the scroll bar, or wrapping the values could show the bar, which wraps them anew, and so on.
+	return info->maximumViewportSize().width() - info->verticalScrollBar()->sizeHint().width();
+}
+
 int UsersFrame::infoLabelWidth(int width) const {
 	return std::max(80, std::min(width * 38 / 100, 220));
 }
@@ -1040,8 +1051,8 @@ void UsersFrame::fillInfo(bool sameUser, bool keepSelection) {
 		}
 	}
 
-	const int labelWidth = infoLabelWidth(width);
-	infoWrapWidth = width - labelWidth - 14;
+	const int labelWidth = infoLabelWidth(infoWidth());
+	infoWrapWidth = infoWidth() - labelWidth - 14;
 
 	infoRows.clear();
 	for(int i = 0; i < infoLines.size(); ++i) {
@@ -1088,8 +1099,8 @@ void UsersFrame::layoutInfo() {
 	if(width <= 0) {
 		return;
 	}
-	const int labelWidth = infoLabelWidth(width);
-	if(width - labelWidth - 14 == infoWrapWidth && !infoRows.isEmpty()) {
+	const int labelWidth = infoLabelWidth(infoWidth());
+	if(infoWidth() - labelWidth - 14 == infoWrapWidth && !infoRows.isEmpty()) {
 		info->setColumnWidth(0, labelWidth);
 		info->setColumnWidth(1, std::max(20, width - labelWidth));
 		return;

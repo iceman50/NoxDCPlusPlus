@@ -104,6 +104,8 @@ private:
 	void clicked(const QModelIndex& index);
 	void fillInfo(bool sameUser, bool keepSelection);
 	void layoutInfo();
+	/** The width the details are laid out for: that of the list with a scroll bar, whether it shows one or not. */
+	int infoWidth() const;
 	int infoLabelWidth(int width) const;
 	QStringList wrapValue(const QString& value, int width) const;
 	void copyInfo(bool all);
@@ -118,6 +120,8 @@ private:
 	ListFilter* filter;
 	QCheckBox *onlineBox, *favoriteBox, *queueBox, *waitingBox;
 	QTimer* timer;
+	/** Lays the details out for a new size of the list, once the resize is over. */
+	QTimer* layoutTimer;
 	struct Data;
 	std::unique_ptr<Data> data;
 	std::unique_ptr<Listener> listener;

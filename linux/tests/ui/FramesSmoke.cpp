@@ -141,6 +141,7 @@
 #include <QRegularExpression>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QSplitter>
 #include <QTextBrowser>
 #include <QShortcut>
 #include <QTemporaryDir>
@@ -3860,6 +3861,47 @@ void usersSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 	}
 	report.check(QStringLiteral("users: the headings span the row and the fields have a label and a value"), heading && field);
 	shoot(frame, folder, QStringLiteral("frames-users-details.png"));
+
+	// Moving the splitter wraps the values anew, and that can show or hide the scroll bar, which resizes the list once more
+	// while it is being filled. Every height at which the bar comes and goes, over the widths of the splitter.
+	{
+		auto* list = frame->details();
+		const auto sizes = frame->splitterOf()->sizes();
+		const int total = sizes.value(0) + sizes.value(1);
+		const int rowHeight = std::max(1, list->visualItemRect(list->topLevelItem(0)).height());
+		const int rows = list->topLevelItemCount();
+		int moves = 0, barChanges = 0;
+		bool bar = list->verticalScrollBar()->isVisible();
+		QString wrong;
+		for(int visibleRows = std::max(3, rows - 6); visibleRows <= rows + 12; visibleRows += 2) {
+			list->setFixedHeight(visibleRows * rowHeight + 2 * list->frameWidth());
+			for(int step = 0; step < 40; ++step) {
+				const int width = 150 + (step < 20 ? step : 39 - step) * 23;
+				frame->splitterOf()->setSizes({ total - width, width });
+				list->verticalScrollBar()->setValue(list->verticalScrollBar()->maximum());
+				QCoreApplication::processEvents();
+				++moves;
+				barChanges += list->verticalScrollBar()->isVisible() != bar ? 1 : 0;
+				bar = list->verticalScrollBar()->isVisible();
+			}
+			const auto settled = [&] {
+				QString nick;
+				for(int i = 0; i < list->topLevelItemCount(); ++i) {
+					nick = list->topLevelItem(i)->text(0) == QStringLiteral("Nick") ? list->topLevelItem(i)->text(1) : nick;
+				}
+				return nick == QStringLiteral("FakeBot") && list->columnWidth(0) + list->columnWidth(1) == list->viewport()->width();
+			};
+			if(!waitFor(settled, 1000)) {
+				wrong += QStringLiteral("%1 rows: %2+%3 of %4; ").arg(visibleRows).arg(list->columnWidth(0)).arg(list->columnWidth(1)).arg(list->viewport()->width());
+			}
+		}
+		report.check(QStringLiteral("users: moving the splitter keeps the details whole and as wide as the list, also when the scroll bar comes and goes"),
+			wrong.isEmpty() && moves > 0 && barChanges > 0 && frame->detailsText() == text, QStringLiteral("%1 moves, %2 changes of the bar; %3").arg(moves).arg(barChanges).arg(wrong));
+		list->setMinimumHeight(0);
+		list->setMaximumHeight(QWIDGETSIZE_MAX);
+		frame->splitterOf()->setSizes(sizes);
+		QCoreApplication::processEvents();
+	}
 
 	// A filter that nobody passes, then the filter cleared.
 	frame->listFilter()->textBox()->setText(QStringLiteral("zzzzqqqq"));
@@ -7602,7 +7644,7 @@ void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, 
 			text.contains(QStringLiteral("Status: Running")) && text.contains(QStringLiteral("Version: 1.0.0")) && text.contains(QStringLiteral("Author: NoxDC++")) &&
 			text.contains(QStringLiteral("Description: The example plugin of the DCAPI2 SDK")) && text.contains(QStringLiteral("Allowed: ")) && text.contains(QStringLiteral("chat.read")) &&
 			text.contains(QStringLiteral("ui.notify")) && text.contains(QStringLiteral("Installation path: ") + installDir) &&
-			website->text().contains(QStringLiteral("href=\"https://github.com/iceman50/NoxDCPlusPlus\"")), text);
+			website->text().contains(QStringLiteral("href=\"https://github.com/iceman50/Plugin-DCAPI2\"")), text + QLatin1Char('\n') + website->text());
 		report.check(QStringLiteral("plugins page: and its buttons: Settings and Disable are open, Enable is not"),
 			settingsButton->isEnabled() && disableButton->isEnabled() && !enableButton->isEnabled() && upButton->isEnabled() && downButton->isEnabled() && removeButton->isEnabled());
 		shoot(&page, folder, QStringLiteral("frames-plugins.png"));
