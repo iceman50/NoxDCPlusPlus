@@ -132,6 +132,7 @@
 #include <QMessageBox>
 #include <QKeyEvent>
 #include <QAbstractTextDocumentLayout>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
 #include <QWheelEvent>
@@ -7446,6 +7447,43 @@ void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, 
 		dialog.accept();
 		report.check(QStringLiteral("plugins: a setting that is not stored is told to the user, by its name, and the dialog stays"),
 			answer.asked() && answer.text().contains(QStringLiteral("These settings were not saved")) && answer.text().contains(QStringLiteral("A small number")) && dialog.result() != QDialog::Accepted, answer.text());
+	}
+	// More settings than the screen has room for: they scroll (never sideways), the buttons stay in sight, and a field the focus
+	// comes to is brought into sight.
+	{
+		dcpp::PluginInfo many;
+		many.uuid = probeUuid;
+		many.name = "Smoke probe";
+		for(int i = 0; i < 60; ++i) {
+			many.settings.emplace_back();
+			auto& decl = many.settings.back();
+			decl.key = "s" + std::to_string(i);
+			decl.type = i % 3 == 0 ? "bool" : "string";
+			decl.label = "Setting " + std::to_string(i);
+		}
+		PluginSettingsDialog dialog(window, many);
+		dialog.show();
+		dialog.activateWindow();
+		settle();
+		auto* scroll = dialog.scrollArea();
+		auto* bar = scroll ? scroll->verticalScrollBar() : nullptr;
+		auto* buttons = dialog.findChild<QDialogButtonBox*>();
+		auto* last = dialog.findChild<QLineEdit*>(QStringLiteral("setting:s59"));
+		const int room = dialog.screen()->availableGeometry().height();
+		report.check(QStringLiteral("plugins: a settings dialog with more settings than fit on the screen scrolls them, and its buttons stay in sight"),
+			scroll && bar && buttons && last && dialog.height() <= room * 9 / 10 && bar->maximum() > 0 && bar->value() == 0 &&
+			scroll->widget()->width() <= scroll->viewport()->width() && dialog.rect().contains(buttons->geometry()),
+			QStringLiteral("height %1 of %2, scrolls %3, page %4 in %5").arg(dialog.height()).arg(room).arg(bar ? bar->maximum() : -1)
+				.arg(scroll ? scroll->widget()->width() : -1).arg(scroll ? scroll->viewport()->width() : -1));
+		if(last) {
+			last->setFocus(Qt::TabFocusReason);
+			settle();
+		}
+		report.check(QStringLiteral("plugins: the settings field the focus comes to is scrolled into sight"),
+			scroll && bar && last && bar->value() > 0 &&
+				scroll->viewport()->rect().contains(QRect(last->mapTo(scroll->viewport(), QPoint(0, 0)), last->size())),
+			bar ? QStringLiteral("scrolled to %1 of %2").arg(bar->value()).arg(bar->maximum()) : QString());
+		dialog.reject();
 	}
 	{
 		BoxAnswer answer(false);

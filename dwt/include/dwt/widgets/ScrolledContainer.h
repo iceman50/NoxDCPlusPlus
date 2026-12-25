@@ -65,6 +65,10 @@ public:
 	/** Layout the widget in the specified rectangle (in client coordinates) */
 	virtual void layout();
 
+	/** Scroll so that a window inside the container is in sight, as much of it as fits: for the keyboard focus moving
+	 * to a control that is out of sight. */
+	void ensureVisible(Widget* descendant);
+
 	/// Returns true if handled, else false
 	virtual bool handleMessage(const MSG &msg, LRESULT &retVal);
 

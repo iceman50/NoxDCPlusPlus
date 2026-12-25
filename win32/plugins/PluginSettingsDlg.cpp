@@ -16,6 +16,7 @@
  */
 
 #include "stdafx.h"
+#include <algorithm>
 #include <climits>
 #include <dcpp/core/header/format.h>
 #include <dcpp/util/Util.h>
@@ -32,14 +33,41 @@
 #include <dwt/widgets/GroupBox.h>
 #include <dwt/widgets/LoadDialog.h>
 #include <dwt/widgets/MessageBox.h>
+#include <dwt/widgets/ScrolledContainer.h>
 #include <dwt/widgets/Spinner.h>
 #include <dwt/widgets/TextBox.h>
 #include <dwt/widgets/ToolTip.h>
+#include <dwt/util/GDI.h>
 #include <dwt/util/StringUtils.h>
 
 using dwt::Grid;
 using dwt::GridInfo;
 using dwt::Spinner;
+
+namespace {
+
+/** The rows of settings, the scroller's child: as wide as the scroller leaves room for, so that they never scroll
+sideways, and as tall as they are. */
+class SettingRows : public Grid {
+public:
+	explicit SettingRows(dwt::Widget* parent) : Grid(parent) {
+		create(Seed(0, 1));
+		// As addChild would: otherwise the rows paint in the system colors until a posted message gives them the
+		// application's.
+		finalizeAppearance();
+	}
+
+	dwt::Point getPreferredSize() override {
+		auto size = Grid::getPreferredSize();
+		RECT room = { };
+		::GetClientRect(::GetParent(handle()), &room);
+		// A vertical scrollbar will take part of the width.
+		size.x = std::max<long>(0, room.right - (size.y > room.bottom ? getSystemMetric(SM_CXVSCROLL) : 0));
+		return size;
+	}
+};
+
+}
 
 PluginSettingsDlg::PluginSettingsDlg(dwt::Widget* parent, const PluginInfo& plugin) :
 GridDialog(parent, width),
@@ -49,9 +77,17 @@ plugin(plugin)
 }
 
 bool PluginSettingsDlg::handleInitDialog() {
-	grid = addChild(Grid::Seed(0, 1));
+	grid = addChild(Grid::Seed(2, 1));
 	grid->column(0).mode = GridInfo::FILL;
+	// The settings get the height the buttons leave them: all they need, or less on a short screen, and then they scroll.
+	grid->row(0).mode = GridInfo::FILL;
+	grid->row(0).align = GridInfo::STRETCH;
 	grid->setSpacing(6);
+
+	scroller = grid->addChild(dwt::ScrolledContainer::Seed());
+	rows = new SettingRows(scroller);
+	rows->column(0).mode = GridInfo::FILL;
+	rows->setSpacing(grid->getSpacing());
 
 	auto tip = addChild(dwt::ToolTip::Seed());
 	onDestroy([tip] { tip->close(); });
@@ -61,7 +97,6 @@ bool PluginSettingsDlg::handleInitDialog() {
 		addField(decl, tip);
 
 	{
-		grid->addRow();
 		auto cur = grid->addChild(Grid::Seed(1, 2));
 		cur->column(0).mode = GridInfo::FILL;
 		cur->column(0).align = GridInfo::BOTTOM_RIGHT;
@@ -84,7 +119,7 @@ void PluginSettingsDlg::addField(const PluginSettingDecl& decl, const dwt::ToolT
 	const auto label = dwt::util::escapeMenu(Text::toT(decl.label.empty() ? decl.key : decl.label));
 	const auto help = Text::toT(decl.help);
 
-	grid->addRow();
+	rows->addRow();
 
 	auto describe = [&](dwt::Widget* widget) {
 		if(!help.empty())
@@ -92,13 +127,15 @@ void PluginSettingsDlg::addField(const PluginSettingDecl& decl, const dwt::ToolT
 	};
 
 	if(decl.type == "bool") {
-		auto box = grid->addChild(CheckBox::Seed(label));
+		auto box = rows->addChild(CheckBox::Seed(label));
 		box->setChecked(current == "1");
 		describe(box);
+		follow(box, box);
 		fields.push_back({ &decl, current == "1" ? "1" : "0", [box] { return string(box->getChecked() ? "1" : "0"); } });
 
 	} else if(decl.type == "int") {
-		auto cur = grid->addChild(dwt::GroupBox::Seed(label))->addChild(Grid::Seed(1, 1));
+		auto group = rows->addChild(dwt::GroupBox::Seed(label));
+		auto cur = group->addChild(Grid::Seed(1, 1));
 		cur->column(0).mode = GridInfo::FILL;
 		auto box = cur->addChild(ControlSeeds::Dialog::intTextBox);
 		box->setText(Text::toT(current));
@@ -106,10 +143,12 @@ void PluginSettingsDlg::addField(const PluginSettingDecl& decl, const dwt::ToolT
 		if(decl.hasRange && decl.min >= INT_MIN && decl.max <= INT_MAX && decl.min <= decl.max)
 			cur->setWidget(cur->addChild(Spinner::Seed(static_cast<int>(decl.min), static_cast<int>(decl.max), box)));
 		describe(box);
+		follow(box, group);
 		fields.push_back({ &decl, current, [box] { return Text::fromT(box->getText()); } });
 
 	} else if(decl.type == "choice") {
-		auto box = grid->addChild(dwt::GroupBox::Seed(label))->addChild(ControlSeeds::Dialog::comboBox);
+		auto group = rows->addChild(dwt::GroupBox::Seed(label));
+		auto box = group->addChild(ControlSeeds::Dialog::comboBox);
 		int selected = 0, index = 0;
 		for(const auto& choice: decl.choices) {
 			box->addValue(Text::toT(choice.second.empty() ? choice.first : choice.second));
@@ -119,6 +158,7 @@ void PluginSettingsDlg::addField(const PluginSettingDecl& decl, const dwt::ToolT
 		}
 		box->setSelected(selected);
 		describe(box);
+		follow(box, group);
 		const auto* choices = &decl.choices;
 		fields.push_back({ &decl, current, [box, choices] {
 			const auto at = box->getSelected();
@@ -126,33 +166,72 @@ void PluginSettingsDlg::addField(const PluginSettingDecl& decl, const dwt::ToolT
 		} });
 
 	} else if(decl.type == "path") {
-		auto cur = grid->addChild(dwt::GroupBox::Seed(label))->addChild(Grid::Seed(1, 3));
+		auto group = rows->addChild(dwt::GroupBox::Seed(label));
+		auto cur = group->addChild(Grid::Seed(1, 3));
 		cur->column(0).mode = GridInfo::FILL;
-		cur->setSpacing(grid->getSpacing());
+		cur->setSpacing(rows->getSpacing());
 		auto box = cur->addChild(ControlSeeds::Dialog::textBox);
 		box->setText(Text::toT(current));
 		describe(box);
-		cur->addChild(Button::Seed(T_("&File...")))->onClicked([this, box] {
+		follow(box, group);
+		auto file = cur->addChild(Button::Seed(T_("&File...")));
+		file->onClicked([this, box] {
 			tstring path = box->getText();
 			if(dwt::LoadDialog(this).addFilter(T_("All files"), _T("*.*")).open(path))
 				box->setText(path);
 		});
-		cur->addChild(Button::Seed(T_("F&older...")))->onClicked([this, box] {
+		follow(file, group);
+		auto folder = cur->addChild(Button::Seed(T_("F&older...")));
+		folder->onClicked([this, box] {
 			tstring path = box->getText();
 			if(dwt::FolderDialog(this).open(path))
 				box->setText(path);
 		});
+		follow(folder, group);
 		fields.push_back({ &decl, current, [box] { return Text::fromT(box->getText()); } });
 
 	} else {
 		// string and password
-		auto box = grid->addChild(dwt::GroupBox::Seed(label))->addChild(ControlSeeds::Dialog::textBox);
+		auto group = rows->addChild(dwt::GroupBox::Seed(label));
+		auto box = group->addChild(ControlSeeds::Dialog::textBox);
 		if(decl.type == "password")
 			box->setPassword();
 		box->setText(Text::toT(current));
 		describe(box);
+		follow(box, group);
 		fields.push_back({ &decl, current, [box] { return Text::fromT(box->getText()); } });
 	}
+}
+
+void PluginSettingsDlg::follow(dwt::Widget* control, dwt::Widget* field) {
+	// Tab can move to a setting out of sight: it is scrolled into sight, with its name.
+	control->addCallback(dwt::Message(WM_SETFOCUS), [this, field](const MSG&, LRESULT&) -> bool {
+		scroller->ensureVisible(field);
+		return false;
+	});
+}
+
+void PluginSettingsDlg::layout() {
+	const auto spacing = static_cast<long>(grid->getSpacing());
+	const auto content = getContentRect();
+
+	// As tall as the settings, but no taller than nine tenths of the screen the dialog opens on (without the
+	// taskbar): then the settings scroll, and the buttons stay in sight. Their row fills what the buttons leave, so
+	// the grid counts none of their height: it is added here.
+	auto height = grid->getPreferredSize().y + scroller->getPreferredSize().y + spacing * 2;
+	RECT frame = { 0, 0, 0, 0 };
+	adjustContentRect(frame);                  // the title bar and the borders
+	const dwt::Widget* root = getParent() ? getParent()->getRoot() : this;
+	const auto room = root->getDesktopSize().height() * 9 / 10 - (frame.bottom - frame.top);
+	if(room > 0 && height > room)
+		height = room;
+
+	grid->resize(dwt::Rectangle(content.left() + spacing, content.top() + spacing, content.width() - spacing * 2, height - spacing * 2));
+
+	// The width stays as it is.
+	RECT rect = { 0, 0, 0, height };
+	adjustContentRect(rect);
+	resize(dwt::Rectangle(getWindowRect().pos, dwt::Point(static_cast<long>(width * dwt::util::dpiFactor()), rect.bottom - rect.top)));
 }
 
 void PluginSettingsDlg::handleOK() {

@@ -77,6 +77,34 @@ void ScrolledContainer::layout() {
 	child->resize(Rectangle(0, 0, std::max(childSize.x, clientSize.x), std::max(childSize.y, clientSize.y)));
 }
 
+void ScrolledContainer::ensureVisible(Widget* descendant) {
+	if(!descendant || !::IsChild(handle(), descendant->handle())) {
+		return;
+	}
+
+	RECT rect;
+	::GetWindowRect(descendant->handle(), &rect);
+	::MapWindowPoints(HWND_DESKTOP, handle(), reinterpret_cast<POINT*>(&rect), 2);
+	const auto client = getClientSize();
+
+	// Far enough to bring its far edge into sight, but never so far that its near edge leaves it.
+	auto distance = [](long nearEdge, long farEdge, long size) -> long {
+		if(nearEdge < 0) {
+			return nearEdge;
+		}
+		return farEdge > size ? std::min(farEdge - size, nearEdge) : 0;
+	};
+	for(auto item: { std::make_pair(SB_HORZ, distance(rect.left, rect.right, client.x)),
+		std::make_pair(SB_VERT, distance(rect.top, rect.bottom, client.y)) }) {
+		if(!item.second) {
+			continue;
+		}
+		SCROLLINFO info = { sizeof(SCROLLINFO), SIF_POS };
+		::GetScrollInfo(handle(), item.first, &info);
+		setAccessibleScrollPosition(item.first, info.nPos + static_cast<int>(item.second));
+	}
+}
+
 void ScrolledContainer::setScrollInfo(int type, int page, int max, int pos) {
 	SCROLLINFO si = { sizeof(SCROLLINFO), SIF_ALL, 0, max - 1, static_cast<UINT>(page), pos };
 	::SetScrollInfo(handle(), type, &si, TRUE);

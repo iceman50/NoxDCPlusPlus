@@ -27,7 +27,8 @@
 #include <win32/dialog/GridDialog.h>
 
 /** The settings a plugin declared in its manifest, as controls made from the declarations: the host stores
-the values, so no plugin code runs in this dialog. */
+the values, so no plugin code runs in this dialog. When the screen is too short for all of them, they scroll, and
+the buttons stay in sight below them. */
 class PluginSettingsDlg : public GridDialog
 {
 public:
@@ -45,9 +46,15 @@ private:
 	bool handleInitDialog();
 	void handleOK();
 	void addField(const dcpp::PluginSettingDecl& decl, const dwt::ToolTipPtr& tip);
+	/** When the keyboard focus comes to the control, scroll the field it belongs to into sight. */
+	void follow(dwt::Widget* control, dwt::Widget* field);
+	/** As tall as the settings, up to nine tenths of the screen. */
+	void layout() override;
 
 	const dcpp::PluginInfo plugin;
 	std::vector<Field> fields;
+	dwt::ScrolledContainerPtr scroller = nullptr;  // holds the rows, and scrolls them when they do not fit
+	GridPtr rows = nullptr;                        // a setting a row
 };
 
 #endif

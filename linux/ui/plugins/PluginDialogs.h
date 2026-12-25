@@ -27,6 +27,7 @@
 class QCheckBox;
 class QFormLayout;
 class QPushButton;
+class QScrollArea;
 
 namespace nox {
 
@@ -56,14 +57,18 @@ private:
 };
 
 /** The settings a plugin declares in its manifest, as fields; what is valid is stored when the dialog is accepted, and what is
-not is named, and the dialog stays for the user to fix it. */
+not is named, and the dialog stays for the user to fix it. When the screen is too short for all of them, they scroll, and the
+buttons stay in sight below them. */
 class PluginSettingsDialog : public QDialog {
 	Q_OBJECT
 
 public:
 	PluginSettingsDialog(QWidget* parent, const dcpp::PluginInfo& plugin);
+	~PluginSettingsDialog() override;
 
 	void accept() override;
+	/** The area the fields scroll in. */
+	QScrollArea* scrollArea() const { return scroller; }
 
 private:
 	struct Field {
@@ -76,6 +81,8 @@ private:
 
 	dcpp::PluginInfo plugin;       // the fields point into its settings
 	std::vector<Field> fields;
+	QScrollArea* scroller = nullptr;
+	QMetaObject::Connection followFocus;   // brings the field the focus comes to into sight
 };
 
 } // namespace nox
