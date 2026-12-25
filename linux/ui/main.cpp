@@ -38,6 +38,7 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
+#include <QEventLoop>
 #include <QFont>
 #include <QInputDialog>
 #include <QMessageBox>
@@ -47,6 +48,8 @@
 #include <QSocketNotifier>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QScreen>
+#include <QTimer>
 
 #include <dcpp/core/version.h>
 #include <dcpp/message/EmoticonManager.h>
@@ -89,6 +92,40 @@ void watchSignals(QApplication& app, nox::MainWindow*& window) {
 			app.quit();
 		}
 	});
+}
+
+/** Whether the only screen is the one WSLg makes up until its connection to the Windows desktop is there. */
+bool placeholderScreen() {
+	const auto screens = QGuiApplication::screens();
+	return screens.size() == 1 && screens.front()->manufacturer() == QStringLiteral("weston") && screens.front()->model() == QStringLiteral("rdp")
+		&& screens.front()->geometry().size() == QSize(640, 480);
+}
+
+/** Under WSL the first program that is started also starts WSLg, which connects to the Windows desktop a few seconds later. A
+window that comes up while it connects is never shown there, and the program runs without one. So no window is opened until
+the real screen has taken the place of the 640x480 one; when that does not happen, the program goes on as it is. */
+void waitForDesktop() {
+	if(!QGuiApplication::platformName().startsWith(QStringLiteral("wayland")) || !placeholderScreen()) {
+		return;
+	}
+	QEventLoop loop;
+	QTimer look;
+	QObject::connect(&look, &QTimer::timeout, &loop, [&loop, &look] {
+		if(!placeholderScreen()) {
+			// The screen comes in the middle of the connecting: a window 30 ms later was lost all the same.
+			look.stop();
+			QTimer::singleShot(500, &loop, &QEventLoop::quit);
+		}
+	});
+	look.start(50);
+	QTimer::singleShot(15000, &loop, [&loop, &look] {
+		if(!look.isActive()) {
+			return;
+		}
+		std::fprintf(stderr, "nox-qt: the Windows desktop did not connect to WSLg; the window may not be shown\n");
+		loop.quit();
+	});
+	loop.exec();
 }
 
 /** What hubs show for the user. A hub does not log anybody in without one, so the profile has one before a hub is
@@ -204,6 +241,9 @@ int main(int argc, char** argv) {
 			return 0;
 		}
 	}
+
+	// Before anything that can open a window (the import's question, an error, the splash).
+	waitForDesktop();
 
 	nox::CoreHost core;
 	nox::CoreOptions coreOptions;
