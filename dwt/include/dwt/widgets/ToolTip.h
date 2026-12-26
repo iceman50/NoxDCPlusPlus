@@ -75,10 +75,12 @@ public:
 	void relayEvent(const MSG& msg);
 
 	void setText(const tstring& text_);
+	/** Set the text shown for a widget. Each widget has its own; setting it again replaces it. */
 	void setText(Widget* widget, const tstring& text);
 	void addTool(Widget* widget, LPTSTR text = LPSTR_TEXTCALLBACK);
 	bool addTool(Widget* widget, LPTSTR text, UINT flags);
 	void removeTool(Widget* widget);
+	/** Show what the callback provides. There is one callback for all the widgets of the tooltip: the last one set. */
 	void setTool(Widget* widget, F callback);
 
 	void setMaxTipWidth(int width);

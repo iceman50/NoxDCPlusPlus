@@ -1,7 +1,8 @@
 // Copyright (C) 2026 iceman50. GPL-3.0-or-later.
 // The settings dialog of a plugin: with more settings than fit on the screen, it is no taller than nine tenths of
 // the screen, the settings scroll (never sideways), the buttons stay in sight, and a setting the focus comes to is
-// scrolled into sight; with a few settings, nothing scrolls.
+// scrolled into sight; with a few settings, nothing scrolls. Every setting has a tooltip with its own help, and a long
+// help takes several lines.
 #include "stdafx.h"
 #include <win32/SingleInstance.h>
 #include <win32/plugins/PluginSettingsDlg.h>
@@ -15,10 +16,12 @@
 #include <dwt/widgets/CheckBox.h>
 #include <dwt/widgets/ScrolledContainer.h>
 #include <dwt/widgets/TextBox.h>
+#include <dwt/widgets/ToolTip.h>
 #include <dwt/widgets/Window.h>
 #include <cstdio>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 const UINT SingleInstance::WMU_WHERE_ARE_YOU = WM_APP + 181;
@@ -49,6 +52,16 @@ bool inSight(HWND window, HWND scroller) {
 	return rect.top >= 0 && rect.bottom <= client.bottom;
 }
 
+/** The help of a setting of the probe: a text of its own, and a long one for the last setting. */
+std::string helpOf(int setting, int count) {
+	auto help = "Help of setting " + std::to_string(setting);
+	if(setting == count - 1) {
+		for(int i = 0; i < 60; ++i)
+			help += " and more";
+	}
+	return help;
+}
+
 dcpp::PluginInfo probe(int count) {
 	dcpp::PluginInfo info;
 	info.uuid = "{11111111-2222-4333-8444-555555555555}";
@@ -59,6 +72,7 @@ dcpp::PluginInfo probe(int count) {
 		decl.key = "s" + std::to_string(i);
 		decl.type = i % 3 == 0 ? "bool" : "string";
 		decl.label = "Setting " + std::to_string(i);
+		decl.help = helpOf(i, count);
 	}
 	return info;
 }
@@ -70,12 +84,68 @@ void focus(HWND control) {
 		SendMessage(control, WM_SETFOCUS, 0, 0);
 }
 
+BOOL CALLBACK findTip(HWND window, LPARAM data) {
+	auto& found = *reinterpret_cast<std::pair<HWND, dwt::ToolTip*>*>(data);
+	auto tip = dwt::hwnd_cast<dwt::ToolTip*>(window);
+	if(tip && GetWindow(window, GW_OWNER) == found.first && tip->getToolCount() > 0)
+		found.second = tip;
+	return TRUE;
+}
+
+/** What the tooltip shows for a control: asked the way the tooltip itself asks for it. */
+std::wstring tipText(dwt::ToolTip* tip, HWND dialog, HWND control) {
+	std::vector<wchar_t> text(4096);
+	TOOLINFO info { sizeof(TOOLINFO), TTF_IDISHWND, dialog, reinterpret_cast<UINT_PTR>(control) };
+	info.lpszText = text.data();
+	tip->sendMessage(TTM_GETTEXT, text.size(), reinterpret_cast<LPARAM>(&info));
+	return text.data();
+}
+
+/** How large the tooltip is with a text: it is shown with it for a moment, off the screen. */
+SIZE shownSize(dwt::ToolTip* tip, HWND dialog, std::wstring text) {
+	TOOLINFO info { sizeof(TOOLINFO), TTF_TRACK | TTF_ABSOLUTE, dialog, 1 };
+	info.lpszText = &text[0];
+	tip->sendMessage(TTM_ADDTOOL, 0, reinterpret_cast<LPARAM>(&info));
+	tip->sendMessage(TTM_TRACKPOSITION, 0, MAKELPARAM(-20000, -20000));
+	tip->sendMessage(TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&info));
+	RECT rect {};
+	GetWindowRect(tip->handle(), &rect);
+	tip->sendMessage(TTM_TRACKACTIVATE, FALSE, reinterpret_cast<LPARAM>(&info));
+	tip->sendMessage(TTM_DELTOOL, 0, reinterpret_cast<LPARAM>(&info));
+	return { rect.right - rect.left, rect.bottom - rect.top };
+}
+
+/** Every setting has its own help in its tooltip, whichever was asked for before; a long one is wrapped. */
+void tooltips(HWND dialog, const std::vector<HWND>& settings, int count) {
+	std::pair<HWND, dwt::ToolTip*> found { dialog, nullptr };
+	EnumThreadWindows(GetCurrentThreadId(), findTip, reinterpret_cast<LPARAM>(&found));
+	auto tip = found.second;
+	check(tip, "The settings dialog has no tooltip");
+	check(static_cast<int>(settings.size()) == count, "The settings dialog lacks a control of a setting");
+	for(int round = 0; round < 2; ++round) {
+		for(int i = 0; i < count; ++i) {
+			const auto text = tipText(tip, dialog, settings[static_cast<size_t>(i)]);
+			if(text != Text::toT(helpOf(i, count)))
+				throw std::runtime_error("The tooltip of setting " + std::to_string(i) + " shows: " + Text::fromT(text).substr(0, 60));
+		}
+	}
+
+	RECT bounds {};
+	GetWindowRect(dialog, &bounds);
+	const auto one = shownSize(tip, dialog, tipText(tip, dialog, settings.front()));
+	const auto many = shownSize(tip, dialog, tipText(tip, dialog, settings.back()));
+	if(one.cy <= 0 || many.cy <= one.cy * 2 || many.cx > bounds.right - bounds.left)
+		throw std::runtime_error("A long help is not wrapped to the width of the dialog: " + std::to_string(many.cx) + "x" +
+			std::to_string(many.cy) + ", a short one is " + std::to_string(one.cx) + "x" + std::to_string(one.cy));
+}
+
 void settingsDialog(dwt::Window* window, int count) {
 	PluginSettingsDlg dialog(window, probe(count));
 	dialog.create(dwt::ModalDialog::Seed(dwt::Point(460, 0)));
 
 	std::vector<HWND> children;
 	EnumChildWindows(dialog.handle(), collect, reinterpret_cast<LPARAM>(&children));
+	std::vector<HWND> settings;
 	HWND scroller = nullptr, ok = nullptr, cancel = nullptr, first = nullptr, last = nullptr;
 	for(auto child : children) {
 		if(dwt::hwnd_cast<dwt::ScrolledContainer*>(child)) scroller = child;
@@ -83,8 +153,11 @@ void settingsDialog(dwt::Window* window, int count) {
 		if(GetDlgCtrlID(child) == IDCANCEL) cancel = child;
 		if(!first && dwt::hwnd_cast<dwt::CheckBox*>(child)) first = child;
 		if(dwt::hwnd_cast<dwt::TextBox*>(child)) last = child;
+		if(dwt::hwnd_cast<dwt::CheckBox*>(child) || dwt::hwnd_cast<dwt::TextBox*>(child)) settings.push_back(child);
 	}
 	check(scroller && ok && cancel && first && last, "The settings dialog lacks its scroller, its buttons or its fields");
+
+	tooltips(dialog.handle(), settings, count);
 
 	RECT bounds {};
 	GetWindowRect(dialog.handle(), &bounds);
@@ -152,7 +225,7 @@ int dwtMain(dwt::Application&) {
 		PluginManager::deleteInstance();
 		SettingsManager::deleteInstance();
 		ResourceManager::deleteInstance();
-		std::puts("PASS: plugin settings dialog: fits on the screen, scrolls, keeps its buttons in sight, follows the focus");
+		std::puts("PASS: plugin settings dialog: fits on the screen, scrolls, keeps its buttons in sight, follows the focus, has a tooltip for every setting");
 		return 0;
 	} catch(const std::exception& e) {
 		std::fprintf(stderr, "FAIL: %s\n", e.what());

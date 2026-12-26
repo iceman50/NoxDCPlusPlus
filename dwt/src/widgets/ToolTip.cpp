@@ -61,8 +61,10 @@ void ToolTip::setText(const tstring& text_) {
 }
 
 void ToolTip::setText(Widget* widget, const tstring& newText) {
-	text = newText;
-	setTool(widget, [this](tstring& ret) { ret = text; });
+	// The control keeps a copy of the text with each tool, so one tooltip can serve many widgets. A tool added twice
+	// would keep showing its first text.
+	removeTool(widget);
+	addTool(widget, const_cast<LPTSTR>(newText.c_str()));
 }
 
 void ToolTip::addTool(Widget* widget, LPTSTR textPtr) {

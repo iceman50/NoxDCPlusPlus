@@ -90,6 +90,8 @@ bool PluginSettingsDlg::handleInitDialog() {
 	rows->setSpacing(grid->getSpacing());
 
 	auto tip = addChild(dwt::ToolTip::Seed());
+	// A long help takes several lines instead of running off the screen.
+	tip->setMaxTipWidth(static_cast<int>(width * dwt::util::dpiFactor()) * 9 / 10);
 	onDestroy([tip] { tip->close(); });
 
 	fields.reserve(plugin.settings.size());
