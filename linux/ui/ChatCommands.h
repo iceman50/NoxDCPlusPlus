@@ -44,6 +44,9 @@ CommandResult check(const QString& line, const QString& hubUrl);
 /** What /help says: every command with its description, or only the commands. */
 QString descriptiveCommands();
 QString briefCommands();
+/** The end of what /help says: a section with the commands of the plugins that run, each with its plugin and its help text, or
+ * only the commands. Empty when there are none. */
+QString pluginCommands(bool brief);
 
 /** Splits a line "/cmd params" into "cmd" and "params". */
 void split(const QString& line, QString& command, QString& parameter);

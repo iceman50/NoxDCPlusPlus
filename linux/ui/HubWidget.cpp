@@ -675,7 +675,8 @@ void HubWidget::command(const QString& line) {
 			note(ChatLine::Status, tr("Keyboard commands:") + QLatin1Char('\n') + ChatCommands::briefCommands()
 				+ QStringLiteral(", /join <hub-ip>, /showjoins, /favshowjoins, /close, /userlist, /conn[ection], /fav[orite], /removefav[orite], /info, "
 					"/pm <user> [message], /getlist <user>, /ignore <user>, /unignore <user>, /log <status, system, downloads, uploads>, /topic, "
-					"/rtf <message>, /bbs, /reconnect, /disconnect"));
+					"/rtf <message>, /bbs, /reconnect, /disconnect")
+				+ ChatCommands::pluginCommands(true));
 		} else {
 			note(ChatLine::Status, tr("Keyboard commands:") + QLatin1Char('\n') + ChatCommands::descriptiveCommands()
 				+ QStringLiteral("\n/join <hub-ip>\n\t") + tr("Joins <hub-ip>. See also Open new window when using /join.")
@@ -693,7 +694,8 @@ void HubWidget::command(const QString& line) {
 				+ QStringLiteral("\n/rtf <message>\n\t") + tr("Sends CommonMark rich text when this hub has negotiated ADC RTF0. Attachments and inline media must use ADC magnet URIs.")
 				+ QStringLiteral("\n/bbs [help|<board>|read|post|reply|withdraw|subscribe|leave]\n\t") + tr("Lists and interacts with durable ADC BBS0 bulletin boards. Use /bbs help for syntax.")
 				+ QStringLiteral("\n/reconnect, /rc\n\t") + tr("Connects to the hub again.")
-				+ QStringLiteral("\n/disconnect\n\t") + tr("Leaves the hub."));
+				+ QStringLiteral("\n/disconnect\n\t") + tr("Leaves the hub.")
+				+ ChatCommands::pluginCommands(false));
 		}
 	} else if(is("bbs")) {
 		bbs->command(param);

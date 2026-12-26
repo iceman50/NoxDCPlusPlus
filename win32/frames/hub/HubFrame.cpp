@@ -786,7 +786,8 @@ void HubFrame::enterImpl(const tstring& s) {
 						_T(", /join <hub-ip>, /showjoins, /favshowjoins, /close, /userlist, ")
 						_T("/conn[ection], /fav[orite], /removefav[orite], /info, ")
 						_T("/pm <user> [message], /getlist <user>, /ignore <user>, /unignore <user>, ")
-						_T("/log <status, system, downloads, uploads>, /rtf <message>, /bbs, /topic")
+						_T("/log <status, system, downloads, uploads>, /rtf <message>, /bbs, /topic") +
+						ChatCommands::getPluginCommands(true)
 					   );
 			}
 			else
@@ -824,6 +825,7 @@ void HubFrame::enterImpl(const tstring& s) {
 						+ _T("\r\n\t") + T_("Sends CommonMark rich text when this hub has negotiated ADC RTF0. Attachments and inline media must use ADC magnet URIs.")
 						+ _T("\r\n") _T("/bbs [help|<board>|read|post|reply|withdraw|subscribe|leave]")
 						+ _T("\r\n\t") + T_("Lists and interacts with durable ADC BBS0 bulletin boards. Use /bbs help for syntax.")
+						+ ChatCommands::getPluginCommands(false)
 
 					);
 			}

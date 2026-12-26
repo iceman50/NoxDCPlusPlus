@@ -7312,6 +7312,47 @@ void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, 
 	hub->submit(QStringLiteral("!part Plugger"));
 	waitFor([&] { return hub->users()->findByNick(QStringLiteral("Plugger")) == nullptr; }, 10000);
 
+	// /help ends with the commands of the plugins, in a hub and in a private chat.
+	{
+		const auto run = [](dcapi2_session*, void*, const dcapi2_command_ctx*) { };
+		dcapi2_id described = 0, bare = 0;
+		const auto first = api->register_command(session, str("zebraprobe"), str("First <line>\nSecond line"), run, nullptr, &described);
+		const auto second = api->register_command(session, str("appleprobe"), str(""), run, nullptr, &bare);
+		report.check(QStringLiteral("plugins: a plugin adds chat commands"), first == DCAPI2_OK && second == DCAPI2_OK);
+		const auto* bot = hub->users()->findByNick(QStringLiteral("FakeBot"));
+		PmWidget* chat = bot ? window->openPrivate(bot->cid, hub->url(), bot->nick) : nullptr;
+		const auto inHub = [&](const char* line) {
+			hub->clearChat();
+			hub->submit(QString::fromLatin1(line));
+			settle();
+			return hub->chatText().trimmed();
+		};
+		const auto inPrivate = [&](const char* line) {
+			chat->submit(QString::fromLatin1(line));
+			settle();
+			return chat->chatText().trimmed();
+		};
+		const auto full = QStringLiteral("\n\nPlugins:\n\n/appleprobe (Smoke probe)\n/zebraprobe (Smoke probe)\n\tFirst <line>\n\tSecond line");
+		const auto brief = QStringLiteral("\nPlugins:\n/appleprobe, /zebraprobe");
+		auto said = inHub("/help");
+		report.check(QStringLiteral("plugins: /help in a hub ends with a section of the plugins' commands, with their help"),
+			said.endsWith(full) && said.contains(QStringLiteral("/join <hub-ip>")), said.right(300));
+		said = inHub("/help brief");
+		report.check(QStringLiteral("plugins: and /help brief with their names"), said.endsWith(brief) && said.contains(QStringLiteral("/reconnect, /disconnect")), said.right(300));
+		report.check(QStringLiteral("plugins: so does /help in a private chat"), chat && inPrivate("/help").endsWith(full), chat ? chat->chatText().right(300) : QStringLiteral("no chat"));
+		report.check(QStringLiteral("plugins: and its /help brief"), chat && inPrivate("/help brief").endsWith(brief), chat ? chat->chatText().right(300) : QString());
+		if(chat) {
+			chat->submit(QStringLiteral("/close"));
+			settle();
+		}
+		api->unregister_command(session, described);
+		api->unregister_command(session, bare);
+		said = inHub("/help");
+		report.check(QStringLiteral("plugins: without commands of plugins /help has no section for them"),
+			!said.contains(QStringLiteral("Plugins:")) && said.contains(QStringLiteral("/disconnect")), said.right(300));
+		hub->clearChat();
+	}
+
 	// A log tab: opened by the plugin without taking the focus, in the order of the lines, closed by the plugin.
 	dcapi2_id view = 0;
 	const auto opened = ui->log_open(session, str("Trace"), &view);
@@ -7599,6 +7640,9 @@ void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, 
 	hub->submit(QStringLiteral("/hello Qt"));
 	report.check(QStringLiteral("plugins: its chat command /hello runs, and answers in the hub's chat"),
 		waitFor([&] { return hub->chatText().contains(QStringLiteral("Hello! Qt")); }, 5000), hub->chatText().right(300));
+	hub->submit(QStringLiteral("/help"));
+	report.check(QStringLiteral("plugins: and /help lists it with its help"),
+		waitFor([&] { return hub->chatText().trimmed().endsWith(QStringLiteral("Plugins:\n\n/hello (Hello)\n\tSay hello (give a name to greet someone)")); }, 5000), hub->chatText().right(300));
 
 	// The settings dialog of the example, with the values it has.
 	{

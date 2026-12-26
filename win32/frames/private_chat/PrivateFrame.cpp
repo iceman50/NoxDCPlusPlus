@@ -1229,7 +1229,8 @@ void PrivateFrame::enterImpl(const tstring& s) {
 			{
 				addChat(T_("*** Keyboard commands:") + _T("\r\n") +
 						ChatCommands::commands +
-						_T(", /direct, /encrypted, /outbox, /rtf <message>, /getlist, /grant, /close, /favorite, /ignore, /unignore, /log <system, downloads, uploads>, /lastmessage")
+						_T(", /direct, /encrypted, /outbox, /rtf <message>, /getlist, /grant, /close, /favorite, /ignore, /unignore, /log <system, downloads, uploads>, /lastmessage") +
+						ChatCommands::getPluginCommands(true)
 						);
 			}
 			else
@@ -1254,6 +1255,7 @@ void PrivateFrame::enterImpl(const tstring& s) {
 						+ _T("\r\n\t") + T_("Adds a user matching definition (or modifies an existing one, if possible) to stop ignoring chat messages from the current user.")
 						+ _T("\r\n") _T("/lastmessage")
 						+ _T("\r\n\t") + T_("Lists the date and time when the last message was sent or received.")
+						+ ChatCommands::getPluginCommands(false)
 						);
 			}
 

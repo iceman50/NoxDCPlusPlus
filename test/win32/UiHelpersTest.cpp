@@ -39,6 +39,7 @@
 #include <dcpp/search/SearchManager.h>
 #include <dcpp/share/ShareManager.h>
 #include <dcpp/transfer/upload/UploadManager.h>
+#include <test/dcpp/pluginprobe.h>
 #include <cstdio>
 #include <stdexcept>
 
@@ -52,6 +53,30 @@ void check(bool condition, const char* message) {
 BOOL CALLBACK collectLimitControls(HWND hwnd, LPARAM data) {
 	reinterpret_cast<std::vector<HWND>*>(data)->push_back(hwnd);
 	return TRUE;
+}
+
+/** /help ends with the commands of the plugins that run, each with its plugin and its help text. */
+void pluginCommands() {
+	PluginManager::newInstance();
+	check(ChatCommands::getPluginCommands(false).empty() && ChatCommands::getPluginCommands(true).empty(),
+		"/help has a section for plugins although no plugin has a command");
+	{
+		PluginProbe probe(0);
+		probe.start();
+		const auto run = [](dcapi2_session*, void*, const dcapi2_command_ctx*) { };
+		dcapi2_id first = 0, second = 0;
+		check(probe.host->register_command(probe.session, PluginProbe::str("zebra"), PluginProbe::str("First line\nSecond line"), run, nullptr, &first) == DCAPI2_OK &&
+			probe.host->register_command(probe.session, PluginProbe::str("apple"), PluginProbe::str(""), run, nullptr, &second) == DCAPI2_OK,
+			"The commands of the test plugin were not accepted");
+		const dwt::tstring heading = T_("*** Plugins:");
+		check(ChatCommands::getPluginCommands(false) == L"\r\n\r\n" + heading +
+			L"\r\n\r\n/apple (Probe)\r\n/zebra (Probe)\r\n\tFirst line\r\n\tSecond line", "The commands of plugins are not described in /help");
+		check(ChatCommands::getPluginCommands(true) == L"\r\n" + heading + L"\r\n/apple, /zebra", "The commands of plugins are not in /help brief");
+		probe.host->unregister_command(probe.session, second);
+		check(ChatCommands::getPluginCommands(true) == L"\r\n" + heading + L"\r\n/zebra", "/help lists a command that the plugin took away");
+	}
+	check(ChatCommands::getPluginCommands(false).empty(), "/help lists the commands of a plugin that has stopped");
+	PluginManager::deleteInstance();
 }
 
 void downloadToFolder() {
@@ -310,6 +335,7 @@ void chatAndLinks() {
 		"Action command parsing changed");
 	check(ChatCommands::commands.find(L"/help [brief]") != dwt::tstring::npos &&
 		ChatCommands::getDescriptiveCommands().find(L"/help") != dwt::tstring::npos, "Command help list changed");
+	pluginCommands();
 	std::string path = "Downloaded <C:\\share\\folder\\file.txt>";
 	ChatText::reducePaths(path);
 	check(path == "Downloaded ...\\folder\\file.txt", "Chat path shortening changed");

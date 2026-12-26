@@ -36,6 +36,7 @@
 #include <dcpp/core/version.h>
 #include <dcpp/events/LogManager.h>
 #include <dcpp/hash/HashManager.h>
+#include <dcpp/plugins/PluginManager.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/share/ShareManager.h>
 #include <dcpp/util/StatsTemplate.h>
@@ -344,6 +345,28 @@ QString briefCommands() {
 		"/refresh, /me <msg>, /slots #, /dslots #, /search <string>, /clear [lines to keep], /dc++, /away <msg>, /back, /lock, "
 		"/d <searchstring>, /g <searchstring>, /imdb <imdbquery>, /rebuild, /log [type], /help [brief], /u <url>, /f <string>, "
 		"/download [#], /upload [#], /close, /a[bout][:]c[onfig]");
+}
+
+QString pluginCommands(bool brief) {
+	QString text;
+	for(const auto& command : dcpp::PluginManager::getInstance()->commandList()) {
+		const QString name = QLatin1Char('/') + qs(command.name);
+		if(brief) {
+			text += (text.isEmpty() ? QString() : QStringLiteral(", ")) + name;
+			continue;
+		}
+		text += QLatin1Char('\n') + name + QStringLiteral(" (") + qs(command.owner) + QLatin1Char(')');
+		if(!command.help.empty()) {
+			// The plugin wrote this text: it may have several lines.
+			QString help = qs(command.help);
+			help.replace(QLatin1String("\r\n"), QLatin1String("\n")).replace(QLatin1Char('\r'), QLatin1Char('\n'));
+			text += QStringLiteral("\n\t") + help.replace(QLatin1Char('\n'), QLatin1String("\n\t"));
+		}
+	}
+	if(text.isEmpty()) {
+		return text;
+	}
+	return (brief ? QStringLiteral("\n") : QStringLiteral("\n\n")) + QCoreApplication::translate("ChatCommands", "Plugins:") + QLatin1Char('\n') + text;
 }
 
 } // namespace ChatCommands

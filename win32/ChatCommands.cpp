@@ -28,6 +28,7 @@
 #include <dcpp/connection/ThrottleManager.h>
 #include <dcpp/hash/HashManager.h>
 #include <dcpp/events/LogManager.h>
+#include <dcpp/plugins/PluginManager.h>
 #include <dcpp/core/version.h>
 #include <win32/frames/search/SearchFrame.h>
 #include <win32/frames/settings/ACFrame.h>
@@ -194,6 +195,30 @@ tstring getDescriptiveCommands() {
 	}
 
 	return ret;
+}
+
+tstring getPluginCommands(bool brief) {
+	tstring ret;
+
+	for(const auto& command: PluginManager::getInstance()->commandList()) {
+		const auto name = _T("/") + Text::toT(command.name);
+		if(brief) {
+			ret += (ret.empty() ? _T("") : _T(", ")) + name;
+			continue;
+		}
+		ret += _T("\r\n") + name + _T(" (") + Text::toT(command.owner) + _T(")");
+		if(!command.help.empty()) {
+			// The plugin wrote this text: it may have several lines.
+			auto help = Text::toDOS(Text::toT(command.help));
+			Util::replace(_T("\r\n"), _T("\r\n\t"), help);
+			ret += _T("\r\n\t") + help;
+		}
+	}
+
+	if(ret.empty()) {
+		return ret;
+	}
+	return (brief ? _T("\r\n") : _T("\r\n\r\n")) + tstring(T_("*** Plugins:")) + _T("\r\n") + ret;
 }
 
 tstring

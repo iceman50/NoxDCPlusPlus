@@ -474,7 +474,8 @@ void PmWidget::onReturn() {
 			note(ChatLine::Status, tr("Last message occured %1").arg(qs(dcpp::Util::getTimeString(static_cast<time_t>(lastMessageTime), "%c"))));
 			return;
 		} else if(is("help")) {
-			note(ChatLine::Status, tr("Keyboard commands:") + QLatin1Char('\n') + (param.compare(QLatin1String("brief"), Qt::CaseInsensitive) == 0
+			const bool brief = param.compare(QLatin1String("brief"), Qt::CaseInsensitive) == 0;
+			note(ChatLine::Status, tr("Keyboard commands:") + QLatin1Char('\n') + (brief
 				? ChatCommands::briefCommands() + tr(", /direct, /encrypted, /outbox, /rtf <message>, /getlist, /grant, /close, /favorite, /ignore, /unignore, /log <system, downloads, uploads>, /lastmessage")
 				: ChatCommands::descriptiveCommands() + QLatin1Char('\n') + tr("/direct\n/encrypted\n\tStarts a direct encrypted communication channel to avoid spying on your private messages.\n"
 					"/rtf <message>\n\tSends a CommonMark ADC RTF0 message only when the active route and recipient support it. Unsupported messages are left unsent. Attachments and inline media must use an ADC magnet URI containing a TTH and exact size, and the matching file must be available in the share exposed to that hub.\n"
@@ -484,7 +485,8 @@ void PmWidget::onReturn() {
 					"/favorite\n/fav\n\tAdds the current user to the list of Favorite Users.\n"
 					"/ignore\n\tAdds a user matching definition (or modifies an existing one, if possible) to ignore chat messages from the current user.\n"
 					"/unignore\n\tAdds a user matching definition (or modifies an existing one, if possible) to stop ignoring chat messages from the current user.\n"
-					"/lastmessage\n\tLists the date and time when the last message was sent or received.")));
+					"/lastmessage\n\tLists the date and time when the last message was sent or received."))
+				+ ChatCommands::pluginCommands(brief));
 			return;
 		} else if(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::SEND_UNKNOWN_COMMANDS)) {
 			text = line;

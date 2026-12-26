@@ -23,6 +23,9 @@
 namespace ChatCommands {
 extern dwt::tstring commands;
 dwt::tstring getDescriptiveCommands();
+/** The end of what /help says: a section with the commands of the plugins that run, each with its plugin and its help text, or
+ * only the commands. Empty when there are none. */
+dwt::tstring getPluginCommands(bool brief);
 /** Handles a command that is the same in every chat. `richText` is set when `message` is Markdown that must be
  * sent as RTF0 (/stats rtf); the caller has to check that its route supports it before sending. `hubUrl` is the
  * hub of the chat, which is where /search searches; all hubs are searched when it is empty. */
