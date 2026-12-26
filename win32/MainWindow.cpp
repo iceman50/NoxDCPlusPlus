@@ -980,6 +980,14 @@ void MainWindow::addPluginCommands(Menu* menu) {
 
 		sub->appendSeparator();
 		sub->appendItem(T_("Settings..."), [this, uuid] { PluginActions::configure(uuid, this); }, nullptr, !plugin.settings.empty());
+		const auto logs = PluginUiWin::logsOf(uuid);
+		if(logs.empty())
+			sub->appendItem(T_("Show log"), [] { }, nullptr, false);
+		for(const auto& log: logs) {
+			const auto id = log.first;
+			sub->appendItem(logs.size() == 1 ? T_("Show log") : escapeMenu(str(TF_("Show log: %1%") % Text::toT(log.second))),
+				[id] { PluginUiWin::showLog(id); });
+		}
 
 		if(running && std::any_of(items.begin(), items.end(), [&uuid](const PluginMenuItem& item) { return item.owner == uuid; })) {
 			sub->appendSeparator();

@@ -18,7 +18,6 @@
 #include "stdafx.h"
 #include <dcpp/util/Util.h>
 #include <dcpp/util/text/Text.h>
-#include <dcpp/plugins/dcapi2.h>
 #include <win32/util/ControlSeeds.h>
 #include <win32/util/LinkActions.h>
 #include <win32/plugins/PluginUiWin.h>
@@ -36,12 +35,12 @@ const int highMark = 256 * 1024;
 const int lowMark = 192 * 1024;
 }
 
-PluginLogFrame* PluginLogFrame::openWindow(TabViewPtr parent, uint64_t viewId, const string& owner, const string& title) {
-	return new PluginLogFrame(parent, viewId, owner, title);
+PluginLogFrame* PluginLogFrame::openWindow(TabViewPtr parent, uint64_t viewId, const dcpp::PluginLogs::Log& log) {
+	return new PluginLogFrame(parent, viewId, log);
 }
 
-PluginLogFrame::PluginLogFrame(TabViewPtr parent, uint64_t viewId, const string& owner, const string& title) :
-BaseType(parent, Text::toT(owner + ": " + title), IDH_TEXT_VIEWER, IDI_PLUGINS),
+PluginLogFrame::PluginLogFrame(TabViewPtr parent, uint64_t viewId, const dcpp::PluginLogs::Log& log) :
+BaseType(parent, Text::toT(log.ownerName + ": " + log.title), IDH_TEXT_VIEWER, IDI_PLUGINS),
 grid(0),
 pad(0),
 viewId(viewId)
@@ -62,9 +61,20 @@ viewId(viewId)
 	}
 
 	initStatus();
-	status->setText(STATUS_STATUS, Text::toT(owner));
+	status->setText(STATUS_STATUS, Text::toT(log.ownerName));
 
 	layout();
+
+	if(!log.lines.empty()) {
+		string text;
+		for(const auto& line: log.lines) {
+			if(!text.empty())
+				text += "\r\n";
+			text += line;
+		}
+		pad->setText(Text::toT(text));
+		pad->scrollToBottom();
+	}
 }
 
 PluginLogFrame::~PluginLogFrame() {
@@ -87,20 +97,13 @@ bool PluginLogFrame::handleMenu(dwt::ScreenCoordinate pt) {
 	return true;
 }
 
-void PluginLogFrame::append(int severity, const string& line) {
-	const char* level = "";
-	switch(severity) {
-	case DCAPI2_SEV_WARNING: level = "Warning: "; break;
-	case DCAPI2_SEV_ERROR: level = "Error: "; break;
-	default: break;
-	}
-
+void PluginLogFrame::append(const string& line) {
 	// Stay at the end while the reader is at the end; leave the view alone for someone who scrolled up.
 	SCROLLINFO info { sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS };
 	const bool atEnd = !::GetScrollInfo(pad->handle(), SB_VERT, &info) ||
 		info.nPos + static_cast<int>(info.nPage) >= info.nMax;
 
-	tstring text = Text::toT("[" + Util::getShortTimeString() + "] " + level + line);
+	tstring text = Text::toT(line);
 	if(pad->length() > 0)
 		text.insert(0, _T("\r\n"));
 

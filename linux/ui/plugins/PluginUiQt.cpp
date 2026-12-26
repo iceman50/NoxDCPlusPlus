@@ -33,6 +33,7 @@
 #include <QObject>
 
 #include <dcpp/core/version.h>
+#include <dcpp/plugins/PluginLogs.h>
 #include <dcpp/plugins/PluginManager.h>
 #include <dcpp/plugins/dcapi2.h>
 #include <dcpp/util/Util.h>
@@ -46,7 +47,9 @@ namespace {
 std::atomic<bool> active { false };            // the interface can be used
 std::atomic<MainWindow*> window { nullptr };   // set once the window exists, cleared when it goes
 std::atomic<QObject*> relay { nullptr };       // lives on the interface thread; what plugins ask for arrives through it
-std::map<quint64, PluginLogFrame*> logFrames;  // the interface thread only
+// The interface thread only: the logs plugins have open, and the tabs of those that the user did not close.
+PluginLogs logs { static_cast<size_t>(PluginLogFrame::maxLines), 0 };
+std::map<quint64, PluginLogFrame*> logFrames;
 
 // What plugins ask for while the program starts, before the main window exists (a plugin may open a log in its start
 // function): it is kept and done once the window is there.
@@ -150,6 +153,7 @@ void PluginUiQt::detach() {
 		pending.clear();
 	}
 	logFrames.clear();
+	logs.clear();
 }
 
 void PluginUiQt::logFrameGone(quint64 viewId) {
@@ -159,6 +163,22 @@ void PluginUiQt::logFrameGone(quint64 viewId) {
 Frame* PluginUiQt::logFrame(quint64 viewId) {
 	const auto found = logFrames.find(viewId);
 	return found == logFrames.end() ? nullptr : found->second;
+}
+
+std::vector<std::pair<uint64_t, std::string>> PluginUiQt::logsOf(const std::string& uuid) {
+	return logs.of(uuid);
+}
+
+void PluginUiQt::showLog(quint64 viewId) {
+	const auto* log = logs.find(viewId);
+	if(!log || !window.load()) {
+		return;
+	}
+	if(auto* frame = logFrame(viewId)) {
+		window.load()->openFrame(frame->frameId());
+		return;
+	}
+	logFrames[viewId] = window.load()->openPluginLog(viewId, *log, true);
 }
 
 void PluginUiQt::pluginsChanged() {
@@ -173,28 +193,27 @@ void PluginUiQt::playSound(const std::string& file) {
 	toInterface([file] { notifications::playSound(qs(file)); });
 }
 
-void PluginUiQt::openLog(uint64_t id, const std::string& owner, const std::string& title) {
-	toInterface([id, owner, title] {
-		if(logFrames.count(id)) {
-			return;
-		}
-		if(auto* frame = qobject_cast<PluginLogFrame*>(window.load()->openPluginLog(id, qs(owner), qs(title)))) {
-			logFrames[id] = frame;
+void PluginUiQt::openLog(uint64_t id, const std::string& owner, const std::string& ownerName, const std::string& title) {
+	toInterface([id, owner, ownerName, title] {
+		if(logs.open(id, owner, ownerName, title)) {
+			logFrames[id] = window.load()->openPluginLog(id, *logs.find(id), false);
 		}
 	});
 }
 
 void PluginUiQt::appendLog(uint64_t id, int severity, const std::string& line) {
 	toInterface([id, severity, line] {
+		const auto* shown = logs.append(id, severity, line);
 		const auto frame = logFrames.find(id);
-		if(frame != logFrames.end()) {
-			frame->second->append(severity, qs(line));
+		if(shown && frame != logFrames.end()) {
+			frame->second->append(qs(*shown));
 		}
 	});
 }
 
 void PluginUiQt::closeLog(uint64_t id) {
 	toInterface([id] {
+		logs.close(id);
 		const auto frame = logFrames.find(id);
 		if(frame != logFrames.end()) {
 			auto* page = frame->second;

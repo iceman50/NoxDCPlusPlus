@@ -20,17 +20,12 @@
 #include <QScrollBar>
 #include <QVBoxLayout>
 
-#include <dcpp/plugins/dcapi2.h>
-#include <dcpp/util/Util.h>
-
 namespace nox {
 
-const int PluginLogFrame::maxLines = 5000;
-
-PluginLogFrame::PluginLogFrame(quint64 viewId, const QString& owner, const QString& title, QWidget* parent) :
+PluginLogFrame::PluginLogFrame(quint64 viewId, const dcpp::PluginLogs::Log& log, QWidget* parent) :
 	Frame(QStringLiteral("PluginLog:%1").arg(viewId), parent), id(viewId)
 {
-	setTitle(owner + QStringLiteral(": ") + title);
+	setTitle(qs(log.ownerName) + QStringLiteral(": ") + qs(log.title));
 	setIcon(resIcon("Plugins"));
 	setHelpId("IDH_TEXT_VIEWER");
 
@@ -45,25 +40,22 @@ PluginLogFrame::PluginLogFrame(quint64 viewId, const QString& owner, const QStri
 	pad->setLineWrapMode(QPlainTextEdit::WidgetWidth);
 	setHelp(pad, "IDH_TEXT_VIEWER");
 	outer->addWidget(pad, 1);
+
+	for(const auto& line : log.lines) {
+		append(qs(line));
+	}
 }
 
 PluginLogFrame::~PluginLogFrame() {
 	PluginUiQt::logFrameGone(id);
 }
 
-void PluginLogFrame::append(int severity, const QString& line) {
-	const char* level = "";
-	switch(severity) {
-	case DCAPI2_SEV_WARNING: level = "Warning: "; break;
-	case DCAPI2_SEV_ERROR: level = "Error: "; break;
-	default: break;
-	}
-
+void PluginLogFrame::append(const QString& line) {
 	// Stay at the end while the reader is at the end; leave the view alone for someone who scrolled up.
 	auto* bar = pad->verticalScrollBar();
 	const bool atEnd = bar->value() >= bar->maximum() - 2;
 
-	pad->appendPlainText(QStringLiteral("[") + qs(dcpp::Util::getShortTimeString()) + QStringLiteral("] ") + QLatin1String(level) + line);
+	pad->appendPlainText(line);
 
 	if(atEnd) {
 		bar->setValue(bar->maximum());

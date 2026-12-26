@@ -7265,11 +7265,12 @@ void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, 
 	const auto openPluginsMenu = [&] { Q_EMIT pluginsMenu->aboutToShow(); };
 	openPluginsMenu();
 	auto* mine = submenuNamed(pluginsMenu, QStringLiteral("Smoke probe"));
-	report.check(QStringLiteral("plugins: the Plugins menu has a submenu for the plugin: Enable, Disable, Settings... and its own items"),
-		mine && actionTexts(mine) == QStringList({ QStringLiteral("Enable"), QStringLiteral("Disable"), QString(), QStringLiteral("Settings..."), QString(),
-			QStringLiteral("Probe: say it") }), mine ? actionTexts(mine).join(QLatin1Char('|')) : actionTexts(pluginsMenu).join(QLatin1Char('|')));
-	report.check(QStringLiteral("plugins: for a plugin that runs, Disable is open and Enable is not, and it declared no settings"),
-		mine && !enabled(mine, QStringLiteral("Enable")) && enabled(mine, QStringLiteral("Disable")) && !enabled(mine, QStringLiteral("Settings...")));
+	report.check(QStringLiteral("plugins: the Plugins menu has a submenu for the plugin: Enable, Disable, Settings..., Show log and its own items"),
+		mine && actionTexts(mine) == QStringList({ QStringLiteral("Enable"), QStringLiteral("Disable"), QString(), QStringLiteral("Settings..."),
+			QStringLiteral("Show log"), QString(), QStringLiteral("Probe: say it") }), mine ? actionTexts(mine).join(QLatin1Char('|')) : actionTexts(pluginsMenu).join(QLatin1Char('|')));
+	report.check(QStringLiteral("plugins: for a plugin that runs, Disable is open and Enable is not, and it declared no settings and has no log"),
+		mine && !enabled(mine, QStringLiteral("Enable")) && enabled(mine, QStringLiteral("Disable")) && !enabled(mine, QStringLiteral("Settings...")) &&
+		!enabled(mine, QStringLiteral("Show log")));
 	if(auto* say = itemNamed(mine, QStringLiteral("Probe: say it"))) {
 		say->trigger();
 	}
@@ -7382,17 +7383,69 @@ void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, 
 	}, 5000);
 	report.check(QStringLiteral("plugins: the plugin closes its tab"), logGuard.isNull() && PluginUiQt::logFrame(view) == nullptr && tabIndex(QStringLiteral("Smoke probe: Trace")) < 0);
 
-	// A tab the user closes: what the plugin writes to it afterwards is dropped.
+	// A tab the user closes: the log goes on, and the Plugins menu shows it again.
 	dcapi2_id second = 0;
 	ui->log_open(session, str("Second"), &second);
 	waitFor([&] { return PluginUiQt::logFrame(second) != nullptr; }, 5000);
 	if(auto* tab = PluginUiQt::logFrame(second)) {
 		closeFrameTab(window, tab);
 	}
-	report.check(QStringLiteral("plugins: a tab the user closes is gone, and the plugin can go on writing to it, to no effect"),
+	report.check(QStringLiteral("plugins: a tab the user closes is gone, and the plugin can go on writing to its log"),
 		PluginUiQt::logFrame(second) == nullptr && ui->log_append(session, second, DCAPI2_SEV_INFO, str("late")) == DCAPI2_OK);
 	settle();
 	report.check(QStringLiteral("plugins: and what it wrote does not bring the tab back"), PluginUiQt::logFrame(second) == nullptr && tabIndex(QStringLiteral("Smoke probe: Second")) < 0);
+	{
+		auto* before = tabsOf(window)->currentWidget();
+		const auto probeMenu = [&] {
+			openPluginsMenu();
+			return submenuNamed(pluginsMenu, QStringLiteral("Smoke probe"));
+		};
+		const auto secondText = [&] {
+			auto* tab = qobject_cast<PluginLogFrame*>(PluginUiQt::logFrame(second));
+			return tab ? tab->text() : QStringLiteral("no tab");
+		};
+		if(auto* show = itemNamed(probeMenu(), QStringLiteral("Show log")); show && show->isEnabled()) {
+			show->trigger();
+		}
+		report.check(QStringLiteral("plugins: Show log in the menu of the plugin opens the tab again and goes to it, with what was written meanwhile"),
+			PluginUiQt::logFrame(second) && tabsOf(window)->currentWidget() == PluginUiQt::logFrame(second) && secondText().endsWith(QStringLiteral("] late")) &&
+			tabIndex(QStringLiteral("Smoke probe: Second")) >= 0, secondText());
+		ui->log_append(session, second, DCAPI2_SEV_WARNING, str("later"));
+		report.check(QStringLiteral("plugins: and the plugin goes on writing to it"),
+			waitFor([&] { return secondText().endsWith(QStringLiteral("] Warning: later")); }, 5000) && secondText().count(QLatin1Char('\n')) == 1, secondText());
+
+		// With several logs each has an item; for a tab that is open it goes to the tab.
+		dcapi2_id third = 0;
+		ui->log_open(session, str("R & D"), &third);
+		waitFor([&] { return PluginUiQt::logFrame(third) != nullptr; }, 5000);
+		tabsOf(window)->setCurrentWidget(before);
+		const int tabsBefore = tabsOf(window)->count();
+		auto* several = probeMenu();
+		// (itemNamed leaves every ampersand out.)
+		auto* showThird = itemNamed(several, QStringLiteral("Show log: R  D"));
+		if(showThird) {
+			showThird->trigger();
+		}
+		report.check(QStringLiteral("plugins: a plugin with several logs has an item for each, which goes to the tab when it is open"),
+			itemNamed(several, QStringLiteral("Show log: Second")) && !itemNamed(several, QStringLiteral("Show log")) &&
+			showThird && showThird->text() == QStringLiteral("Show log: R && D") &&
+			tabsOf(window)->currentWidget() == PluginUiQt::logFrame(third) && tabsOf(window)->count() == tabsBefore,
+			several ? actionTexts(several).join(QLatin1Char('|')) : QStringLiteral("no menu"));
+
+		// A log the plugin closes while its tab is closed leaves the menu.
+		if(auto* tab = PluginUiQt::logFrame(third)) {
+			closeFrameTab(window, tab);
+		}
+		ui->log_close(session, third);
+		ui->log_close(session, second);
+		waitFor([&] { return PluginUiQt::logsOf(probeUuid).empty(); }, 5000);
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		auto* none = probeMenu();
+		report.check(QStringLiteral("plugins: without a log Show log is there but cannot be chosen, and the tabs are gone"),
+			itemNamed(none, QStringLiteral("Show log")) && !enabled(none, QStringLiteral("Show log")) && tabIndex(QStringLiteral("Smoke probe: Second")) < 0 &&
+			tabIndex(QStringLiteral("Smoke probe: R & D")) < 0, none ? actionTexts(none).join(QLatin1Char('|')) : QStringLiteral("no menu"));
+		tabsOf(window)->setCurrentWidget(before);
+	}
 
 	// A notice is a balloon of the notifications, with the plugin's name in the title.
 	const auto balloonsBefore = window->balloons().size();
@@ -7607,6 +7660,18 @@ void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, 
 	report.check(QStringLiteral("plugins: the submenu of the example has its settings open, and its own item"),
 		helloMenu && enabled(helloMenu, QStringLiteral("Settings...")) && !enabled(helloMenu, QStringLiteral("Enable")) && enabled(helloMenu, QStringLiteral("Disable")) &&
 		itemNamed(helloMenu, QStringLiteral("Hello: how much was said?")), helloMenu ? actionTexts(helloMenu).join(QLatin1Char('|')) : QString());
+	if(helloLog) {
+		const auto said = helloLog->text();
+		closeFrameTab(window, helloLog);
+		const bool gone = tabIndex(QStringLiteral("Hello: Hello")) < 0;
+		if(auto* show = itemNamed(helloMenu, QStringLiteral("Show log"))) {
+			show->trigger();
+		}
+		const int tab = tabIndex(QStringLiteral("Hello: Hello"));
+		helloLog = tab >= 0 ? qobject_cast<PluginLogFrame*>(tabsOf(window)->widget(tab)) : nullptr;
+		report.check(QStringLiteral("plugins: its log tab comes back from its submenu after it was closed, with its first line"),
+			gone && helloLog && helloLog->text().startsWith(said), helloLog ? helloLog->text() : QStringLiteral("no tab"));
+	}
 	if(auto* count = itemNamed(helloMenu, QStringLiteral("Hello: how much was said?"))) {
 		const auto before = window->balloons().size();
 		count->trigger();

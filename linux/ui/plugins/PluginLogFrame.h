@@ -7,12 +7,15 @@
  * (at your option) any later version.
  */
 
-// The log tab a plugin opens (win32/frames/plugin_log/PluginLogFrame; DCAPI2 log_open): lines with the time, in a view
-// that cannot be edited. It keeps the last lines only, and stays at the end while the reader is at the end.
+// The tab of a log a plugin opens (win32/frames/plugin_log/PluginLogFrame; DCAPI2 log_open): lines with the time, in a view
+// that cannot be edited. It keeps the last lines only, and stays at the end while the reader is at the end. The log goes on
+// when the user closes the tab, and the Plugins menu opens it again (PluginUiQt::showLog).
 
 #pragma once
 
 #include "frames/Frame.h"
+
+#include <dcpp/plugins/PluginLogs.h>
 
 class QPlainTextEdit;
 
@@ -23,15 +26,15 @@ class PluginLogFrame : public Frame {
 
 public:
 	/** The most lines the view keeps; the oldest go first. */
-	static const int maxLines;
+	static constexpr int maxLines = 5000;
 
-	/** `owner` is the name of the plugin, `title` what it called the view; the tab says "owner: title". */
-	PluginLogFrame(quint64 viewId, const QString& owner, const QString& title, QWidget* parent = nullptr);
+	/** The tab says "owner: title", and starts with the lines the log has already. */
+	PluginLogFrame(quint64 viewId, const dcpp::PluginLogs::Log& log, QWidget* parent = nullptr);
 	~PluginLogFrame() override;
 
 	quint64 viewId() const { return id; }
-	/** Adds a line (a DCAPI2_SEV_* severity says how it is marked). */
-	void append(int severity, const QString& line);
+	/** Adds a line, as it is shown. */
+	void append(const QString& line);
 	/** What the view shows. */
 	QString text() const;
 

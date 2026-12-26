@@ -1893,6 +1893,15 @@ void MainWindow::fillPluginMenu(QMenu* menu) {
 		sub->addAction(resIcon("BallRed"), tr("Disable"), this, [id] { PluginActions::disable(id); })->setEnabled(running || plugin.state == dcpp::PluginState::Starting);
 		sub->addSeparator();
 		sub->addAction(tr("Settings..."), this, [this, id] { PluginActions::configure(id, this); })->setEnabled(!plugin.settings.empty());
+		const auto logs = PluginUiQt::logsOf(uuid);
+		if(logs.empty()) {
+			sub->addAction(tr("Show log"))->setEnabled(false);
+		}
+		for(const auto& log : logs) {
+			const auto view = log.first;
+			sub->addAction(logs.size() == 1 ? tr("Show log") : tr("Show log: %1").arg(qs(log.second).replace(QLatin1Char('&'), QStringLiteral("&&"))),
+				this, [view] { PluginUiQt::showLog(view); });
+		}
 
 		if(running && std::any_of(items.begin(), items.end(), [&uuid](const dcpp::PluginMenuItem& item) { return item.owner == uuid; })) {
 			sub->addSeparator();
@@ -1901,9 +1910,9 @@ void MainWindow::fillPluginMenu(QMenu* menu) {
 	}
 }
 
-Frame* MainWindow::openPluginLog(quint64 id, const QString& owner, const QString& title) {
-	auto* frame = new PluginLogFrame(id, owner, title, tabs);
-	addFrame(frame, false);
+PluginLogFrame* MainWindow::openPluginLog(quint64 id, const dcpp::PluginLogs::Log& log, bool activate) {
+	auto* frame = new PluginLogFrame(id, log, tabs);
+	addFrame(frame, activate);
 	return frame;
 }
 

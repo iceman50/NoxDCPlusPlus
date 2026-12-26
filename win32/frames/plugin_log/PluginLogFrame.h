@@ -20,10 +20,13 @@
 
 #include <cstdint>
 
+#include <dcpp/plugins/PluginLogs.h>
+
 #include <win32/frames/MDIChildFrame.h>
 
-/** A read-only log tab that a plugin opened (log_open of the dcapi2.ui extension). It is not saved with the
-open windows: the plugin opens it again when it starts. */
+/** The tab of a log that a plugin opened (log_open of the dcapi2.ui extension), read-only. The log goes on when the
+user closes the tab, and the Plugins menu opens it again (PluginUiWin::showLog). It is not saved with the open
+windows: the plugin opens it again when it starts. */
 class PluginLogFrame : public MDIChildFrame<PluginLogFrame>
 {
 	typedef MDIChildFrame<PluginLogFrame> BaseType;
@@ -33,19 +36,21 @@ public:
 		STATUS_LAST
 	};
 
-	static PluginLogFrame* openWindow(TabViewPtr parent, uint64_t viewId, const string& owner, const string& title);
+	/** Does not take the focus. It starts with what the log says already. */
+	static PluginLogFrame* openWindow(TabViewPtr parent, uint64_t viewId, const dcpp::PluginLogs::Log& log);
 
-	/** Add a line (severity is DCAPI2_SEV_*). Keeps the newest part of a long log. */
-	void append(int severity, const string& line);
+	/** Add a line, as it is shown. Keeps the newest part of a long log. */
+	void append(const string& line);
 	/** The plugin closed the log. */
 	void closeFromPlugin();
 
 	uint64_t getViewId() const { return viewId; }
+	using BaseType::activate;
 
 private:
 	friend class MDIChildFrame<PluginLogFrame>;
 
-	PluginLogFrame(TabViewPtr parent, uint64_t viewId, const string& owner, const string& title);
+	PluginLogFrame(TabViewPtr parent, uint64_t viewId, const dcpp::PluginLogs::Log& log);
 	virtual ~PluginLogFrame();
 
 	void layout();

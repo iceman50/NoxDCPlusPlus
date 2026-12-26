@@ -15,6 +15,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <QString>
 
@@ -41,10 +43,14 @@ public:
 	/** The window is going away: what plugins ask for from now on is ignored. */
 	static void detach();
 
-	/** A log tab went (interface thread): what the plugin that opened it writes to it from now on is dropped. */
+	/** A log tab went (interface thread). The log goes on until the plugin closes it. */
 	static void logFrameGone(quint64 viewId);
 	/** The tab of a log of a plugin (for the self-test). */
 	static Frame* logFrame(quint64 viewId);
+	/** The logs a plugin (by UUID) has open: ID and title. Their tabs may be closed. */
+	static std::vector<std::pair<uint64_t, std::string>> logsOf(const std::string& uuid);
+	/** Shows the tab of a log and goes to it: opened again, with what the log says, when the user closed it. */
+	static void showLog(quint64 viewId);
 
 	/** Whether any plugin has items for a kind of menu (DCAPI2_MENU_*) now: cheap enough to ask before a menu looks up the
 	IDs it needs. */
@@ -59,7 +65,7 @@ public:
 	void pluginsChanged() override;
 	void notify(const std::string& title, const std::string& text) override;
 	void playSound(const std::string& file) override;
-	void openLog(uint64_t id, const std::string& owner, const std::string& title) override;
+	void openLog(uint64_t id, const std::string& owner, const std::string& ownerName, const std::string& title) override;
 	void appendLog(uint64_t id, int severity, const std::string& line) override;
 	void closeLog(uint64_t id) override;
 	bool connectHub(const std::string& url, const std::string& nick) override;

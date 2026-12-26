@@ -175,7 +175,7 @@ public:
 	void pluginsChanged() override { }
 	void notify(const string&, const string&) override { }
 	void playSound(const string&) override { }
-	void openLog(uint64_t, const string&, const string&) override { }
+	void openLog(uint64_t, const string&, const string&, const string&) override { }
 	void appendLog(uint64_t, int, const string&) override { }
 	void closeLog(uint64_t) override { }
 	bool post(std::function<void()>) override { return false; }

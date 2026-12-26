@@ -24,6 +24,8 @@ things the user does with plugins that the menu and the settings page share. */
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <dcpp/plugins/PluginUi.h>
 
@@ -41,6 +43,10 @@ public:
 
 	/** A log tab has been destroyed (interface thread). */
 	static void logFrameGone(uint64_t viewId);
+	/** The logs a plugin (by UUID) has open: ID and title. Their tabs may be closed. */
+	static std::vector<std::pair<uint64_t, std::string>> logsOf(const std::string& uuid);
+	/** Show the tab of a log and go to it: opened again, with what the log says, if the user closed it. */
+	static void showLog(uint64_t viewId);
 
 	/** Whether any plugin has items for a kind of menu now (cheap enough to ask before looking up the IDs a menu needs). */
 	static bool hasMenuItems(int kind);
@@ -54,7 +60,7 @@ public:
 	void pluginsChanged() override;
 	void notify(const std::string& title, const std::string& text) override;
 	void playSound(const std::string& file) override;
-	void openLog(uint64_t id, const std::string& owner, const std::string& title) override;
+	void openLog(uint64_t id, const std::string& owner, const std::string& ownerName, const std::string& title) override;
 	void appendLog(uint64_t id, int severity, const std::string& line) override;
 	void closeLog(uint64_t id) override;
 	bool connectHub(const std::string& url, const std::string& nick) override;

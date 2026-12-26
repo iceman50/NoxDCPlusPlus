@@ -1135,7 +1135,7 @@ dcapi2_status PluginHostApi::logOpen(dcapi2_session* s, dcapi2_str title, dcapi2
 			if(s->views.size() >= MaxViews) return DCAPI2_E_LIMIT;
 			s->views.push_back(id);
 		}
-		ui->openLog(id, s->name, name);
+		ui->openLog(id, s->uuid, s->name, name);
 		*view = id;
 		return DCAPI2_OK;
 	} catch(...) { return DCAPI2_E_FAIL; }

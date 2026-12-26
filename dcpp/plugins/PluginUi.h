@@ -37,8 +37,9 @@ public:
 	virtual void pluginsChanged() = 0;
 	virtual void notify(const string& title, const string& text) = 0;
 	virtual void playSound(const string& file) = 0;
-	/** A read-only log tab. */
-	virtual void openLog(uint64_t id, const string& owner, const string& title) = 0;
+	/** A read-only log tab. `owner` is the plugin's UUID. The log is there until closeLog, whatever the user does with the
+	tab (see PluginLogs). */
+	virtual void openLog(uint64_t id, const string& owner, const string& ownerName, const string& title) = 0;
 	virtual void appendLog(uint64_t id, int severity, const string& line) = 0;
 	virtual void closeLog(uint64_t id) = 0;
 	/** Open a hub window (what the user does with "connect"). False if the interface cannot. */

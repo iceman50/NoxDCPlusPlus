@@ -26,6 +26,7 @@
 #include <dcpp/core/header/format.h>
 #include <dcpp/core/io/File.h>
 #include <dcpp/core/version.h>
+#include <dcpp/plugins/PluginLogs.h>
 #include <dcpp/plugins/PluginManager.h>
 #include <dcpp/plugins/dcapi2.h>
 #include <dcpp/util/text/Text.h>
@@ -50,7 +51,9 @@ namespace {
 std::atomic<bool> active { false };            // the interface can be used
 std::atomic<bool> menuRefreshQueued { false };
 std::atomic<void*> mainHandle { nullptr };
-std::map<uint64_t, PluginLogFrame*> logFrames; // the interface thread only
+// The interface thread only: the logs plugins have open, and the tabs of those that the user did not close.
+PluginLogs logs { 0, 256 * 1024 };
+std::map<uint64_t, PluginLogFrame*> logFrames;
 
 // What plugins ask for while the program starts, before the main window exists (a plugin may open a log in its
 // start function): it is kept and done once the window is there.
@@ -135,10 +138,25 @@ void PluginUiWin::uninit() {
 		pending.clear();
 	}
 	logFrames.clear();
+	logs.clear();
 }
 
 void PluginUiWin::logFrameGone(uint64_t viewId) {
 	logFrames.erase(viewId);
+}
+
+std::vector<std::pair<uint64_t, string>> PluginUiWin::logsOf(const string& uuid) {
+	return logs.of(uuid);
+}
+
+void PluginUiWin::showLog(uint64_t viewId) {
+	const auto* log = logs.find(viewId);
+	if(!log)
+		return;
+	auto frame = logFrames.find(viewId);
+	if(frame == logFrames.end())
+		frame = logFrames.emplace(viewId, PluginLogFrame::openWindow(UiServices::mainWindow->getTabView(), viewId, *log)).first;
+	frame->second->activate();
 }
 
 void PluginUiWin::pluginsChanged() {
@@ -160,24 +178,28 @@ void PluginUiWin::playSound(const string& file) {
 	toInterface([file] { Notifications::playSound(Text::toT(file)); });
 }
 
-void PluginUiWin::openLog(uint64_t id, const string& owner, const string& title) {
-	toInterface([id, owner, title] {
-		if(logFrames.count(id))
+void PluginUiWin::openLog(uint64_t id, const string& owner, const string& ownerName, const string& title) {
+	toInterface([this, id, owner, ownerName, title] {
+		if(!logs.open(id, owner, ownerName, title))
 			return;
-		logFrames[id] = PluginLogFrame::openWindow(UiServices::mainWindow->getTabView(), id, owner, title);
+		logFrames[id] = PluginLogFrame::openWindow(UiServices::mainWindow->getTabView(), id, *logs.find(id));
+		pluginsChanged();
 	});
 }
 
 void PluginUiWin::appendLog(uint64_t id, int severity, const string& line) {
 	toInterface([id, severity, line] {
+		const auto* shown = logs.append(id, severity, line);
 		const auto frame = logFrames.find(id);
-		if(frame != logFrames.end())
-			frame->second->append(severity, line);
+		if(shown && frame != logFrames.end())
+			frame->second->append(*shown);
 	});
 }
 
 void PluginUiWin::closeLog(uint64_t id) {
-	toInterface([id] {
+	toInterface([this, id] {
+		if(logs.close(id))
+			pluginsChanged();
 		const auto frame = logFrames.find(id);
 		if(frame != logFrames.end()) {
 			auto* window = frame->second;

@@ -28,6 +28,8 @@
 #include <QUrl>
 #include <QVector>
 
+#include <dcpp/plugins/PluginLogs.h>
+
 class QDockWidget;
 class QAction;
 class QComboBox;
@@ -51,6 +53,7 @@ class HubWidget;
 class LockPanel;
 class MainToolBar;
 class MessageOutboxDialog;
+class PluginLogFrame;
 class PmWidget;
 class PrivateChats;
 class PrivateSendNotifications;
@@ -206,8 +209,9 @@ public:
 	/** The tabs of the window. */
 	QTabWidget* tabView() const { return tabs; }
 
-	/** The log tab a plugin opens (DCAPI2 log_open): one for each view, in a tab that does not take the focus. */
-	Frame* openPluginLog(quint64 id, const QString& owner, const QString& title);
+	/** The tab of a log of a plugin (DCAPI2 log_open), one for each log. The plugin opens it without taking the focus; the user
+	opens it again, and goes to it, from the Plugins menu. */
+	PluginLogFrame* openPluginLog(quint64 id, const dcpp::PluginLogs::Log& log, bool activate);
 	/** Closes the tab of a frame the program opened for something else than the user's choice (the log of a plugin). */
 	void closeFrame(Frame* frame);
 	/** What a plugin says (DCAPI2 notify): a balloon of the notifications, with the tray's message or the status bar's. */

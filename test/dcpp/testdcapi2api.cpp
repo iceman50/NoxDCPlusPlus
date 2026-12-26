@@ -23,6 +23,7 @@
 #include <dcpp/hub/ClientManager.h>
 #include <dcpp/message/Tagger.h>
 #include <dcpp/plugins/PluginHttp.h>
+#include <dcpp/plugins/PluginLogs.h>
 #include <dcpp/plugins/PluginManager.h>
 #include <dcpp/plugins/PluginSession.h>
 #include <dcpp/queue/QueueManager.h>
@@ -1678,7 +1679,8 @@ TEST_F(Dcapi2Test, LogViewsNotificationsAndSoundsAreLimitedAndClosedWithThePlugi
 	EXPECT_EQ(PluginIdKind::View, pluginIdKind(view));
 	auto log = ui.log(view);
 	EXPECT_EQ("Trace", log.title);
-	EXPECT_EQ("Probe", log.owner);
+	EXPECT_EQ(probe.uuid, log.owner);
+	EXPECT_EQ("Probe", log.ownerName);
 	EXPECT_EQ(DCAPI2_OK, table->log_append(probe.session, view, DCAPI2_SEV_WARNING, str("careful")));
 	EXPECT_EQ(DCAPI2_E_ARG, table->log_append(probe.session, view, 9, str("bad severity")));
 	EXPECT_EQ(DCAPI2_E_ARG, table->log_append(probe.session, view, DCAPI2_SEV_INFO, dcapi2_str { "\xff", 1 }));
@@ -1734,6 +1736,52 @@ TEST_F(Dcapi2Test, LogViewsNotificationsAndSoundsAreLimitedAndClosedWithThePlugi
 	// When the plugin stops, its views are closed.
 	probe.stop();
 	for(const auto id: views) EXPECT_TRUE(ui.log(id).closed) << id;
+}
+
+TEST_F(Dcapi2Test, ALogKeepsItsNewestLinesUntilItIsClosed) {
+	PluginLogs logs(3, 0);
+	EXPECT_TRUE(logs.open(7, "{a}", "Alpha", "Trace"));
+	EXPECT_FALSE(logs.open(7, "{b}", "Beta", "Other")) << "an ID is one log";
+	EXPECT_TRUE(logs.open(9, "{a}", "Alpha", "Errors"));
+	EXPECT_TRUE(logs.open(8, "{b}", "Beta", "Trace"));
+	EXPECT_EQ((vector<std::pair<uint64_t, string>> { { 7, "Trace" }, { 9, "Errors" } }), logs.of("{a}"));
+	EXPECT_TRUE(logs.of("{c}").empty());
+
+	const auto ends = [](const string& line, const string& end) {
+		return line.size() > end.size() && line[0] == '[' && line.compare(line.size() - end.size(), end.size(), end) == 0;
+	};
+	const auto* line = logs.append(7, DCAPI2_SEV_INFO, "one");
+	ASSERT_NE(nullptr, line);
+	EXPECT_TRUE(ends(*line, "] one")) << *line;
+	EXPECT_TRUE(ends(*logs.append(7, DCAPI2_SEV_WARNING, "two"), "] Warning: two"));
+	EXPECT_TRUE(ends(*logs.append(7, DCAPI2_SEV_ERROR, "three"), "] Error: three"));
+	EXPECT_TRUE(ends(*logs.append(7, DCAPI2_SEV_INFO, "four"), "] four"));
+	const auto* log = logs.find(7);
+	ASSERT_NE(nullptr, log);
+	EXPECT_EQ("Alpha", log->ownerName);
+	ASSERT_EQ(3u, log->lines.size()) << "the oldest line went";
+	EXPECT_TRUE(ends(log->lines.front(), "] Warning: two"));
+	EXPECT_EQ(log->lines[0].size() + log->lines[1].size() + log->lines[2].size(), log->bytes);
+	EXPECT_TRUE(logs.find(9)->lines.empty());
+
+	EXPECT_TRUE(logs.close(7));
+	EXPECT_FALSE(logs.close(7));
+	EXPECT_EQ(nullptr, logs.find(7));
+	EXPECT_EQ(nullptr, logs.append(7, DCAPI2_SEV_INFO, "late"));
+	EXPECT_EQ(1u, logs.of("{a}").size());
+
+	// A limit in bytes; a line that is longer than that is kept while it is the newest.
+	PluginLogs small(0, 100);
+	small.open(1, "{a}", "Alpha", "Trace");
+	for(int i = 0; i < 50; ++i) small.append(1, DCAPI2_SEV_INFO, "line " + std::to_string(i));
+	EXPECT_LE(small.find(1)->bytes, 100u);
+	EXPECT_GT(small.find(1)->lines.size(), 1u);
+	EXPECT_TRUE(ends(small.find(1)->lines.back(), "] line 49"));
+	small.append(1, DCAPI2_SEV_INFO, string(4096, 'x'));
+	EXPECT_EQ(1u, small.find(1)->lines.size());
+	small.append(1, DCAPI2_SEV_INFO, "after");
+	EXPECT_EQ(1u, small.find(1)->lines.size());
+	EXPECT_TRUE(ends(small.find(1)->lines.back(), "] after"));
 }
 
 TEST_F(Dcapi2Test, ASoundThatIsInThePluginsFolderIsPlayed) {

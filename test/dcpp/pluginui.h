@@ -18,7 +18,7 @@ namespace dcpp {
 /** What an interface offers a plugin, recording what the plugin asked for. */
 class FakeUi : public PluginUiHost {
 public:
-	struct Log { uint64_t id; std::string owner, title; std::vector<std::pair<int, std::string>> lines; bool closed = false; };
+	struct Log { uint64_t id; std::string owner, ownerName, title; std::vector<std::pair<int, std::string>> lines; bool closed = false; };
 
 	void pluginsChanged() override { ++changes; }
 	void notify(const std::string& title, const std::string& text) override {
@@ -29,9 +29,9 @@ public:
 		std::lock_guard<std::mutex> lock(mutex);
 		sounds.push_back(file);
 	}
-	void openLog(uint64_t id, const std::string& owner, const std::string& title) override {
+	void openLog(uint64_t id, const std::string& owner, const std::string& ownerName, const std::string& title) override {
 		std::lock_guard<std::mutex> lock(mutex);
-		logs.push_back({ id, owner, title, {}, false });
+		logs.push_back({ id, owner, ownerName, title, {}, false });
 	}
 	void appendLog(uint64_t id, int severity, const std::string& line) override {
 		std::lock_guard<std::mutex> lock(mutex);
@@ -65,7 +65,7 @@ public:
 	Log log(uint64_t id) {
 		std::lock_guard<std::mutex> lock(mutex);
 		for(const auto& entry: logs) if(entry.id == id) return entry;
-		return Log { 0, {}, {}, {}, false };
+		return Log { 0, {}, {}, {}, {}, false };
 	}
 
 	std::atomic<int> changes { 0 };
