@@ -58,7 +58,8 @@ name=$(basename "$deb")
 
 # (cd, not -C: the Git of Windows does not understand a Linux path as an argument, only as the folder it runs in.)
 commit=$(cd "$root" && "$git_cmd" rev-parse HEAD 2> /dev/null | tr -d '\r' || true)
-if [ -n "$(cd "$root" && "$git_cmd" status --porcelain --untracked-files=no 2> /dev/null | tr -d '\r' || true)" ]; then
+# (build-number.txt does not count: the build itself has just raised it.)
+if [ -n "$(cd "$root" && "$git_cmd" status --porcelain --untracked-files=no -- . ':(exclude)build-number.txt' 2> /dev/null | tr -d '\r' || true)" ]; then
     commit="${commit:-unknown} (uncommitted local review build)"
 fi
 cat > "$target/BUILD-INFO.txt" <<INFO
