@@ -21,6 +21,7 @@
 #include "Core.h"
 #include "FavHubProperties.h"
 #include "FavoriteEvents.h"
+#include "MenuTitle.h"
 #include "TableState.h"
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
@@ -32,8 +33,11 @@
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
+#include <QPainter>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QStyledItemDelegate>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -77,6 +81,47 @@ QVector<Row> currentRows() {
 	return rows;
 }
 
+bool isHeading(const QTreeWidgetItem* item) {
+	return item && item->data(0, groupRole).isValid();
+}
+
+/** Draws the row of a group as a heading: its name in bold and a line from there to the end of the list. */
+class HeadingDelegate : public QStyledItemDelegate {
+public:
+	using QStyledItemDelegate::QStyledItemDelegate;
+
+	void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+		QStyledItemDelegate::paint(painter, option, index);
+		if(!index.data(groupRole).isValid()) {
+			return;
+		}
+		QStyleOptionViewItem heading(option);
+		initStyleOption(&heading, index);
+		const int left = heading.rect.left() + heading.fontMetrics.horizontalAdvance(heading.text) + 12;
+		const int right = heading.rect.right() - 4, middle = heading.rect.center().y();
+		if(left < right) {
+			auto color = heading.palette.color(QPalette::Text);
+			color.setAlpha(90);
+			painter->save();
+			painter->setPen(color);
+			const QRect line = QStyle::visualRect(heading.direction, heading.rect, QRect(left, middle, right - left + 1, 1));
+			painter->drawLine(line.topLeft(), line.topRight());
+			painter->restore();
+		}
+	}
+
+protected:
+	void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
+		QStyledItemDelegate::initStyleOption(option, index);
+		if(index.data(groupRole).isValid()) {
+			// The row is disabled so that the keyboard passes over it; it does not look it.
+			option->state |= QStyle::State_Enabled;
+			option->font.setBold(true);
+			option->fontMetrics = QFontMetrics(option->font);
+		}
+	}
+};
+
 bool checkNick(QWidget* parent) {
 	if(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::NICK).empty()) {
 		QMessageBox::critical(parent, QStringLiteral(APPNAME), QObject::tr("Please enter a nickname in the settings dialog!"));
@@ -93,16 +138,22 @@ FavHubsFrame::FavHubsFrame(FavoriteEvents* events, QWidget* parent) : Frame(QStr
 	setHelpId("IDH_FAVORITE_HUBS");
 
 	auto* layout = new QVBoxLayout(this);
+	layout->setContentsMargins(4, 4, 4, 4);
+	layout->setSpacing(4);
 	hubs = new QTreeWidget(this);
+	hubs->setAccessibleName(tr("Favorite Hubs"));
 	hubs->setColumnCount(ColumnCount);
 	hubs->setHeaderLabels({ tr("Status"), tr("Name"), tr("Description"), tr("Nick"), tr("Password"), tr("Server"),
 		tr("User Description"), tr("Group") });
 	hubs->setSelectionMode(QAbstractItemView::ExtendedSelection);
-	hubs->setRootIsDecorated(true);
+	// The groups are headings in one list, as in the Windows program, so the icon of the status has its place in every row.
+	hubs->setRootIsDecorated(false);
+	hubs->setIndentation(0);
+	hubs->setItemDelegate(new HeadingDelegate(hubs));
 	hubs->setUniformRowHeights(true);
 	hubs->setContextMenuPolicy(Qt::CustomContextMenu);
-	hubs->setExpandsOnDoubleClick(false);
 	hubs->installEventFilter(this);
+	hubs->viewport()->installEventFilter(this);
 	const int widths[ColumnCount] = { 25, 200, 290, 125, 100, 100, 125, 100 };
 	for(int i = 0; i < ColumnCount; ++i) {
 		hubs->header()->resizeSection(i, widths[i]);
@@ -169,6 +220,21 @@ bool FavHubsFrame::eventFilter(QObject* watched, QEvent* event) {
 			return true;
 		}
 	}
+	if(watched == hubs->viewport() && event->type() == QEvent::MouseButtonRelease) {
+		// A click on the name of a group selects its hubs (with Ctrl, those too).
+		auto* click = static_cast<QMouseEvent*>(event);
+		if(click->button() == Qt::LeftButton && isHeading(hubs->itemAt(click->position().toPoint()))) {
+			if(!(click->modifiers() & Qt::ControlModifier)) {
+				hubs->clearSelection();
+			}
+			for(int i = hubs->indexOfTopLevelItem(hubs->itemAt(click->position().toPoint())) + 1; i < hubs->topLevelItemCount(); ++i) {
+				if(isHeading(hubs->topLevelItem(i))) {
+					break;
+				}
+				hubs->topLevelItem(i)->setSelected(true);
+			}
+		}
+	}
 	return Frame::eventFilter(watched, event);
 }
 
@@ -186,50 +252,55 @@ QStringList FavHubsFrame::groupNames() const {
 
 void FavHubsFrame::fill() {
 	hubs->clear();
+	const auto rows = currentRows();
 	const auto groups = groupNames();
-	QHash<QString, QTreeWidgetItem*> groupItems;
-	// The hubs of the default group are at the top level; each other group is a row of its own.
-	for(int i = 1; i < groups.size(); ++i) {
-		auto* item = new QTreeWidgetItem(hubs);
-		item->setText(Name, groups[i]);
-		item->setData(0, groupRole, groups[i]);
-		item->setFirstColumnSpanned(true);
-		auto font = item->font(Name);
-		font.setBold(true);
-		item->setFont(Name, font);
-		groupItems.insert(groups[i], item);
-	}
-	// The default group first, as Windows lists it.
-	for(const auto& row : currentRows()) {
-		QTreeWidgetItem* item = nullptr;
-		const auto found = row.group.isEmpty() ? groupItems.end() : groupItems.find(row.group);
-		if(found != groupItems.end()) {
-			item = new QTreeWidgetItem(found.value());
-		} else {
-			item = new QTreeWidgetItem();
-			hubs->insertTopLevelItem(hubs->topLevelItemCount() - static_cast<int>(groupItems.size()), item);
+	// The hubs without a group come first, the others under the name of their group. A group without hubs is not shown.
+	for(const auto& group : groups) {
+		bool headed = group.isEmpty();
+		for(const auto& row : rows) {
+			// The group of a hub may be gone.
+			if((groups.contains(row.group) ? row.group : QString()) != group) {
+				continue;
+			}
+			if(!headed) {
+				auto* heading = new QTreeWidgetItem(hubs, { group });
+				heading->setData(0, groupRole, group);
+				heading->setFlags(Qt::NoItemFlags);
+				heading->setFirstColumnSpanned(true);
+				headed = true;
+			}
+			auto* item = new QTreeWidgetItem(hubs);
+			item->setData(0, serverRole, row.server);
+			item->setText(Name, row.name);
+			item->setText(Description, row.description);
+			item->setText(Nick, row.nick);
+			item->setText(Password, row.password);
+			item->setText(Server, row.server);
+			item->setText(UserDescription, row.userDescription);
+			item->setText(Group, row.group);
 		}
-		item->setData(0, serverRole, row.server);
-		item->setText(Name, row.name);
-		item->setText(Description, row.description);
-		item->setText(Nick, row.nick);
-		item->setText(Password, row.password);
-		item->setText(Server, row.server);
-		item->setText(UserDescription, row.userDescription);
-		item->setText(Group, row.group);
 	}
-	hubs->expandAll();
 	updateStatus();
 }
 
 void FavHubsFrame::refresh() {
 	// Only the changes are shown again; what was chosen stays chosen, and the list keeps its place.
-	const auto selected = selectedServers();
+	const auto selected = selectedServers(), before = servers();
 	const int scroll = hubs->verticalScrollBar()->value();
 	hubs->setUpdatesEnabled(false);
 	fill();
 	reselect(selected);
 	hubs->verticalScrollBar()->setValue(scroll);
+	// A hub that was added comes into view.
+	QTreeWidgetItem* added = nullptr;
+	for(QTreeWidgetItemIterator it(hubs); *it; ++it) {
+		if(!isHeading(*it) && !before.contains((*it)->data(0, serverRole).toString())) {
+			added = *it;
+		}
+	}
+	if(added) {
+		hubs->scrollToItem(added);
+	}
 	hubs->setUpdatesEnabled(true);
 }
 
@@ -433,7 +504,7 @@ void FavHubsFrame::fillGroupMenu(QMenu* menu) {
 void FavHubsFrame::contextMenu(const QPoint& position) {
 	const int selected = static_cast<int>(selectedServers().size());
 	QMenu menu(this);
-	menu.setTitle(selected == 0 ? title() : selected == 1 ? hubs->currentItem()->text(Name) : tr("%1 hubs").arg(selected));
+	setMenuTitle(&menu, icon(), selected == 0 ? title() : selected == 1 ? hubs->currentItem()->text(Name) : tr("%1 hubs").arg(selected));
 	auto* connectAction = menu.addAction(tr("&Connect"), this, [this] { openSelected(); });
 	connectAction->setEnabled(selected > 0);
 	auto font = connectAction->font();

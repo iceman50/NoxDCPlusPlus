@@ -10,19 +10,26 @@
 #include "HubWidget.h"
 
 #include "ChatCommands.h"
+#include "ChatDrops.h"
 #include "ChatInput.h"
+#include "ChatKeys.h"
 #include "ChatView.h"
 #include "Convert.h"
 #include "Core.h"
 #include "HubBbs.h"
 #include "LinkActions.h"
+#include "LoginPanel.h"
+#include "MenuTitle.h"
+#include "PageHeader.h"
 #include "RichTextEditorDialog.h"
+#include "StatusRow.h"
 #include "UserActions.h"
 #include "UserCommands.h"
 #include "UserMenu.h"
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
 #include "UserModel.h"
+#include "frames/ListFilter.h"
 #include "frames/TableState.h"
 #include "plugins/PluginUiQt.h"
 
@@ -36,6 +43,7 @@
 #include <QClipboard>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHash>
 #include <QHeaderView>
@@ -46,6 +54,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSet>
+#include <QShortcut>
 #include <QSortFilterProxyModel>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -53,6 +62,7 @@
 #include <QSplitter>
 #include <QTableView>
 #include <QTimer>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include <dcpp/connectivity/ConnectivityManager.h>
@@ -64,11 +74,10 @@
 namespace nox {
 
 HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
-	header = new QLabel(this);
-	header->setTextFormat(Qt::PlainText);
-	header->setWordWrap(true);
+	header = new PageHeader(this);
 
 	chat = new ChatView(this);
+	chat->setAccessibleName(tr("Chat"));
 	// A double click on the name of a user in the chat does what one on the list of users does.
 	chat->setNickHandler([this](const QString& nick) {
 		const auto* row = model->findByNick(nick);
@@ -79,15 +88,21 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 		return true;
 	});
 	chat->setMenuFiller([this](QMenu* menu) {
+		setMenuTitle(menu, tabIcon(), windowTitle());
 		addSearchMenu(menu, chat->searchText(), hub->url(), [this](const QString& what, int type, const QString& where) { Q_EMIT searchTextRequested(what, type, where); });
 		addHubCommands(menu);
 	});
 	input = new ChatInput(this);
+	input->setAccessibleName(tr("Message"));
+	new ChatKeys(this, chat, input);
+	connect(chat, &ChatView::textNotFound, this, [this](const QString& text) { note(ChatLine::Status, tr("String not found: %1").arg(text)); });
+	drops = new ChatDrops(this, chat, input);
+	connect(drops, &ChatDrops::status, this, [this](const QString& text) { note(ChatLine::Status, text); });
 
-	auto* left = new QWidget(this);
-	auto* leftLayout = new QVBoxLayout(left);
-	leftLayout->setContentsMargins(0, 0, 0, 0);
-	leftLayout->addWidget(chat, 1);
+	setHelp(this, "IDH_HUB");
+	setHelp(chat, "IDH_HUB_CHAT");
+	setHelp(input, "IDH_HUB_MESSAGE");
+
 	// The box, and the button of the editor of rich text (there while the hub takes RTF0), as in the Windows program.
 	rtfButton = new QPushButton(tr("RTF..."), this);
 	rtfButton->setObjectName(QStringLiteral("rtfButton"));
@@ -97,21 +112,23 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	inputRow->setContentsMargins(0, 0, 0, 0);
 	inputRow->addWidget(input, 1);
 	inputRow->addWidget(rtfButton, 0, Qt::AlignBottom);
-	leftLayout->addLayout(inputRow);
 
 	model = new UserModel(this);
-	proxy = new UserProxy(this);
+	auto* listed = new UserProxy(this);
+	proxy = listed;
 	proxy->setSourceModel(model);
 	proxy->setSortRole(UserModel::SortRole);
 	proxy->setSortCaseSensitivity(Qt::CaseInsensitive);
 	proxy->setSortLocaleAware(true);
-	proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
-	proxy->setFilterKeyColumn(-1);
 
-	filter = new QLineEdit(this);
-	filter->setPlaceholderText(tr("Filter users"));
-	filter->setClearButtonEnabled(true);
+	filter = new ListFilter(UserProxy::filterColumns(), UserProxy::filterNumbers(), this);
+	filter->setObjectName(QStringLiteral("userFilter"));
+	filter->setPlaceholder(tr("Filter users"));
+	filter->setFolded();
+	setHelp(filter, "IDH_HUB_FILTER");
+	listed->setFilter(filter);
 	table = new QTableView(this);
+	table->setAccessibleName(tr("Users"));
 	table->setModel(proxy);
 	table->setSortingEnabled(true);
 	table->sortByColumn(UserModel::Nick, Qt::AscendingOrder);
@@ -123,8 +140,6 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	table->setShowGrid(false);
 	table->verticalHeader()->hide();
 	table->verticalHeader()->setDefaultSectionSize(table->fontMetrics().height() + 6);
-	table->horizontalHeader()->setHighlightSections(false);
-	table->horizontalHeader()->setSectionsMovable(true);
 	table->setColumnWidth(UserModel::Nick, 160);
 	table->setColumnWidth(UserModel::Shared, 90);
 	table->setColumnWidth(UserModel::Description, 160);
@@ -150,47 +165,92 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	usersPane = right;
 	auto* rightLayout = new QVBoxLayout(right);
 	rightLayout->setContentsMargins(0, 0, 0, 0);
-	// The filter, and the size of the icons of the list (the hub's own, or the one the settings say).
-	auto* filterRow = new QHBoxLayout;
-	filterRow->addWidget(filter, 1);
-	filterRow->addWidget(new QLabel(tr("Icons"), this));
+	rightLayout->addWidget(table, 1);
+	// Under the list: the filter, the size of the icons of the list (the hub's own, or the one the settings say), and the
+	// button of the bulletin boards while the hub has some.
+	auto* iconsLabel = new QLabel(tr("Icons"), this);
 	iconSizeBox = new QComboBox(this);
 	iconSizeBox->setObjectName(QStringLiteral("userIconSize"));
 	iconSizeBox->setAccessibleName(tr("Hub user icon size"));
+	iconSizeBox->setToolTip(tr("The size of the icons of the users in this hub"));
 	iconSizeBox->addItem(tr("Default"));
 	for(const int size : dcpp::HubSettings::userIconSizes) {
 		iconSizeBox->addItem(tr("%1 px").arg(size));
 	}
-	filterRow->addWidget(iconSizeBox);
-	rightLayout->addLayout(filterRow);
-	rightLayout->addWidget(table, 1);
-
-	auto* splitter = new QSplitter(Qt::Horizontal, this);
-	splitter->addWidget(left);
-	splitter->addWidget(right);
-	splitter->setStretchFactor(0, 3);
-	splitter->setStretchFactor(1, 2);
-	splitter->setChildrenCollapsible(false);
-
-	showUsersBox = new QCheckBox(tr("Show users"), this);
-	showUsersBox->setChecked(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::GET_USER_INFO));
-	setHelp(showUsersBox, "IDH_HUB_SHOW_USERS");
-	usersPane->setVisible(showUsersBox->isChecked());
-
+	iconsLabel->setBuddy(iconSizeBox);
 	bbsBox = new QPushButton(resIcon("Chat"), QStringLiteral("BBS"), this);
 	bbsBox->setObjectName(QStringLiteral("bbsButton"));
 	bbsBox->setVisible(false);
-	auto* top = new QHBoxLayout;
-	top->addWidget(header, 1);
-	top->addWidget(bbsBox, 0, Qt::AlignTop);
+	filter->textRow()->addWidget(iconsLabel);
+	filter->textRow()->addWidget(iconSizeBox);
+	rightLayout->addWidget(filter);
+
+	splitter = new QSplitter(Qt::Horizontal, this);
+	splitter->addWidget(chat);
+	splitter->addWidget(right);
+	splitter->setChildrenCollapsible(false);
+	{
+		// The place of the splitter is a share of the width, the same setting for all hubs, as in the Windows program. Without
+		// stretch factors both sides keep their share when the window changes.
+		const auto position = std::clamp(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::HUB_PANED_POS), 0.05f, 0.95f);
+		splitter->setSizes({ static_cast<int>(position * 1000), static_cast<int>((1 - position) * 1000) });
+		connect(splitter, &QSplitter::splitterMoved, this, [this] {
+			const auto sizes = splitter->sizes();
+			const int whole = sizes.value(0) + sizes.value(1);
+			if(whole > 0 && sizes.value(1) > 0) {
+				dcpp::SettingsManager::getInstance()->set(dcpp::SettingsManager::HUB_PANED_POS, static_cast<float>(sizes.value(0)) / static_cast<float>(whole));
+			}
+		});
+	}
+
+	// The panel that asks for the password lies over the middle of the chat and the users.
+	login = new LoginPanel(this);
+	connect(login, &LoginPanel::answered, this, [this](const QString& nick, const QString& password) {
+		hub->login(nick, password);
+		passwordGiven();
+	});
+	auto* middle = new QGridLayout;
+	middle->addWidget(splitter, 0, 0);
+	middle->addWidget(login, 0, 0, Qt::AlignCenter);
+
+	statusRow = new StatusRow(this);
+	setHelp(statusRow->message(), "IDH_HUB_STATUS");
+	connect(statusRow->message(), &StatusMessage::doubleClicked, this, [this] { openLog(false); });
+	secureCell = statusRow->addCell("secureCell");
+	setHelp(secureCell, "IDH_HUB_SECURE_STATUS");
+	usersCell = statusRow->addCell("usersCell", resIcon("Users"));
+	setHelp(usersCell, "IDH_HUB_USERS_COUNT");
+	sharedCell = statusRow->addCell("sharedCell");
+	setHelp(sharedCell, "IDH_HUB_SHARED");
+	averageCell = statusRow->addCell("averageCell");
+	setHelp(averageCell, "IDH_HUB_AVERAGE_SHARED");
+	showUsersBox = new QCheckBox(tr("Show users"), this);
+	showUsersBox->setChecked(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::GET_USER_INFO));
+	setHelp(showUsersBox, "IDH_HUB_SHOW_USERS");
+	statusRow->addWidget(showUsersBox);
+	usersPane->setVisible(showUsersBox->isChecked());
+	placeBbsButton();
+	// The numbers follow what happens to the list a little later, so that a hub that lists its users does not count them for each one.
+	statusTimer = new QTimer(this);
+	statusTimer->setSingleShot(true);
+	statusTimer->setInterval(200);
+	connect(statusTimer, &QTimer::timeout, this, &HubWidget::refreshStatus);
+	const auto recount = [this] {
+		if(!statusTimer->isActive()) {
+			statusTimer->start();
+		}
+	};
+	connect(filter, &ListFilter::changed, this, recount);
+	connect(table->selectionModel(), &QItemSelectionModel::selectionChanged, this, recount);
 
 	auto* layout = new QVBoxLayout(this);
-	layout->setContentsMargins(6, 6, 6, 6);
-	layout->addLayout(top);
-	layout->addWidget(splitter, 1);
-	layout->addWidget(showUsersBox);
+	layout->setContentsMargins(4, 4, 4, 2);
+	layout->setSpacing(4);
+	layout->addWidget(header);
+	layout->addLayout(middle, 1);
+	layout->addLayout(inputRow);
+	layout->addWidget(statusRow);
 
-	connect(filter, &QLineEdit::textChanged, proxy, &QSortFilterProxyModel::setFilterFixedString);
 	connect(iconSizeBox, &QComboBox::currentIndexChanged, this, &HubWidget::userIconSizeChosen);
 	connect(input, &ChatInput::returnPressed, this, &HubWidget::onReturn);
 	connect(chat, &QTextBrowser::anchorClicked, this, &HubWidget::onAnchor);
@@ -199,6 +259,29 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	connect(showUsersBox, &QCheckBox::clicked, this, &HubWidget::setUsersShown);
 	connect(table, &QTableView::doubleClicked, this, &HubWidget::onUserDoubleClicked);
 	connect(table, &QWidget::customContextMenuRequested, this, &HubWidget::onUserMenu);
+
+	// The keys of the Windows window: the file list of the chosen users (Enter in the list too), a private chat with them, the
+	// list, and the filter.
+	const auto getLists = [this] {
+		for(const auto& user: selectedUsers()) {
+			useractions::getList(user.cid, hub->url(), false);
+		}
+	};
+	const auto key = [this](const QKeySequence& keys, QWidget* where, Qt::ShortcutContext context, auto action) {
+		auto* shortcut = new QShortcut(keys, where);
+		shortcut->setContext(context);
+		connect(shortcut, &QShortcut::activated, this, action);
+	};
+	key(QKeySequence(Qt::ALT | Qt::Key_G), this, Qt::WidgetWithChildrenShortcut, getLists);
+	key(QKeySequence(Qt::Key_Return), table, Qt::WidgetShortcut, getLists);
+	key(QKeySequence(Qt::Key_Enter), table, Qt::WidgetShortcut, getLists);
+	key(QKeySequence(Qt::ALT | Qt::Key_P), this, Qt::WidgetWithChildrenShortcut, [this] {
+		for(const auto& user: selectedUsers()) {
+			Q_EMIT privateChatRequested(user);
+		}
+	});
+	key(QKeySequence(Qt::ALT | Qt::Key_U), this, Qt::WidgetWithChildrenShortcut, [this] { table->setFocus(); });
+	key(QKeySequence(Qt::ALT | Qt::Key_I), this, Qt::WidgetWithChildrenShortcut, [this] { filter->textBox()->setFocus(); });
 
 	hub = new HubSession(url, this);
 	chat->addLogTail(hub->logPath(false), dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::HUB_LAST_LOG_LINES));
@@ -219,6 +302,7 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 
 	stateText = tr("Connecting...");
 	refreshHeader();
+	refreshStatus();
 	bbs = std::make_unique<HubBbs>(this);
 	readUserIconSize();
 	updateRichText();
@@ -314,10 +398,26 @@ QString HubWidget::tabTitle() const {
 	return title();
 }
 
+QString HubWidget::windowTitle() const {
+	QString text = title();
+	if(!hub->hubDescription().isEmpty()) {
+		text += QStringLiteral(" - ") + hub->hubDescription();
+	}
+	if(!hub->hubName().isEmpty()) {
+		text += QStringLiteral(" (") + hub->url() + QLatin1Char(')');
+	}
+	return text;
+}
+
+QIcon HubWidget::tabIcon() const {
+	return hubIcon(hub->state() == HubSession::Connected, hub->rank());
+}
+
 QString HubWidget::summary() const {
 	QStringList parts{ stateText };
 	if(hub->state() == HubSession::Connected) {
-		parts << tr("%n user(s)", nullptr, model->userCount());
+		const int count = model->userCount();
+		parts << (count == 1 ? tr("%1 user") : tr("%1 users")).arg(count);
 		parts << tr("%1 shared").arg(UserModel::sizeText(model->totalShared()));
 	}
 	return parts.join(QStringLiteral(" - "));
@@ -365,12 +465,14 @@ void HubWidget::addLine(const ChatLine& line) {
 	case ChatLine::Private: break;
 	}
 	if(status) {
-		// As in the Windows hub window: every status message is logged if the settings ask for it; whether it is also
-		// in the chat (and the main chat log) is the setting "View status messages in chat".
+		// As in the Windows hub window: the status row shows every status message, and it is logged if the settings ask for
+		// it; whether it is also in the chat (and the main chat log) is the setting "View status messages in chat". A line
+		// that is there to be clicked is always in the chat.
+		statusRow->message()->say(line.text, line.time);
 		if(settings->get(dcpp::SettingsManager::LOG_STATUS_MESSAGES)) {
 			hub->log(true, line.text);
 		}
-		if(!settings->get(dcpp::SettingsManager::STATUS_IN_CHAT)) {
+		if(!settings->get(dcpp::SettingsManager::STATUS_IN_CHAT) && line.link.isEmpty()) {
 			return;
 		}
 		// Kicks, debug messages and the like: logged above, but kept out of the chat when the settings say so.
@@ -382,6 +484,25 @@ void HubWidget::addLine(const ChatLine& line) {
 	if(!logged.isEmpty() && hub->logsMainChat()) {
 		hub->log(false, logged);
 	}
+}
+
+void HubWidget::statusOnly(const QString& text) {
+	statusRow->message()->say(text);
+	if(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::LOG_STATUS_MESSAGES)) {
+		hub->log(true, text);
+	}
+}
+
+void HubWidget::tell(const QString& text) {
+	ChatLine line;
+	line.kind = ChatLine::Status;
+	line.text = text;
+	line.time = QDateTime::currentSecsSinceEpoch();
+	chat->add(line);
+	if(hub->logsMainChat()) {
+		hub->log(false, QStringLiteral("*** ") + text);
+	}
+	Q_EMIT activity();
 }
 
 void HubWidget::showPrivate(const PmEvent& event) {
@@ -401,13 +522,92 @@ void HubWidget::refreshHeader() {
 	if(!hub->hubDescription().isEmpty()) {
 		text += QStringLiteral(" - ") + hub->hubDescription();
 	}
-	text += QLatin1Char('\n') + summary();
-	header->setText(text);
+	header->setTexts(text, summary());
+}
+
+void HubWidget::refreshSecure() {
+	QIcon icon;
+	QString text;
+	if(hub->state() == HubSession::Connected) {
+		const auto cipher = hub->encryption();
+		if(hub->isTrusted()) {
+			icon = resIcon("Trusted");
+			text = tr("Encrypted and trusted: %1").arg(cipher);
+		} else if(!cipher.isEmpty()) {
+			icon = resIcon("Secure");
+			text = tr("Encrypted, but the certificate of the hub is not trusted: %1").arg(cipher);
+		}
+	}
+	secureCell->setIcon(icon);
+	secureCell->setToolTip(text);
+}
+
+void HubWidget::refreshStatus() {
+	statusTimer->stop();
+	const int total = model->userCount();
+	const int listed = proxy->rowCount();
+	const auto chosen = table->selectionModel()->selectedRows();
+	const bool some = chosen.size() > 1;
+	QString before;
+	if(some) {
+		before += QString::number(chosen.size()) + QLatin1Char('/');
+	}
+	if(usersShown() && listed < total) {
+		before += QString::number(listed) + QLatin1Char('/');
+	}
+	usersCell->setText(before + QString::number(total));
+	usersCell->setToolTip(before + (total == 1 ? tr("%1 user") : tr("%1 users")).arg(total));
+
+	// The share of the users that are chosen, when there are several, else of the ones that are listed.
+	qint64 shared = 0;
+	qsizetype count = 0;
+	if(!some && listed == total) {
+		shared = model->totalShared();
+		count = total;
+	} else {
+		const auto add = [&](const QModelIndex& index) {
+			if(const auto* row = model->at(proxy->mapToSource(index).row())) {
+				shared += row->shared;
+				++count;
+			}
+		};
+		if(some) {
+			for(const auto& index: chosen) {
+				add(index);
+			}
+		} else {
+			for(int i = 0; i < listed; ++i) {
+				add(proxy->index(i, 0));
+			}
+		}
+	}
+	sharedCell->setText(UserModel::sizeText(shared));
+	sharedCell->setToolTip(tr("Shared: %1").arg(UserModel::sizeText(shared)));
+	averageCell->setText(tr("Average: %1").arg(UserModel::sizeText(count > 0 ? shared / count : 0)));
+}
+
+void HubWidget::placeBbsButton() {
+	auto* under = filter->textRow();
+	auto* row = static_cast<QHBoxLayout*>(statusRow->layout());
+	under->removeWidget(bbsBox);
+	row->removeWidget(bbsBox);
+	const bool available = !bbsBox->isHidden();
+	if(showUsersBox->isChecked()) {
+		under->addWidget(bbsBox);
+	} else {
+		row->insertWidget(row->indexOf(secureCell), bbsBox);
+	}
+	bbsBox->setVisible(available);
 }
 
 void HubWidget::onState(HubSession::State state, const QString& text) {
 	stateText = text;
+	if(state != HubSession::Connected) {
+		// The question for the password was the old connection's.
+		passwordGiven();
+	}
 	refreshHeader();
+	refreshSecure();
 	updateRichText();
 	Q_EMIT stateChanged(state);
 }
@@ -485,6 +685,9 @@ void HubWidget::onUsers(const QVector<UserOp>& operations) {
 		note(ChatLine::Status, text);
 	}
 	refreshHeader();
+	if(!statusTimer->isActive()) {
+		statusTimer->start();
+	}
 	Q_EMIT userCountChanged(model->userCount());
 }
 
@@ -493,24 +696,28 @@ void HubWidget::onPassword() {
 	// as the Windows window does; the core forgets it when the hub says it is wrong, and then the question comes.
 	const auto stored = hub->password();
 	if(!stored.isEmpty()) {
+		passwordGiven();
 		hub->sendPassword(stored);
 		note(ChatLine::Status, tr("Stored password sent..."));
 		return;
 	}
-	if(!dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::PROMPT_PASSWORD)) {
+	if(waitingForPassword) {
+		return;
+	}
+	waitingForPassword = true;
+	if(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::PROMPT_PASSWORD)) {
+		login->ask(hub->myNick(), isVisible() && window()->isActiveWindow());
+	} else {
 		// No box (the setting): the message box holds the command for the user to finish, as in the Windows window.
 		input->setText(QStringLiteral("/password "));
 		input->setFocus();
-		return;
 	}
-	bool ok = false;
-	const auto password = QInputDialog::getText(this, tr("Password"),
-		tr("The hub %1 asks for the password of %2:").arg(title(), hub->myNick()), QLineEdit::Password, QString(), &ok);
-	if(ok) {
-		hub->sendPassword(password);
-	} else {
-		hub->disconnectNow();
-	}
+	Q_EMIT activity();
+}
+
+void HubWidget::passwordGiven() {
+	waitingForPassword = false;
+	login->done();
 }
 
 void HubWidget::submit(const QString& text) {
@@ -527,14 +734,35 @@ void HubWidget::onReturn() {
 		command(line);
 		return;
 	}
-	sendLine(line, false);
+	if(waitingForPassword && !dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::PROMPT_PASSWORD)) {
+		// The command was taken away from in front of the password, which would have gone to the chat for all to read.
+		note(ChatLine::Status, tr("Don't remove /password before your password"));
+		input->setText(QStringLiteral("/password "));
+		input->setFocus();
+		return;
+	}
+	if(!sendLine(line, false)) {
+		// What was typed stays, to be sent when the hub is back.
+		input->setText(line);
+	}
 }
 
-void HubWidget::sendLine(const QString& text, bool thirdPerson) {
-	if(!hub->say(text, thirdPerson)) {
-		note(ChatLine::Error, hub->state() == HubSession::Connected
-			? tr("The message could not be delivered because the hub connection changed.")
-			: tr("The message cannot be delivered because the hub is offline."));
+bool HubWidget::sendLine(const QString& text, bool thirdPerson) {
+	if(hub->say(text, thirdPerson)) {
+		return true;
+	}
+	if(hub->state() == HubSession::Connected) {
+		refuse(tr("Message not sent"), tr("The message could not be delivered because the hub connection changed."));
+	} else {
+		refuse(tr("Hub offline"), tr("The message cannot be delivered because the hub is offline."));
+	}
+	return false;
+}
+
+void HubWidget::refuse(const QString& title, const QString& text) {
+	statusOnly(text);
+	if(isVisible()) {
+		QToolTip::showText(input->mapToGlobal(QPoint(8, 0)), QStringLiteral("<b>") + title.toHtmlEscaped() + QStringLiteral("</b><br>") + text.toHtmlEscaped(), input, QRect(), 6000);
 	}
 }
 
@@ -563,7 +791,10 @@ void HubWidget::sendRichLine(const QString& text, bool report) {
 }
 
 void HubWidget::updateRichText() {
-	rtfButton->setVisible(hub->supportsRichText() && dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::ENABLE_RICH_TEXT));
+	const bool connected = hub->state() == HubSession::Connected;
+	const bool rich = hub->supportsRichText() && dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::ENABLE_RICH_TEXT);
+	rtfButton->setVisible(rich);
+	drops->setRoute(hub->clientUrl(), QString(), connected, connected && rich);
 }
 
 void HubWidget::openRichEditor() {
@@ -616,17 +847,12 @@ void HubWidget::command(const QString& line) {
 		clearChat(keep);
 	} else if(is("f")) {
 		if(param.isEmpty()) {
-			bool ok = false;
-			param = QInputDialog::getText(this, tr("Find"), tr("Search string"), QLineEdit::Normal, QString(), &ok);
-			if(!ok) {
-				return;
-			}
-		}
-		if(!chat->find(param, QTextDocument::FindBackward)) {
-			note(ChatLine::Status, tr("%1 was not found").arg(param));
+			chat->askFind();
+		} else {
+			chat->findText(param);
 		}
 	} else if(is("info")) {
-		note(ChatLine::Status, QStringLiteral("\n") + hub->info(model->userCount()).join(QLatin1Char('\n')));
+		tell(QStringLiteral("\n") + hub->info(model->userCount()).join(QLatin1Char('\n')));
 	} else if(is("join")) {
 		if(param.isEmpty()) {
 			note(ChatLine::Status, tr("Specify a server to connect to"));
@@ -636,7 +862,12 @@ void HubWidget::command(const QString& line) {
 			redirect(param);
 		}
 	} else if(is("password")) {
-		hub->sendPassword(param);
+		if(waitingForPassword) {
+			hub->sendPassword(param);
+			passwordGiven();
+		} else {
+			note(ChatLine::Status, tr("The hub is not asking for a password"));
+		}
 	} else if(is("showjoins")) {
 		hub->setShowJoins(!hub->showJoins());
 		note(ChatLine::Status, hub->showJoins() ? tr("Join/part showing on") : tr("Join/part showing off"));
@@ -648,7 +879,7 @@ void HubWidget::command(const QString& line) {
 	} else if(is("userlist")) {
 		setUsersShown(!usersShown());
 	} else if(is("conn") || is("connection")) {
-		note(ChatLine::Status, qs(dcpp::ConnectivityManager::getInstance()->getInformation()));
+		tell(qs(dcpp::ConnectivityManager::getInstance()->getInformation()));
 	} else if(is("favorite") || is("fav")) {
 		addAsFavorite();
 	} else if(is("removefavorite") || is("removefav")) {
@@ -672,13 +903,13 @@ void HubWidget::command(const QString& line) {
 	} else if(is("help")) {
 		const bool brief = param.compare(QLatin1String("brief"), Qt::CaseInsensitive) == 0;
 		if(brief) {
-			note(ChatLine::Status, tr("Keyboard commands:") + QLatin1Char('\n') + ChatCommands::briefCommands()
+			tell(tr("Keyboard commands:") + QLatin1Char('\n') + ChatCommands::briefCommands()
 				+ QStringLiteral(", /join <hub-ip>, /showjoins, /favshowjoins, /close, /userlist, /conn[ection], /fav[orite], /removefav[orite], /info, "
 					"/pm <user> [message], /getlist <user>, /ignore <user>, /unignore <user>, /log <status, system, downloads, uploads>, /topic, "
 					"/rtf <message>, /bbs, /reconnect, /disconnect")
 				+ ChatCommands::pluginCommands(true));
 		} else {
-			note(ChatLine::Status, tr("Keyboard commands:") + QLatin1Char('\n') + ChatCommands::descriptiveCommands()
+			tell(tr("Keyboard commands:") + QLatin1Char('\n') + ChatCommands::descriptiveCommands()
 				+ QStringLiteral("\n/join <hub-ip>\n\t") + tr("Joins <hub-ip>. See also Open new window when using /join.")
 				+ QStringLiteral("\n/showjoins\n\t") + tr("Toggles the displaying of users joining the hub. This only takes effect for freshly-arriving users.")
 				+ QStringLiteral("\n/favshowjoins\n\t") + tr("Toggles the displaying of favorite users joining the hub. Does not require /showjoins to be enabled.")
@@ -797,6 +1028,8 @@ bool HubWidget::usersShown() const {
 void HubWidget::setUsersShown(bool shown) {
 	showUsersBox->setChecked(shown);
 	usersPane->setVisible(shown);
+	placeBbsButton();
+	refreshStatus();
 	dcpp::SettingsManager::getInstance()->set(dcpp::SettingsManager::GET_USER_INFO, shown);
 }
 
@@ -819,8 +1052,8 @@ void HubWidget::onRedirect(const QString& target, bool downgrade) {
 	line.kind = ChatLine::Status;
 	line.time = QDateTime::currentSecsSinceEpoch();
 	line.text = downgrade
-		? tr("Received a redirect request to [%1], which is not encrypted, click here to follow it").arg(target)
-		: tr("Received a redirect request to [%1], click here to follow it").arg(target);
+		? tr("Received a redirect request to %1, which is not encrypted, click here to follow it").arg(QLatin1Char('<') + target + QLatin1Char('>'))
+		: tr("Received a redirect request to %1, click here to follow it").arg(QLatin1Char('<') + target + QLatin1Char('>'));
 	line.link = QStringLiteral("redirect:") + target;
 	addLine(line);
 }
@@ -992,6 +1225,9 @@ QMenu* HubWidget::makeMenu(const QVector<UserRow>& users) {
 	actions.privateMessage = [this](const UserRow& user) { Q_EMIT privateChatRequested(user); };
 	actions.mention = [this](const QStringList& nicks) { mention(nicks); };
 	auto* menu = makeUserMenu(this, hub->url(), users, actions);
+	if(!users.isEmpty()) {
+		setMenuTitle(menu, users.size() == 1 ? UserModel::iconOf(users.front()) : resIcon("Users"), users.size() == 1 ? users.front().nick : tr("%1 users").arg(users.size()));
+	}
 	// What the hub's commands for users do to each of the chosen users.
 	addUserCommands(menu, dcpp::UserCommand::CONTEXT_USER, QStringList(hub->url()), this,
 		[this, users](const dcpp::UserCommand& command, const LineParams& params) {

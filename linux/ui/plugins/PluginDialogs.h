@@ -64,7 +64,6 @@ class PluginSettingsDialog : public QDialog {
 
 public:
 	PluginSettingsDialog(QWidget* parent, const dcpp::PluginInfo& plugin);
-	~PluginSettingsDialog() override;
 
 	void accept() override;
 	/** The area the fields scroll in. */
@@ -82,7 +81,6 @@ private:
 	dcpp::PluginInfo plugin;       // the fields point into its settings
 	std::vector<Field> fields;
 	QScrollArea* scroller = nullptr;
-	QMetaObject::Connection followFocus;   // brings the field the focus comes to into sight
 };
 
 } // namespace nox

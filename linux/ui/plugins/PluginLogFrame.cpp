@@ -33,6 +33,7 @@ PluginLogFrame::PluginLogFrame(quint64 viewId, const dcpp::PluginLogs::Log& log,
 	outer->setContentsMargins(4, 4, 4, 4);
 
 	pad = new QPlainTextEdit(this);
+	pad->setAccessibleName(tr("Plugin log"));
 	pad->setObjectName(QStringLiteral("pluginLog"));
 	pad->setReadOnly(true);
 	pad->setUndoRedoEnabled(false);

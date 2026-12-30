@@ -48,6 +48,8 @@ public:
 	to scroll to the side. */
 	int treeWidth() const;
 	bool treeScrollsSideways() const;
+	/** The page in front has a bar to scroll to the side: it needs more room than the screen has. */
+	bool pageScrollsSideways() const;
 	/** How wide the frame drawn round the dialog is. */
 	static constexpr int borderWidth = 2;
 
@@ -97,6 +99,8 @@ private:
 	void updateTitle();
 	void cycle(bool backwards);
 	void fitTree();
+	/** Makes the dialog wider when the page needs it, as far as the screen allows. */
+	void makeRoom(const PageInfo& info);
 	void write();
 
 	QTreeWidget* tree;
@@ -106,6 +110,8 @@ private:
 	int current;
 	QString initialPage;
 	bool shown = false;
+	/** The width makeRoom() has given the dialog. */
+	int widened = 0;
 	bool openExperimental = false;
 	int experimentalTab = 0;
 };

@@ -11,12 +11,16 @@
 
 #include "SettingsApply.h"
 
+#include "DesktopIntegration.h"
+
 #include <dcpp/connection/socket/Socket.h>
 #include <dcpp/connectivity/ConnectivityManager.h>
 #include <dcpp/core/classes/Exception.h>
 #include <dcpp/core/geo/GeoManager.h>
 #include <dcpp/hub/ClientManager.h>
 #include <dcpp/settings/SettingsManager.h>
+
+#include <QStringList>
 
 using namespace dcpp;
 
@@ -44,9 +48,35 @@ struct SettingsApply::Before {
 	bool geoTesting = SETTING(GEOIP_USE_MAXMIND);
 	std::string geoKey = SETTING(MAXMIND_LICENSE_KEY);
 	int saveInterval = SETTING(SETTINGS_SAVE_INTERVAL);
+	bool systemIcons = SETTING(USE_SYSTEM_ICONS);
+
+	bool hubLinks = SETTING(URL_HANDLER);
+	bool magnetLinks = SETTING(MAGNET_REGISTER);
+	bool pluginFiles = SETTING(DCEXT_REGISTER);
+	bool withSession = SETTING(REGISTER_SYSTEM_STARTUP);
 };
 
-SettingsApply::SettingsApply() : before(new Before) {
+namespace {
+
+/** What the desktop does is decided there, by any program: the settings that tell of it say what is so now. */
+void readDesktop() {
+	auto* settings = SettingsManager::getInstance();
+	const auto tell = [settings](SettingsManager::BoolSetting setting, bool is) {
+		if(settings->get(setting) != is) {
+			settings->set(setting, is);
+		}
+	};
+	tell(SettingsManager::URL_HANDLER, desktop::opens(desktop::Kind::Hubs));
+	tell(SettingsManager::MAGNET_REGISTER, desktop::opens(desktop::Kind::Magnets));
+	tell(SettingsManager::DCEXT_REGISTER, desktop::opens(desktop::Kind::Plugins));
+	tell(SettingsManager::REGISTER_SYSTEM_STARTUP, desktop::startsWithSession());
+}
+
+} // unnamed namespace
+
+SettingsApply::SettingsApply() {
+	readDesktop();
+	before.reset(new Before);
 }
 
 SettingsApply::~SettingsApply() {
@@ -85,7 +115,31 @@ QString SettingsApply::apply() {
 	}
 
 	ClientManager::getInstance()->infoUpdated();
+
+	QStringList problems;
+	const auto tell = [&problems](const QString& problem) {
+		if(!problem.isEmpty() && !problems.contains(problem)) {
+			problems << problem;
+		}
+	};
+	if(SETTING(URL_HANDLER) != before->hubLinks) {
+		tell(desktop::setOpens(desktop::Kind::Hubs, SETTING(URL_HANDLER)));
+	}
+	if(SETTING(MAGNET_REGISTER) != before->magnetLinks) {
+		tell(desktop::setOpens(desktop::Kind::Magnets, SETTING(MAGNET_REGISTER)));
+	}
+	if(SETTING(DCEXT_REGISTER) != before->pluginFiles) {
+		tell(desktop::setOpens(desktop::Kind::Plugins, SETTING(DCEXT_REGISTER)));
+	}
+	if(SETTING(REGISTER_SYSTEM_STARTUP) != before->withSession) {
+		tell(desktop::setStartsWithSession(SETTING(REGISTER_SYSTEM_STARTUP)));
+	}
+	desktopProblem = problems.join(QLatin1Char('\n'));
 	return error;
+}
+
+bool SettingsApply::fileIconsChanged() const {
+	return SETTING(USE_SYSTEM_ICONS) != before->systemIcons;
 }
 
 bool SettingsApply::countriesChanged() const {

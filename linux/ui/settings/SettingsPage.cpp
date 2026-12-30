@@ -16,6 +16,7 @@
 #include <QAbstractItemView>
 #include <algorithm>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDragEnterEvent>
 #include <QMimeData>
 #include <QFileDialog>
@@ -54,6 +55,8 @@ QString textOf(const QWidget* widget) {
 void setTextOf(QWidget* widget, const QString& text) {
 	if(auto line = qobject_cast<QLineEdit*>(widget)) {
 		line->setText(text);
+		// (a long text is read from its start)
+		line->setCursorPosition(0);
 	} else if(auto plain = qobject_cast<QPlainTextEdit*>(widget)) {
 		plain->setPlainText(text);
 	}
@@ -69,6 +72,14 @@ void setHelp(QWidget* widget, const char* id) {
 	widget->setProperty(helpProperty, QString::fromLatin1(id));
 }
 
+void setHelp(QAction* action, const char* id) {
+	action->setProperty(helpProperty, QString::fromLatin1(id));
+}
+
+QString helpIdOf(const QAction* action) {
+	return action->property(helpProperty).toString();
+}
+
 void setRowHelp(QTreeWidgetItem* row, const char* id) {
 	for(int i = 0; i < row->columnCount(); ++i) {
 		row->setData(i, helpRole, QString::fromLatin1(id));
@@ -76,7 +87,8 @@ void setRowHelp(QTreeWidgetItem* row, const char* id) {
 }
 
 QString helpIdOf(const QWidget* widget, const QPoint* position) {
-	for(auto w = widget; w; w = w->parentWidget()) {
+	// (up to the window: the one that a dialog belongs to has another help)
+	for(auto w = widget; w; w = w->isWindow() ? nullptr : w->parentWidget()) {
 		// the viewport of a list or table belongs to the view
 		auto view = qobject_cast<const QAbstractItemView*>(w);
 		if(!view && w->parentWidget()) {
@@ -130,9 +142,13 @@ QGridLayout* gridOf(QWidget* parent) {
 	return layout;
 }
 
-QLineEdit* makeNumberBox(QWidget* parent) {
+QLineEdit* makeNumberBox(QWidget* parent, int digits) {
 	auto box = new QLineEdit(parent);
 	box->setValidator(new QRegularExpressionValidator(QRegularExpression(QStringLiteral("[0-9]*")), box));
+	if(digits > 0) {
+		// (The frame, the margins and the cursor take the rest.)
+		box->setFixedWidth(box->fontMetrics().horizontalAdvance(QString(digits, QLatin1Char('0'))) + 16);
+	}
 	return box;
 }
 
@@ -141,6 +157,11 @@ QSpinBox* makeSpinBox(int minimum, int maximum, QWidget* parent) {
 	box->setRange(minimum, maximum);
 	box->setAlignment(Qt::AlignRight);
 	return box;
+}
+
+void limitWidth(QComboBox* box, int letters) {
+	box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	box->setMinimumContentsLength(letters);
 }
 
 void preventSpaces(QLineEdit* box) {

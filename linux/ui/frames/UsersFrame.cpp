@@ -19,7 +19,9 @@
 
 #include "Core.h"
 #include "Convert.h"
+#include "EmptyTextTree.h"
 #include "ListFilter.h"
+#include "MenuTitle.h"
 #include "TableState.h"
 #include "UserActions.h"
 #include "UserMenu.h"
@@ -340,8 +342,13 @@ public:
 		if(kind == userdetails::Line::Section || kind == userdetails::Line::Subheading) {
 			const bool section = kind == userdetails::Line::Section;
 			painter->save();
+			// From the edge of the list, which is where the text begins.
 			QRect row = option.rect;
-			row.setLeft(0);
+			if(option.direction == Qt::RightToLeft) {
+				row.setRight(painter->device()->width() - 1);
+			} else {
+				row.setLeft(0);
+			}
 			const auto background = selected ? option.palette.color(QPalette::Highlight) : section ? blend(text, base, 9) : base;
 			painter->fillRect(row, background);
 			if(section) {
@@ -374,24 +381,15 @@ public:
 } // namespace
 
 /** The list of details: what it says when it is empty, and what a window needs to know of its keys and its size. */
-class InfoTree : public QTreeWidget {
+class InfoTree : public EmptyTextTree {
 public:
-	explicit InfoTree(QWidget* parent) : QTreeWidget(parent) { }
+	using EmptyTextTree::EmptyTextTree;
 
-	QString emptyText;
 	std::function<void ()> resized;
 	std::function<void (bool all)> copyRequested;
 	std::function<void (const QPoint&)> menuRequested;
 
 protected:
-	void paintEvent(QPaintEvent* event) override {
-		QTreeWidget::paintEvent(event);
-		if(topLevelItemCount() == 0 && !emptyText.isEmpty()) {
-			QPainter painter(viewport());
-			painter.setPen(palette().color(QPalette::Disabled, QPalette::Text));
-			painter.drawText(viewport()->rect().adjusted(8, 8, -8, -8), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, emptyText);
-		}
-	}
 	void resizeEvent(QResizeEvent* event) override {
 		QTreeWidget::resizeEvent(event);
 		if(resized) {
@@ -489,6 +487,8 @@ UsersFrame::UsersFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 	auto* settings = dcpp::SettingsManager::getInstance();
 
 	auto* layout = new QVBoxLayout(this);
+	layout->setContentsMargins(4, 4, 4, 4);
+	layout->setSpacing(4);
 	splitter = new QSplitter(Qt::Horizontal, this);
 	layout->addWidget(splitter, 1);
 
@@ -498,6 +498,7 @@ UsersFrame::UsersFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 	proxy->setSortRole(SortRole);
 	proxy->setSortCaseSensitivity(Qt::CaseInsensitive);
 	table = new QTreeView(splitter);
+	table->setAccessibleName(tr("Users"));
 	table->setObjectName(QStringLiteral("users"));
 	table->setModel(proxy);
 	table->setRootIsDecorated(false);
@@ -524,6 +525,7 @@ UsersFrame::UsersFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 	auto* groupLayout = new QVBoxLayout(group);
 	info = new InfoTree(group);
 	info->setObjectName(QStringLiteral("userInfo"));
+	info->setAccessibleName(tr("User information"));
 	info->setColumnCount(2);
 	info->setHeaderHidden(true);
 	info->setRootIsDecorated(false);
@@ -535,6 +537,8 @@ UsersFrame::UsersFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 	info->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	info->header()->setSectionResizeMode(QHeaderView::Fixed);
 	info->header()->setStretchLastSection(false);
+	// (The least width of a column follows the widest character of the font otherwise, and the values end under the scroll bar.)
+	info->header()->setMinimumSectionSize(20);
 	info->setItemDelegate(new InfoDelegate(info));
 	setHelp(info, "IDH_USERS_DETAILS");
 	// Not from the resize itself: that can come from inside the list (new rows show or hide its scroll bar), and filling
@@ -547,7 +551,7 @@ UsersFrame::UsersFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 	info->copyRequested = [this](bool all) { copyInfo(all); };
 	info->menuRequested = [this](const QPoint& at) { infoMenu(at); };
 	infoEmpty = tr("Select a user to see their details");
-	info->emptyText = infoEmpty;
+	info->setEmptyText(infoEmpty);
 	groupLayout->addWidget(info);
 
 	splitter->addWidget(table);
@@ -569,7 +573,7 @@ UsersFrame::UsersFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 		}
 		row->addWidget(new QLabel(tr("Filter:"), this));
 		filter = new ListFilter(columns, numerical, this);
-		filter->textBox()->setPlaceholderText(tr("Filter users"));
+		filter->setPlaceholder(tr("Filter users"));
 		setHelp(filter->textBox(), "IDH_USERS_FILTER");
 		row->addWidget(filter, 1);
 		const auto addBox = [this, row, settings](const char* name, const QString& text, dcpp::SettingsManager::BoolSetting setting, const char* help) {
@@ -891,11 +895,7 @@ QMenu* UsersFrame::createMenu() {
 	actions.privateMessage = [this, hubOf](const UserRow& user) { Q_EMIT privateChatRequested(user.cid, hubOf.value(user.cid), user.nick); };
 	auto* menu = makeUserMenu(this, QString(), users, actions);
 	// The menu of the Windows list names the user, or how many there are.
-	const auto title = entries.size() == 1 ? entries.front()->columns[Nick] : tr("%1 users").arg(entries.size());
-	auto* first = menu->actions().isEmpty() ? nullptr : menu->actions().front();
-	auto* heading = new QAction(title, menu);
-	heading->setSeparator(true);
-	menu->insertAction(first, heading);
+	setMenuTitle(menu, resIcon(entries.size() == 1 ? "User" : "Users"), entries.size() == 1 ? entries.front()->columns[Nick] : tr("%1 users").arg(entries.size()));
 
 	// What the menu of the users calls "Copy" are the facts about the users; the columns of the list come after.
 	for(auto* action: menu->actions()) {
@@ -956,7 +956,7 @@ void UsersFrame::refreshDetails() {
 	infoCid = cid;
 	infoLines = lines;
 	infoEmpty = !cid.isEmpty() ? tr("No information available") : tr("Select a user to see their details");
-	info->emptyText = infoEmpty;
+	info->setEmptyText(infoEmpty);
 	fillInfo(sameUser, keepSelection);
 }
 

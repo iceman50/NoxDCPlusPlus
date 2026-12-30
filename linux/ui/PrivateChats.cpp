@@ -21,10 +21,12 @@
 #include <QMetaObject>
 
 #include <dcpp/connection/ConnectionManager.h>
+#include <dcpp/connection/ConnectionManagerListener.h>
 #include <dcpp/connection/ConnectionType.h>
 #include <dcpp/events/LogManager.h>
 #include <dcpp/hub/Client.h>
 #include <dcpp/hub/ClientManager.h>
+#include <dcpp/hub/ClientManagerListener.h>
 #include <dcpp/hub/AdcHub.h>
 #include <dcpp/hub/NmdcHub.h>
 #include <dcpp/message/ChatMessage.h>
@@ -45,25 +47,43 @@ using namespace dcpp;
 
 /** The core's side: called from the core's threads (and with the manager's lock held), so it only hands values over
 and answers from its own small state. */
-class PrivateChats::Listener : public PrivateChatManagerListener {
+class PrivateChats::Listener : public PrivateChatManagerListener, public ConnectionManagerListener, public ClientManagerListener {
 public:
 	explicit Listener(PrivateChats* owner) : owner(owner) { }
 
-	/** The direct channel the user has been seen on, to close it with the window. The other client is told first. */
-	void closeChannel(const UserPtr& user) {
+	/** Closes the direct channel the user has been seen on. The other client is told first: `name` and `value` say what
+	(the window is closed, or no channel is to be opened again). False when there is no channel. */
+	bool closeChannel(const UserPtr& user, const char* name, const char* value) {
 		string token, hub;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			const auto i = tokens.find(user->getCID().toBase32());
 			if(i == tokens.end()) {
-				return;
+				return false;
 			}
 			token = i->second;
 			tokens.erase(i);
 			hub = hubs[user->getCID().toBase32()];
 		}
-		PrivateChatManager::getInstance()->directPMI(HintedUser(user, hub), "QU", "1");
+		PrivateChatManager::getInstance()->directPMI(HintedUser(user, hub), name, value);
 		PrivateChatManager::getInstance()->releasePMConn(user, token, true);
+		return true;
+	}
+
+	/** Whether the direct channels that a user opens are let in while the window is open. */
+	void setAccepted(const string& cid, bool accepted) {
+		std::lock_guard<std::mutex> lock(mutex);
+		if(accepted) {
+			refused.erase(cid);
+		} else {
+			refused.insert(cid);
+		}
+	}
+
+	bool accepts(const UserPtr& user) {
+		const auto cid = user->getCID().toBase32();
+		std::lock_guard<std::mutex> lock(mutex);
+		return windows.count(cid) > 0 && refused.count(cid) == 0;
 	}
 
 	/** The user of a window is kept for as long as it is open: the core forgets the users that nobody holds, and a chat
@@ -79,14 +99,26 @@ public:
 			windows.erase(cid);
 			held.erase(cid);
 		}
+		refused.erase(cid);
 	}
 
 	bool isOpen(const UserPtr& user) {
 		std::lock_guard<std::mutex> lock(mutex);
-		return windows.count(user->getCID().toBase32()) > 0;
+		return !windows.empty() && windows.count(user->getCID().toBase32()) > 0;
 	}
 
 private:
+	/** The window of this user, if there is one, has to look at the user and the channel again. */
+	void changed(const UserPtr& user) {
+		if(user && isOpen(user)) {
+			QMetaObject::invokeMethod(owner, [owner = owner, cid = qs(user->getCID().toBase32())] { Q_EMIT owner->peerChanged(cid); }, Qt::QueuedConnection);
+		}
+	}
+
+	void on(UserConnected, const UserPtr& user) noexcept override { changed(user); }
+	void on(UserUpdated, const OnlineUser& user) noexcept override { changed(user.getUser()); }
+	void on(UserDisconnected, const UserPtr& user) noexcept override { changed(user); }
+
 	void on(PrivateMessage, const ChatMessage& message, const HintedUser& user, const string& token, bool fromBot) noexcept override {
 		// The web API's chats have the messages of direct channels too.
 		if(auto* web = web::WebServerManager::getInstance()) {
@@ -115,6 +147,7 @@ private:
 			tokens[user.user->getCID().toBase32()] = token;
 			hubs[user.user->getCID().toBase32()] = user.hint;
 		}
+		changed(user.user);
 	}
 
 	void on(PMI, const HintedUser& user, const string&, const AdcCommand& command) noexcept override {
@@ -140,10 +173,36 @@ private:
 		}
 	}
 
+	void on(ConnectionManagerListener::Failed, ConnectionQueueItem* item, const string& error) noexcept override {
+		if(item->getType() != CONNECTION_TYPE_PM || !item->getUser().user) {
+			return;
+		}
+		const auto cid = qs(item->getUser().user->getCID().toBase32()), token = qs(item->getToken()), reason = qs(error);
+		QMetaObject::invokeMethod(owner, [owner = owner, cid, token, reason] { Q_EMIT owner->directFailed(cid, token, reason); }, Qt::QueuedConnection);
+	}
+
+	void on(ConnectionManagerListener::Removed, ConnectionQueueItem* item) noexcept override {
+		if(item->getType() != CONNECTION_TYPE_PM || !item->getUser().user) {
+			return;
+		}
+		const auto cid = item->getUser().user->getCID().toBase32();
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			const auto i = tokens.find(cid);
+			if(i != tokens.end() && i->second == item->getToken()) {
+				tokens.erase(i);
+			}
+		}
+		const auto id = qs(cid), reason = qs(item->getLastError());
+		QMetaObject::invokeMethod(owner, [owner = owner, id, reason] { Q_EMIT owner->directClosed(id, reason); }, Qt::QueuedConnection);
+	}
+
 	PrivateChats* owner;
 	std::mutex mutex;
 	/** The users that have a window, by CID. */
 	std::set<string> windows;
+	/** The ones of them whose channels are not let in: the user of this program closed the channel. */
+	std::set<string> refused;
 	std::map<string, UserPtr> held;
 	/** The token of the direct channel of each user, as the manager announced it, and the hub it is for. */
 	std::map<string, string> tokens, hubs;
@@ -151,12 +210,16 @@ private:
 
 PrivateChats::PrivateChats(QObject* parent) : QObject(parent), listener(std::make_unique<Listener>(this)) {
 	auto* manager = PrivateChatManager::getInstance();
-	manager->setAcceptConnectionF([listener = listener.get()](const UserPtr& user) { return listener->isOpen(user); });
+	manager->setAcceptConnectionF([listener = listener.get()](const UserPtr& user) { return listener->accepts(user); });
 	manager->addListener(listener.get());
+	ConnectionManager::getInstance()->addListener(listener.get());
+	ClientManager::getInstance()->addListener(listener.get());
 }
 
 PrivateChats::~PrivateChats() {
-	// Both wait for a call of the core that is under way, so that none reaches this object afterwards.
+	// These wait for a call of the core that is under way, so that none reaches this object afterwards.
+	ClientManager::getInstance()->removeListener(listener.get());
+	ConnectionManager::getInstance()->removeListener(listener.get());
 	auto* manager = PrivateChatManager::getInstance();
 	manager->removeListener(listener.get());
 	manager->setAcceptConnectionF(nullptr);
@@ -176,8 +239,45 @@ void PrivateChats::setOpen(const QString& cid, bool open) {
 	const auto user = ClientManager::getInstance()->findUser(CID(ss(cid)));
 	listener->setOpen(ss(cid), user, open);
 	if(!open && user) {
-		listener->closeChannel(user);
+		listener->closeChannel(user, "QU", "1");
 	}
+}
+
+bool PrivateChats::closeDirect(const QString& cid) {
+	const auto user = ClientManager::getInstance()->findUser(CID(ss(cid)));
+	listener->setAccepted(ss(cid), false);
+	return user && listener->closeChannel(user, "AC", "0");
+}
+
+void PrivateChats::accept(const QString& cid) {
+	listener->setAccepted(ss(cid), true);
+}
+
+void PrivateChats::cancelDirect(const QString& cid, const QString& hub, const QString& token) {
+	const auto user = ClientManager::getInstance()->findUser(CID(ss(cid)));
+	if(user && !token.isEmpty()) {
+		ConnectionManager::getInstance()->cancelPMConnect(HintedUser(user, ss(hub)), ss(token));
+	}
+}
+
+unsigned PrivateChats::maxAutomaticAttempts() {
+	return static_cast<unsigned>(std::clamp(SETTING(CCPM_MAX_AUTOMATIC_ATTEMPTS), static_cast<int>(SettingsManager::CCPM_AUTOMATIC_ATTEMPTS_MIN),
+		static_cast<int>(SettingsManager::CCPM_AUTOMATIC_ATTEMPTS_MAX)));
+}
+
+qint64 PrivateChats::stableConnectionTime() {
+	return 1000 * static_cast<qint64>(std::clamp(SETTING(CCPM_STABLE_CONNECTION_TIME), static_cast<int>(SettingsManager::CCPM_STABLE_CONNECTION_TIME_MIN),
+		static_cast<int>(SettingsManager::CCPM_STABLE_CONNECTION_TIME_MAX)));
+}
+
+qint64 PrivateChats::reconnectDelay(unsigned attempts) {
+	const auto seconds = [](int value) {
+		return std::clamp(value, static_cast<int>(SettingsManager::CCPM_RECONNECT_DELAY_MIN), static_cast<int>(SettingsManager::CCPM_RECONNECT_DELAY_MAX));
+	};
+	const qint64 base = 1000 * static_cast<qint64>(seconds(SETTING(CCPM_RECONNECT_BASE_DELAY)));
+	const qint64 most = std::max(base, 1000 * static_cast<qint64>(seconds(SETTING(CCPM_RECONNECT_MAX_DELAY))));
+	const qint64 delay = std::min(base << std::min(attempts > 0 ? attempts - 1 : 0u, 4u), most);
+	return delay + Util::rand(0, static_cast<uint32_t>(std::min(delay / 4, most - delay)));
 }
 
 bool PrivateChats::pluginCommand(const QString& cid, const QString& hub, const QString& line) {
@@ -238,7 +338,8 @@ PeerInfo PrivateChats::peer(const QString& cidText, const QString& hubText) {
 
 	const auto urls = cm->getHubUrls(cid);
 	info.online = !urls.empty();
-	for(const auto& name: cm->getHubNames(cid)) {
+	for(const auto& [url, name]: cm->getHubs(cid)) {
+		info.hubUrls << qs(url);
 		info.hubNames << qs(name);
 	}
 	info.hub = hubText;
@@ -419,9 +520,9 @@ PrivateChats::Delivery PrivateChats::deliver(const QString& cidText, const QStri
 	return result;
 }
 
-bool PrivateChats::openDirect(const QString& cidText, const QString& hubText, QString& reason) {
+bool PrivateChats::openDirect(const QString& cidText, const QString& hubText, QString& reason, QString& token) {
 	if(!SETTING(ENABLE_CCPM)) {
-		reason = tr("Direct encrypted channels are switched off in the settings.");
+		reason = tr("Direct encrypted channels are disabled in settings");
 		return false;
 	}
 	auto* cm = ClientManager::getInstance();
@@ -445,31 +546,34 @@ bool PrivateChats::openDirect(const QString& cidText, const QString& hubText, QS
 			}
 		}
 		if(!online) {
-			reason = tr("The user is offline.");
+			reason = tr("User offline");
 			return false;
 		}
 		QString why;
 		if(online->getUser()->isNMDC()) {
 			if(!NmdcHub::useChannels()) {
-				why = tr("On NMDC hubs this needs TLS with NMDC users, see the security settings.");
+				why = tr("On NMDC hubs this needs TLS with NMDC users, see the Security & certificates settings");
 			} else if(!online->getClient().supportsDirectChat()) {
-				why = tr("This hub does not support direct channels.");
+				why = tr("This hub does not support direct channels (CCPM)");
 			} else if(!online->getUser()->isSet(User::TLS)) {
-				why = tr("The user does not support encrypted connections.");
+				why = tr("The user does not support secure encrypted connections");
 			} else if(NmdcHub::isUnreachable(*online->getUser())) {
-				why = tr("The two of you cannot reach each other, as both are passive.");
+				why = tr("The two of you can't reach each other, as both are passive");
 			}
 		} else if(!online->getUser()->isSet(User::TLS)) {
-			why = tr("The user does not support encrypted connections.");
+			why = tr("The user does not support secure encrypted connections");
 		} else if(!online->getIdentity().supports(AdcHub::CCPM_FEATURE)) {
-			why = tr("The user does not support direct channels (CCPM).");
+			why = tr("The user does not support the CCPM ADC extension");
 		}
 		if(!why.isEmpty()) {
 			reason = why;
 			return false;
 		}
 	}
-	cm->connect(HintedUser(user, hub), ConnectionManager::getInstance()->makeToken(), CONNECTION_TYPE_PM);
+	listener->setAccepted(ss(cidText), true);
+	const auto made = ConnectionManager::getInstance()->makeToken();
+	token = qs(made);
+	cm->connect(HintedUser(user, hub), made, CONNECTION_TYPE_PM);
 	return true;
 }
 

@@ -24,7 +24,15 @@
 
 namespace nox {
 
+void setUpHeader(QHeaderView* header) {
+	header->setSectionsMovable(true);
+	header->setHighlightSections(false);
+	header->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+	header->setTextElideMode(Qt::ElideRight);
+}
+
 void restoreColumns(QHeaderView* header, const QString& order, const QString& widths) {
+	setUpHeader(header);
 	const int count = header->count();
 	const auto widthList = widths.split(QLatin1Char(','), Qt::SkipEmptyParts);
 	for(int i = 0; i < widthList.size() && i < count; ++i) {

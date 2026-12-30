@@ -19,6 +19,7 @@
 
 #include "Convert.h"
 #include "Encodings.h"
+#include "FormArea.h"
 #include "ShareProfileBox.h"
 #include "settings/HelpViewer.h"
 #include "settings/SettingsPage.h"
@@ -50,6 +51,8 @@ void fillTribool(QComboBox* box) {
 
 QLineEdit* makeBox(QWidget* parent, const QString& text, bool noSpaces = false, bool password = false) {
 	auto* box = new QLineEdit(text, parent);
+	// (a long text is read from its start)
+	box->setCursorPosition(0);
 	if(password) {
 		box->setEchoMode(QLineEdit::Password);
 	}
@@ -147,11 +150,14 @@ void HubSettingsFields::write(dcpp::HubSettings& settings) const {
 FavHubProperties::FavHubProperties(QWidget* parent, dcpp::FavoriteHubEntry* entry) : QDialog(parent), entry(entry) {
 	setWindowTitle(tr("Favorite Hub Properties"));
 	setSizeGripEnabled(true);
-	resize(620, 760);
-	auto* layout = new QVBoxLayout(this);
+	// The form scrolls when the screen is too low for all of it; the buttons stay in sight below it.
+	auto* page = new QWidget(this);
+	auto* layout = new QVBoxLayout(page);
+	layout->setContentsMargins(0, 0, 0, 0);
 
 	const bool isAdcHub = dcpp::Util::isAdcUrl(entry->getServer()) || dcpp::Util::isAdcsUrl(entry->getServer());
 	setObjectName(QStringLiteral("favHubProperties"));
+	setHelp(this, "IDH_FAVORITE_HUB");
 	{
 		auto* box = new GroupBox(tr("Hub"), this);
 		auto* form = new QFormLayout(box);
@@ -198,6 +204,7 @@ FavHubProperties::FavHubProperties(QWidget* parent, dcpp::FavoriteHubEntry* entr
 		auto* row = new QHBoxLayout(box);
 		groups = new QComboBox(box);
 		groups->setObjectName(QStringLiteral("groups"));
+		limitWidth(groups, 16);
 		setHelp(groups, "IDH_FAVORITE_HUB_GROUP");
 		row->addWidget(groups, 1);
 		auto* manage = new QPushButton(tr("Manage &groups"), box);
@@ -215,7 +222,10 @@ FavHubProperties::FavHubProperties(QWidget* parent, dcpp::FavoriteHubEntry* entr
 	auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
 	connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-	layout->addWidget(buttons);
+	auto* outer = new QVBoxLayout(this);
+	outer->addWidget(new FormArea(page, this), 1);
+	outer->addWidget(buttons);
+	fitToScreen(this, 620);
 
 	fillGroups();
 	updateInheritedShare();
@@ -316,11 +326,12 @@ void FavHubProperties::updateInheritedShare() {
 FavHubGroupsDialog::FavHubGroupsDialog(QWidget* parent, dcpp::FavoriteHubEntry* parentEntry) : QDialog(parent), parentEntry(parentEntry) {
 	setWindowTitle(tr("Favorite hub groups"));
 	setSizeGripEnabled(true);
-	resize(880, 540);
 	auto* layout = new QVBoxLayout(this);
 
 	setObjectName(QStringLiteral("favHubGroups"));
+	setHelp(this, "IDH_FAV_HUB_GROUPS");
 	list = new QTreeWidget(this);
+	list->setAccessibleName(tr("Groups"));
 	list->setObjectName(QStringLiteral("list"));
 	list->setHeaderLabels({ tr("Group name") });
 	list->setRootIsDecorated(false);
@@ -353,7 +364,10 @@ FavHubGroupsDialog::FavHubGroupsDialog(QWidget* parent, dcpp::FavoriteHubEntry* 
 	}
 
 	{
-		auto* row = new QHBoxLayout();
+		// (the properties scroll when the screen is too low for them)
+		auto* form = new QWidget(this);
+		auto* row = new QHBoxLayout(form);
+		row->setContentsMargins(0, 0, 0, 0);
 		auto* box = new GroupBox(tr("Group properties"), this);
 		auto* inner = new QVBoxLayout(box);
 		auto* nameRow = new QFormLayout();
@@ -370,7 +384,7 @@ FavHubGroupsDialog::FavHubGroupsDialog(QWidget* parent, dcpp::FavoriteHubEntry* 
 		setHelp(shareProfile, "IDH_FAV_HUB_GROUPS_SHARE");
 		shareProfile->setInherited(tr("Use the default share on the hubs of this group"), std::nullopt);
 		row->addWidget(shareProfile, 1);
-		layout->addLayout(row);
+		layout->addWidget(new FormArea(form, this));
 	}
 
 	auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
@@ -387,6 +401,7 @@ FavHubGroupsDialog::FavHubGroupsDialog(QWidget* parent, dcpp::FavoriteHubEntry* 
 	}
 	connect(list, &QTreeWidget::itemSelectionChanged, this, &FavHubGroupsDialog::selectionChanged);
 	selectionChanged();
+	fitToScreen(this, 880);
 }
 
 std::optional<std::set<std::string>> FavHubGroupsDialog::shareOf(const dcpp::FavoriteHubEntry& entry) const {

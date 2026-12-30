@@ -51,21 +51,6 @@ int64_t computeSizes(const dcpp::DirectoryListing& listing, ListDirectory* direc
 	return total;
 }
 
-namespace {
-
-/** The icon of a folder; one that is not complete (what it holds is not known yet) is dimmed. */
-QIcon folderIcon(bool complete) {
-	static const QIcon whole = resIcon("Directory");
-	static const QIcon partial = [] {
-		QIcon icon;
-		icon.addPixmap(whole.pixmap(16, 16, QIcon::Disabled));
-		return icon;
-	}();
-	return complete ? whole : partial;
-}
-
-} // namespace
-
 // The folders.
 
 FileListDirModel::FileListDirModel(QObject* parent) : QAbstractItemModel(parent) { }
@@ -202,7 +187,7 @@ QVariant FileListDirModel::data(const QModelIndex& index, int role) const {
 	case Qt::DisplayRole:
 		return directory == rootDirectory ? title : qs(dcpp::Text::toDisplayName(directory->getName()));
 	case Qt::DecorationRole:
-		return folderIcon(directory->getComplete());
+		return directoryIcon(directory->getComplete());
 	case Qt::FontRole:
 		// What the ADL search found is set apart.
 		if(directory->getAdls()) {
@@ -303,13 +288,11 @@ QVariant FileListFilesModel::data(const QModelIndex& index, int role) const {
 	case Qt::DisplayRole:
 		row->make();
 		return row->text[column];
-	case Qt::DecorationRole: {
-		static const QIcon file = resIcon("File");
+	case Qt::DecorationRole:
 		if(column != FileListName) {
 			return QVariant();
 		}
-		return row->isDirectory() ? folderIcon(row->directory->getComplete()) : file;
-	}
+		return row->isDirectory() ? directoryIcon(row->directory->getComplete()) : fileIcon(row->name());
 	case Qt::TextAlignmentRole:
 		return fileListNumerical[column] ? QVariant(static_cast<int>(Qt::AlignRight | Qt::AlignVCenter)) : QVariant();
 	case Qt::FontRole:

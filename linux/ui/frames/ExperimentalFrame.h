@@ -25,6 +25,7 @@
 #include <memory>
 #include <vector>
 
+class QLabel;
 class QTabWidget;
 class QTextBrowser;
 class QTimer;
@@ -56,7 +57,7 @@ public:
 	LiveSettings& liveSettings() { return *live; }
 
 	/** What the status line says: when the changes were last saved. */
-	QString statusText() const { return status; }
+	QString statusText() const;
 
 	/** The settings may have changed somewhere else (the Settings dialog, a theme): show them again. */
 	void refresh();
@@ -87,7 +88,7 @@ private:
 	QTimer* saveTimer = nullptr;
 	QTimer* buildTimer = nullptr;
 	std::vector<std::pair<Page, ExperimentalTab*>> pages;
-	QString status;
+	QLabel* status;
 	bool savePending = false;
 };
 

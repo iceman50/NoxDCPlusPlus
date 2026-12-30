@@ -36,6 +36,7 @@ class QComboBox;
 class QKeyEvent;
 class QLabel;
 class QMenu;
+class QSettings;
 class QStackedWidget;
 class QTabWidget;
 class QTimer;
@@ -59,7 +60,9 @@ class PrivateChats;
 class PrivateSendNotifications;
 class SearchFrame;
 class StatusCell;
+class StatusMessage;
 class TextFrame;
+class SessionEnd;
 class SessionLock;
 class Tray;
 class TransferView;
@@ -121,6 +124,8 @@ public:
 	void openLink(const QUrl& url, const QString& hub);
 	/** Whether an argument of the command line is a link that this program opens (a hub or a magnet link). */
 	static bool isLink(const QString& argument);
+	/** The whole path of the package of a plugin (.dcext2) that an argument names, by its path or its address; empty when it is none. */
+	static QString packageOf(const QString& argument);
 	/** A toolbar layout (comma separated button ids, an empty one is a separator) with the Experimental button: after Settings, or
 	at the end; a layout that has it is returned as it is. */
 	static std::string withExperimentalButton(const std::string& layout);
@@ -185,7 +190,7 @@ public:
 	/** Tells the status bar's message cell (with the time in front, as the Windows status bar does). */
 	void setStatusText(const QString& text, qint64 time = 0);
 	/** The last messages of the status bar, as the cell shows them (time in front), the newest last: what its tool tip lists. */
-	QStringList statusHistory() const { return statusLines; }
+	QStringList statusHistory() const;
 	/** The open windows in the order of the tabs, one line each ("hub <address>", "pm <nick>", "list <path or own>", "text <path>", "bbs <address>" or
 	the id of the window), and the one in front marked with a "*" in front (for the self-test). */
 	QStringList windowSummary() const;
@@ -195,6 +200,8 @@ public:
 	goes when the tab is shown. `boldSetting` is a dcpp::SettingsManager::BoolSetting (BOLD_HUB and so on). */
 	void markTab(QWidget* page, int boldSetting);
 	bool isTabMarked(QWidget* page) const;
+	/** What the title of the window says while this page is in front, which is also the title of the menu of its tab. */
+	QString titleOf(QWidget* page) const;
 
 	/** Locks the client until the lock password is typed (the menus, the toolbars, the tabs, the transfers and the status bar
 	go; a panel asks for the password). False when no lock password is set or the window is closing; true also when a dialog is
@@ -231,6 +238,13 @@ public:
 	/** Closes the window without the questions of confirmExit: the program was told to end (a signal, the end of a
 	self-test), not asked by the user. */
 	void closeNow();
+
+	/** Listens for the end of the session, which the desktop and the computer tell on the buses of the session and of the system. */
+	void watchSessionEnd();
+	/** The session ends (the user logs out, the computer shuts down, the desktop is gone): saves what the Windows program saves then. */
+	void sessionEnds();
+	/** Saves the settings, with the windows that are open and the place and the parts of this one. */
+	void saveSettings();
 
 	/** How long it is since the last key or mouse use in the program (the "inactivity" of the setting that turns the away mode on). */
 	qint64 idleMilliseconds() const;
@@ -277,6 +291,9 @@ public:
 protected:
 	void closeEvent(QCloseEvent* event) override;
 	void changeEvent(QEvent* event) override;
+	void showEvent(QShowEvent* event) override;
+	void moveEvent(QMoveEvent* event) override;
+	void resizeEvent(QResizeEvent* event) override;
 	void keyPressEvent(QKeyEvent* event) override;
 	void keyReleaseEvent(QKeyEvent* event) override;
 	bool eventFilter(QObject* watched, QEvent* event) override;
@@ -362,9 +379,20 @@ private:
 	void updateRecent(QWidget* page);
 	void initTray();
 	void fillTrayMenu();
+	/** The window was minimized, or is back: does what the settings say of that, once for each. */
+	void countMinimized(bool now);
+	/** Whether the window goes to the tray when it is minimized. */
+	bool goesToTray() const;
+	/** The window gets the place and the state it had at the last end. */
+	void restorePlace(const QSettings& settings);
+	/** Takes in where the window is, unless it is maximized or has the whole screen (see normalPlace). */
+	void notePlace();
 	void windowMinimized();
 	void windowRestored();
-	/** A balloon of the notifications: through the tray when there is one, else in the status bar. */
+	/** What the window of the platform says of its state (see showEvent). */
+	void handleWindowState(Qt::WindowState state);
+	/** A balloon of the notifications: one of the desktop's own when it shows them, else through the tray when there is one, else in
+	the status bar. */
 	void showBalloon(const QString& title, const QString& text, const std::function<void ()>& clicked, const char* icon);
 	void initToolbar();
 	void initThemeSelector();
@@ -424,7 +452,7 @@ private:
 	void handlePrivateSend();
 	void slotsMenu(const QPoint& at);
 	void limiterMenu(bool upload, const QPoint& at);
-	QLabel* messageCell = nullptr;
+	StatusMessage* messageCell = nullptr;
 	StatusCell* awayCell = nullptr;
 	StatusCell* privateSendCell = nullptr;
 	StatusCell* countsCell = nullptr;
@@ -453,10 +481,27 @@ private:
 	void checkGeoUpdate();
 	Tray* tray = nullptr;
 	SessionLock* sessionLock = nullptr;
+	SessionEnd* sessionEnd = nullptr;
 	/** The away mode was raised for a locked screen and is not lowered yet. */
 	bool awayForLock = false;
-	/** The window is hidden because it was minimized to the tray. */
+	/** The window counts as minimized. (On Wayland that is not always what Qt says; see changeEvent.) */
+	bool minimized = false;
+	/** The focus was elsewhere since the window was minimized. */
+	bool focusLeft = false;
+	/** The window is hidden because it was minimized to the tray. Only restoreFromTray ends that, whatever the desktop says of a window
+	that is not there. */
 	bool inTray = false;
+	/** What the window was when it was hidden (maximized, the full screen, or neither). */
+	Qt::WindowStates trayState;
+	/** The place of the window when it is neither maximized nor full screen. Qt has a note of it too (normalGeometry), but takes the
+	maximized window for the normal one with a window manager that says of the new size before it says "maximized" (xfwm4). */
+	QRect normalPlace;
+	/** Runs for a moment after each move, until the window manager has said everything. */
+	QTimer* placing = nullptr;
+	/** The transfers were a window of their own and are hidden with the main window. */
+	bool transfersInTray = false;
+	/** Runs for a moment after restoreFromTray on X11 (see changeEvent). */
+	QTimer* restoring = nullptr;
 	/** Set while the window closes: what hides with it is not a choice of the user. */
 	bool closing = false;
 	QString balloonShown;

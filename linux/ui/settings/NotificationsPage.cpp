@@ -11,7 +11,9 @@
 
 #include "NotificationsPage.h"
 
+#include "DesktopNotifier.h"
 #include "Icons.h"
+#include "Notifications.h"
 
 #include <dcpp/settings/SettingsManager.h>
 
@@ -24,6 +26,7 @@
 #include <QHeaderView>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPointer>
 #include <QProcess>
 #include <QPushButton>
 #include <QStandardPaths>
@@ -58,16 +61,23 @@ const int notificationCount = sizeof(eventTable) / sizeof(Notification);
 }
 
 void showBalloon(QWidget* parent, const QString& title, const QString& text) {
-	if(!QSystemTrayIcon::isSystemTrayAvailable()) {
-		QMessageBox::information(parent, title, text);
-		return;
-	}
+	const auto otherwise = [parent = QPointer<QWidget>(parent), title, text] {
+		if(!QSystemTrayIcon::isSystemTrayAvailable()) {
+			QMessageBox::information(parent, title, text);
+			return;
+		}
 
-	auto tray = new QSystemTrayIcon(resIcon("DCPlusPlus"), qApp);
-	tray->show();
-	tray->showMessage(title, text, resIcon("Balloon"), 5000);
-	// the icon is only there for the balloon
-	QTimer::singleShot(10000, tray, [tray] { tray->hide(); tray->deleteLater(); });
+		auto tray = new QSystemTrayIcon(resIcon("DCPlusPlus"), qApp);
+		tray->show();
+		tray->showMessage(title, text, resIcon("Balloon"), 5000);
+		// the icon is only there for the balloon
+		QTimer::singleShot(10000, tray, [tray] { tray->hide(); tray->deleteLater(); });
+	};
+	if(auto* desktop = notifications::desktop()) {
+		desktop->show(title, text, resIcon("Balloon"), nullptr, otherwise);
+	} else {
+		otherwise();
+	}
 }
 
 NotificationsPage::NotificationsPage(QWidget* parent) :
@@ -91,6 +101,7 @@ options(notificationCount)
 		cur->setSpacing(grid->spacing());
 
 		table = new Table({ tr("Event"), tr("Sound"), tr("Balloon") }, this);
+		table->setAccessibleName(tr("Notifications"));
 		table->setSelectionMode(QAbstractItemView::SingleSelection);
 		table->setColumnWidth(ColumnSound, 100);
 		table->setColumnWidth(ColumnBalloon, 100);

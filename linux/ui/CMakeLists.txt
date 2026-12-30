@@ -15,10 +15,11 @@ set(CMAKE_AUTORCC ON)
 
 # The help of the settings' fields, the same texts as the Windows build's: made from the help pages.
 file(GLOB help_pages CONFIGURE_DEPENDS "${NOX_ROOT}/help/*.html")
+file(GLOB help_fields CONFIGURE_DEPENDS "${NOX_ROOT}/linux/help/*.html")
 set(help_texts "${CMAKE_CURRENT_BINARY_DIR}/HelpTextsData.cpp")
 add_custom_command(OUTPUT "${help_texts}"
-    COMMAND "${Python3_EXECUTABLE}" "${NOX_ROOT}/linux/tools/gen-help.py" "${help_texts}" "${NOX_ROOT}/help"
-    DEPENDS "${NOX_ROOT}/linux/tools/gen-help.py" ${help_pages}
+    COMMAND "${Python3_EXECUTABLE}" "${NOX_ROOT}/linux/tools/gen-help.py" "${help_texts}" "${NOX_ROOT}/help" "${NOX_ROOT}/linux/help"
+    DEPENDS "${NOX_ROOT}/linux/tools/gen-help.py" ${help_pages} ${help_fields}
     COMMENT "Making the help of the settings from help/*.html")
 
 # The help pages of the Help buttons: help/*.html with their includes done, and what they show.
@@ -56,13 +57,35 @@ add_executable(nox-qt
     ChatCommands.cpp
     ChatConvert.cpp
     ChatMarkup.cpp
+    ChatDrops.cpp
+    ChatDrops.h
     ChatInput.cpp
+    ChatKeys.cpp
+    ChatKeys.h
     ChatView.cpp
+    LoginPanel.cpp
+    DesktopIntegration.cpp
+    DesktopIntegration.h
+    DesktopNotifier.cpp
+    DesktopNotifier.h
+    MenuTitle.cpp
+    MenuTitle.h
+    WhatsThis.cpp
+    WhatsThis.h
+    LoginPanel.h
+    PageHeader.h
     StatusCell.h
+    StatusRow.cpp
+    StatusRow.h
     CoreHost.cpp
+    CrashLog.cpp
+    CrashLog.h
+    FormArea.h
     GeoIpUpdate.cpp
     HubSession.cpp
     HubWidget.cpp
+    Language.cpp
+    Language.h
     MainWindow.cpp
     LockPanel.cpp
     LockPanel.h
@@ -72,6 +95,8 @@ add_executable(nox-qt
     MainWindowWeb.cpp
     ProfileImportUi.cpp
     ProfileImportUi.h
+    PlainText.cpp
+    PlainText.h
     PmWidget.cpp
     HubBbs.cpp
     HubBbs.h
@@ -84,6 +109,8 @@ add_executable(nox-qt
     PrivateSendSource.h
     AboutDialog.cpp
     AboutDialog.h
+    SessionEnd.cpp
+    SessionEnd.h
     SessionLock.cpp
     SessionLock.h
     SplashWindow.cpp
@@ -117,12 +144,12 @@ add_executable(nox-qt
 # in frames/ (the other folders are on the include path of the target already).
 get_filename_component(smoke_dir "${CMAKE_CURRENT_SOURCE_DIR}/../tests/ui" ABSOLUTE)
 set(smoke_sources "${smoke_dir}/Smoke.cpp" "${smoke_dir}/FramesSmoke.cpp" "${smoke_dir}/SettingsSmoke.cpp")
-target_sources(nox-qt PRIVATE ${smoke_sources} "${smoke_dir}/Smoke.h" "${smoke_dir}/FramesSmoke.h" "${smoke_dir}/SettingsSmoke.h")
+target_sources(nox-qt PRIVATE ${smoke_sources} "${smoke_dir}/Smoke.h" "${smoke_dir}/FramesSmoke.h" "${smoke_dir}/SettingsSmoke.h" "${smoke_dir}/Names.h")
 set_source_files_properties(${smoke_sources} PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/frames")
 target_include_directories(nox-qt PRIVATE "${smoke_dir}")
 target_link_libraries(nox-qt PRIVATE nox_core Qt6::Widgets Qt6::Network Qt6::DBus)
 # The themes and packs it finds next to itself.
-add_dependencies(nox-qt nox_data_files)
+add_dependencies(nox-qt nox_data_files nox_catalogs)
 target_include_directories(nox-qt PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/settings" "${CMAKE_CURRENT_SOURCE_DIR}/theme")
 # Qt's signals/slots/emit are not keywords here: the core has names of its own that they would take.
 target_compile_definitions(nox-qt PRIVATE QT_NO_KEYWORDS QT_NO_CAST_TO_ASCII)
@@ -134,4 +161,6 @@ install(TARGETS nox-qt RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 # The entry of the menu of the desktop, which is also what the desktop opens magnet and hub links with.
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/../noxdcpp.desktop.in" "${CMAKE_BINARY_DIR}/noxdcpp.desktop" @ONLY)
 install(FILES "${CMAKE_BINARY_DIR}/noxdcpp.desktop" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+# What a .dcext2 file is, for the desktop.
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../noxdcpp-mime.xml" DESTINATION "${CMAKE_INSTALL_DATADIR}/mime/packages" RENAME noxdcpp.xml)
 install(FILES "${NOX_ROOT}/res/DCPlusPlus.png" DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps" RENAME noxdcpp.png)

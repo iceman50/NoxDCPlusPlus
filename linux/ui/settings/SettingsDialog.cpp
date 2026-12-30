@@ -28,6 +28,7 @@
 #include <QPainter>
 #include <QScrollBar>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QShortcut>
 #include <QStyledItemDelegate>
@@ -67,10 +68,11 @@ current(-1)
 {
 	setSizeGripEnabled(true);
 
-	// A group is a line round its contents with the title on the line, as the Windows dialog draws it.
+	// A group is a line round its contents with the title on the line, as the Windows dialog draws it. (Two pixels above the title
+	// are for what other languages have on their capital letters.)
 	setStyleSheet(QStringLiteral(
-		"QGroupBox { border: 1px solid palette(mid); margin-top: 0.65em; padding: 0.35em 0 0 0; }"
-		"QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 8px; padding: 0 3px; }"
+		"QGroupBox { border: 1px solid palette(mid); margin-top: 0.8em; padding: 0.35em 0 0 0; }"
+		"QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; top: 2px; left: 8px; padding: 0 3px; }"
 		"QGroupBox[titleRight=\"true\"]::title { subcontrol-position: top right; left: 0; right: 8px; }"));
 
 	// the grid of the Windows dialog: 8 pixels around and between (inside the frame drawn round the window), a column for the
@@ -81,6 +83,7 @@ current(-1)
 	outer->setColumnStretch(1, 1);
 
 	tree = new QTreeWidget(this);
+	tree->setAccessibleName(tr("Pages of the settings"));
 	tree->setFixedWidth(170);
 	tree->setFrameShape(QFrame::StyledPanel);
 	// the width is taken from every title, not only from the ones in view
@@ -107,6 +110,7 @@ current(-1)
 	right->addWidget(stack, 1);
 
 	help = new QTextBrowser(this);
+	help->setAccessibleName(tr("Help for the selected option"));
 	help->setFrameShape(QFrame::StyledPanel);
 	help->setOpenLinks(false);
 	help->setFixedHeight(help->fontMetrics().lineSpacing() * 6 + 2 * help->frameWidth() +
@@ -142,9 +146,15 @@ current(-1)
 	connect(new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Tab), this), &QShortcut::activated, this, [this] { cycle(false); });
 	connect(new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab), this), &QShortcut::activated, this, [this] { cycle(true); });
 
-	const auto width = std::max(SettingsManager::getInstance()->get(SettingsManager::SETTINGS_WIDTH), 200);
-	const auto height = std::max(SettingsManager::getInstance()->get(SettingsManager::SETTINGS_HEIGHT), 200);
-	resize(width, height);
+	auto* settings = SettingsManager::getInstance();
+	const auto width = std::max(settings->get(SettingsManager::SETTINGS_WIDTH), 200);
+	auto height = std::max(settings->get(SettingsManager::SETTINGS_HEIGHT), 200);
+	const auto available = (parent ? parent : this)->screen()->availableSize();
+	if(settings->isDefault(SettingsManager::SETTINGS_HEIGHT)) {
+		// Until the user has chosen a size, every page but the one of the manual connection is shown whole, on a screen with room for it.
+		height = std::max(height, std::min(49 * fontMetrics().lineSpacing(), available.height() * 9 / 10));
+	}
+	resize(QSize(width, height).boundedTo(available));
 
 	tree->installEventFilter(this);
 	watch(this);
@@ -253,6 +263,33 @@ bool SettingsDialog::treeScrollsSideways() const {
 	return tree->horizontalScrollBar()->maximum() > 0;
 }
 
+bool SettingsDialog::pageScrollsSideways() const {
+	return current >= 0 && pages[static_cast<size_t>(current)].scroll->horizontalScrollBar()->maximum() > 0;
+}
+
+void SettingsDialog::makeRoom(const PageInfo& info) {
+	if(!isVisible() || width() < widened || isMaximized() || isFullScreen()) {
+		// The user made it smaller after it was made wider: so be it.
+		return;
+	}
+	const int frame = 2 * info.scroll->frameWidth();
+	const auto needed = info.page->minimumSizeHint().expandedTo(info.page->minimumSize());
+	int room = stack->width() - frame;
+	if(needed.height() > stack->height() - frame) {
+		// (It is scrolled down.)
+		room -= info.scroll->verticalScrollBar()->sizeHint().width();
+	}
+	if(needed.width() <= room) {
+		return;
+	}
+	const auto available = screen()->availableGeometry();
+	resize(std::max(width(), std::min(width() + needed.width() - room, available.width())), height());
+	widened = width();
+	if(const auto around = frameGeometry(); around.right() > available.right()) {
+		move(std::max(available.left(), pos().x() - (around.right() - available.right())), pos().y());
+	}
+}
+
 void SettingsDialog::paintEvent(QPaintEvent* event) {
 	QDialog::paintEvent(event);
 	// A frame round the window, so that it is told apart from what lies behind it (the window is as dark as the program).
@@ -308,6 +345,7 @@ SettingsPage* SettingsDialog::ensurePage(PageInfo& info) {
 	info.scroll = new QScrollArea(stack);
 	info.scroll->setFrameShape(QFrame::StyledPanel);
 	info.scroll->setWidgetResizable(true);
+	info.scroll->setFocusPolicy(Qt::NoFocus);   // (the Tab key goes from the tree to the first field)
 	info.page = info.create(info.scroll);
 	info.scroll->setWidget(info.page);
 	stack->addWidget(info.scroll);
@@ -328,6 +366,7 @@ void SettingsDialog::handleSelectionChanged() {
 	auto& info = pages[static_cast<size_t>(index)];
 	ensurePage(info);
 	stack->setCurrentWidget(info.scroll);
+	makeRoom(info);
 	current = index;
 	setWindowIcon(resIcon(info.icon.toLatin1().constData()));
 	updateTitle();

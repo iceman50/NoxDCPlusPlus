@@ -88,4 +88,7 @@
 		<file alias="Warning.ico">../../../res/Warning.ico</file>
 		<file alias="WhatsThis.ico">../../../res/WhatsThis.ico</file>
 	</qresource>
+	<qresource prefix="/">
+		<file alias="noxdcpp-mime.xml">../../noxdcpp-mime.xml</file>
+	</qresource>
 </RCC>

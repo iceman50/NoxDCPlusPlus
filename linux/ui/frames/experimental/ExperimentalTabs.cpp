@@ -19,9 +19,12 @@
 #include "ExperimentalTabs.h"
 
 #include "Convert.h"
+#include "DesktopIntegration.h"
 #include "GeoIpUpdate.h"
 #include "LiveSettings.h"
 #include "LockPassword.h"
+#include "MenuTitle.h"
+#include "frames/EmptyTextTree.h"
 #include "frames/Encodings.h"
 #include "frames/Frame.h"
 #include "frames/MagnetDialog.h"
@@ -132,7 +135,9 @@ void ChatSharingTab::build() {
 	{
 		auto* group = addGroup(Right, tr("Active temporary shares"), "IDH_SETTINGS_EXPERIMENTAL_TEMP_SHARES", true);
 		auto* grid = groupGrid(group);
-		list = new QTreeWidget(group);
+		auto* shares = new EmptyTextTree(group);
+		shares->setEmptyText(tr("No temporary attachment shares are active"));
+		list = shares;
 		list->setHeaderLabels({ tr("File"), tr("Size"), tr("Route"), tr("TTH"), tr("Path") });
 		list->setRootIsDecorated(false);
 		list->setAllColumnsShowFocus(true);
@@ -243,10 +248,7 @@ QString ChatSharingTab::selectedMagnet() const {
 void ChatSharingTab::contextMenu(const QPoint& at) {
 	const auto selected = list->selectedItems().size();
 	QMenu menu(this);
-	auto* title = menu.addAction(selected == 1 ? list->selectedItems().front()->text(0) : tr("Active temporary shares"));
-	title->setIcon(resIcon("Magnet"));
-	title->setEnabled(false);
-	menu.addSeparator();
+	setMenuTitle(&menu, resIcon("Magnet"), selected == 1 ? list->selectedItems().front()->text(0) : tr("Active temporary shares"));
 	menu.addAction(resIcon("Magnet"), tr("Copy magnet link to clipboard"), this, [this] {
 		const auto link = selectedMagnet();
 		if(!link.isEmpty()) {
@@ -632,6 +634,7 @@ void OtherTab::build() {
 
 		lockOptions << addCheck(group, tr("Lock NoxDC++ when it is minimized"), SettingsManager::LOCK_ON_MINIMIZE,
 			"IDH_SETTINGS_WINDOWS_LOCK_ON_MINIMIZE");
+		lockOptions.back()->setToolTip(desktop::minimizeNote());
 		lockOptions << addCheck(group, tr("Lock NoxDC++ when it starts"), SettingsManager::LOCK_ON_STARTUP,
 			"IDH_SETTINGS_WINDOWS_LOCK_ON_STARTUP");
 		lockOptions << addCheck(group, tr("Ask for the lock password before exiting"), SettingsManager::LOCK_PASSWORD_TO_EXIT,

@@ -49,14 +49,27 @@ public:
 	 * and not from the platform. */
 	bool isCustom() const { return custom; }
 
+	/** The style everything is drawn with (as QStyleFactory knows it), for a widget that has one of its own on top of it. */
+	static QString styleName();
+
 	/** The font a font setting asks for, or the application's font when it is empty. */
 	static QFont font(int setting);
 	/** The color of a color setting (SettingsManager::IntSetting). */
 	static QColor color(int setting);
 
+	/** The color of the edges of fields, lists, check boxes, radio buttons and menus in the dark appearance (the border of
+	 * the theme, as in the Windows program); not valid in the light one, where the style makes them itself. */
+	QColor edgeColor() const { return edge; }
+
 	/** The color of text and of the ground of the content, the way the settings have them. */
 	QColor textColor() const;
 	QColor backgroundColor() const;
+
+	/** What the lists, the chats and the fields in the windows are drawn with in the light appearance: the colors of the content
+	 * when the settings have others than the platform, for example those of a dark theme that was chosen before. They stay in
+	 * the light mode of the Windows program too. It has no colors when there is nothing to change; in the dark appearance the
+	 * application's palette has them. */
+	QPalette contentPalette() const { return content; }
 
 	/** How much larger or smaller than the fonts of the settings the text of the chats is drawn, in percent (Ctrl and the
 	 * wheel of the mouse in a chat). One size for all chats, as the zoom of a browser is for its pages. */
@@ -80,6 +93,8 @@ private:
 	bool started = false;
 	bool dark = false;
 	bool custom = false;
+	QColor edge;
+	QPalette content;
 	QFont platformFont;
 	QPalette platformPalette;
 };

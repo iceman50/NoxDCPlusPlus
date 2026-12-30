@@ -9,6 +9,7 @@
 
 #include "UserModel.h"
 
+#include "Convert.h"
 #include "Core.h"
 #include "UserMenu.h"
 #include "UserStyle.h"
@@ -17,20 +18,24 @@
 #include <QColor>
 #include <QFont>
 #include <QGuiApplication>
-#include <QLocale>
 #include <QPalette>
 
+#include <algorithm>
+#include <functional>
+
 #include <dcpp/settings/SettingsManager.h>
+#include <dcpp/util/Util.h>
 
 namespace nox {
 
 UserModel::UserModel(QObject* parent) : QAbstractTableModel(parent) { }
 
 void UserModel::apply(const QVector<UserOp>& operations) {
-	// Users that are new go in as one block; anything that has to see them first (a removal, a second report of
-	// the same user) puts them in before it goes on.
+	// Users that are new go in as one block, and the ones that left are taken out together: thousands of them can come or go at
+	// once. Only when one user does both, the first is done before it goes on.
 	QVector<UserRow> fresh;
 	QHash<QString, int> freshIndex;
+	QSet<QString> gone;
 	const auto flush = [&] {
 		if(fresh.isEmpty()) {
 			return;
@@ -48,10 +53,17 @@ void UserModel::apply(const QVector<UserOp>& operations) {
 		fresh.clear();
 		freshIndex.clear();
 	};
+	const auto takeOut = [&] {
+		remove(gone);
+		gone.clear();
+	};
 
 	for(const auto& op: operations) {
 		switch(op.kind) {
 		case UserOp::Upsert: {
+			if(gone.contains(op.row.cid)) {
+				takeOut();
+			}
 			const auto inFresh = freshIndex.constFind(op.row.cid);
 			if(inFresh != freshIndex.constEnd()) {
 				fresh[inFresh.value()] = op.row;
@@ -64,15 +76,19 @@ void UserModel::apply(const QVector<UserOp>& operations) {
 			break;
 		}
 		case UserOp::Remove:
-			flush();
-			remove(op.row.cid);
+			if(freshIndex.contains(op.row.cid)) {
+				flush();
+			}
+			gone.insert(op.row.cid);
 			break;
 		case UserOp::Clear:
+			gone.clear();
 			flush();
 			clear();
 			break;
 		}
 	}
+	takeOut();
 	flush();
 }
 
@@ -88,9 +104,22 @@ void UserModel::clear() {
 	endResetModel();
 }
 
-const UserRow* UserModel::find(const QString& cid) const {
+int UserModel::rowOf(const QString& cid) const {
 	const auto it = byId.constFind(cid);
-	return it == byId.constEnd() ? nullptr : &rows[it.value()];
+	if(it == byId.constEnd()) {
+		return -1;
+	}
+	// (While users are taken out, the ones after them have moved up from the row that is noted here.)
+	int at = std::min(it.value(), static_cast<int>(rows.size()) - 1);
+	while(at >= 0 && rows[at].cid != cid) {
+		--at;
+	}
+	return at;
+}
+
+const UserRow* UserModel::find(const QString& cid) const {
+	const int at = rowOf(cid);
+	return at < 0 ? nullptr : &rows[at];
 }
 
 const UserRow* UserModel::findByNick(const QString& nick) const {
@@ -103,7 +132,10 @@ const UserRow* UserModel::findByNick(const QString& nick) const {
 }
 
 void UserModel::upsert(const UserRow& row) {
-	const int at = byId.value(row.cid);
+	const int at = rowOf(row.cid);
+	if(at < 0) {
+		return;
+	}
 	if(!rows[at].hidden) {
 		total -= rows[at].shared;
 		--visible;
@@ -116,23 +148,38 @@ void UserModel::upsert(const UserRow& row) {
 	Q_EMIT dataChanged(createIndex(at, 0), createIndex(at, ColumnCount - 1));
 }
 
-void UserModel::remove(const QString& cid) {
-	const auto it = byId.constFind(cid);
-	if(it == byId.constEnd()) {
+void UserModel::remove(const QSet<QString>& cids) {
+	QVector<int> places;
+	for(const auto& cid: cids) {
+		if(const int at = rowOf(cid); at >= 0) {
+			places.push_back(at);
+		}
+	}
+	if(places.isEmpty()) {
 		return;
 	}
-	const int at = it.value();
-	beginRemoveRows(QModelIndex(), at, at);
-	if(!rows[at].hidden) {
-		total -= rows[at].shared;
-		--visible;
+	// From the end, so that the rows before stay where they are, and neighbors together.
+	std::sort(places.begin(), places.end(), std::greater<int>());
+	for(int i = 0; i < places.size(); ++i) {
+		const int last = places[i];
+		while(i + 1 < places.size() && places[i + 1] == places[i] - 1) {
+			++i;
+		}
+		const int first = places[i];
+		beginRemoveRows(QModelIndex(), first, last);
+		for(int at = first; at <= last; ++at) {
+			if(!rows[at].hidden) {
+				total -= rows[at].shared;
+				--visible;
+			}
+			byId.remove(rows[at].cid);
+		}
+		rows.remove(first, last - first + 1);
+		endRemoveRows();
 	}
-	rows.remove(at);
-	byId.remove(cid);
-	for(int i = at; i < rows.size(); ++i) {
-		byId[rows[i].cid] = i;
+	for(int at = places.last(); at < rows.size(); ++at) {
+		byId[rows[at].cid] = at;
 	}
-	endRemoveRows();
 }
 
 int UserModel::rowCount(const QModelIndex& parent) const {
@@ -143,11 +190,12 @@ int UserModel::columnCount(const QModelIndex& parent) const {
 	return parent.isValid() ? 0 : ColumnCount;
 }
 
+QIcon UserModel::iconOf(const UserRow& row) {
+	return userIcon(row.bot, row.away, row.noConnect, row.noSlot, row.op);
+}
+
 QString UserModel::sizeText(qint64 bytes) {
-	if(bytes <= 0) {
-		return QStringLiteral("0 B");
-	}
-	return QLocale().formattedDataSize(bytes, 2, QLocale::DataSizeIecFormat);
+	return qs(dcpp::Util::formatBytes(std::max<qint64>(bytes, 0)));
 }
 
 QVariant UserModel::data(const QModelIndex& modelIndex, int role) const {
@@ -178,10 +226,15 @@ QVariant UserModel::data(const QModelIndex& modelIndex, int role) const {
 		return data(modelIndex, Qt::DisplayRole);
 	case RowRole:
 		return row.sid;
+	case Qt::TextAlignmentRole:
+		if(column == Shared) {
+			return static_cast<int>(Qt::AlignRight | Qt::AlignVCenter);
+		}
+		break;
 	case Qt::DecorationRole:
 		// The icon of the user on the nick, the flag of their country on the IP, as in the Windows list.
 		if(column == Nick) {
-			return userIcon(row.bot, row.away, row.noConnect, row.noSlot, row.op);
+			return iconOf(row);
 		}
 		if(column == Ip && !row.countryCode.isEmpty() && dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::GET_USER_COUNTRY)) {
 			return flagIcon(row.countryCode);
@@ -205,15 +258,21 @@ QVariant UserModel::data(const QModelIndex& modelIndex, int role) const {
 		break;
 	case Qt::ToolTipRole:
 		if(column == Nick) {
-			return userInfoText(row);
+			return userInfoText(row, true);
 		}
-		return data(modelIndex, Qt::DisplayRole);
+		break;
 	}
 	return QVariant();
 }
 
 QVariant UserModel::headerData(int section, Qt::Orientation orientation, int role) const {
-	if(orientation != Qt::Horizontal || role != Qt::DisplayRole) {
+	if(orientation != Qt::Horizontal) {
+		return QVariant();
+	}
+	if(role == Qt::TextAlignmentRole) {
+		return static_cast<int>((section == Shared ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter);
+	}
+	if(role != Qt::DisplayRole) {
 		return QVariant();
 	}
 	switch(section) {
@@ -248,11 +307,48 @@ bool UserProxy::lessThan(const QModelIndex& left, const QModelIndex& right) cons
 }
 
 bool UserProxy::filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const {
-	const auto* user = static_cast<const UserModel*>(sourceModel())->at(sourceRow);
+	const auto* users = static_cast<const UserModel*>(sourceModel());
+	const auto* user = users->at(sourceRow);
 	if(user && user->hidden) {
 		return false;
 	}
-	return QSortFilterProxyModel::filterAcceptsRow(sourceRow, sourceParent);
+	if(!user || !filter || filter->isEmpty()) {
+		return true;
+	}
+	return filter->match(preparation, [&](int column) {
+		// Compared, the share is the number of bytes; matched, it is what the list shows.
+		return column == UserModel::Shared && preparation.isComparison() ? QString::number(user->shared) :
+			users->data(users->index(sourceRow, column, sourceParent), Qt::DisplayRole).toString();
+	});
+}
+
+void UserProxy::setFilter(ListFilter* newFilter) {
+	filter = newFilter;
+	connect(filter, &ListFilter::changed, this, [this] {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+		beginFilterChange();
+		preparation = filter->prepare();
+		endFilterChange();
+#else
+		preparation = filter->prepare();
+		invalidateFilter();
+#endif
+	});
+}
+
+QStringList UserProxy::filterColumns() {
+	const UserModel names;
+	QStringList columns;
+	for(int i = 0; i < UserModel::ColumnCount; ++i) {
+		columns << names.headerData(i, Qt::Horizontal).toString();
+	}
+	return columns;
+}
+
+QVector<bool> UserProxy::filterNumbers() {
+	QVector<bool> numbers(UserModel::ColumnCount, false);
+	numbers[UserModel::Shared] = true;
+	return numbers;
 }
 
 } // namespace nox

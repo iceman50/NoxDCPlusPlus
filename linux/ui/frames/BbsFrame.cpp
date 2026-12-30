@@ -16,6 +16,8 @@
 #include "Convert.h"
 #include "HubSession.h"
 #include "HubWidget.h"
+#include "MenuTitle.h"
+#include "StatusRow.h"
 #include "TableState.h"
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
@@ -270,6 +272,7 @@ BbsFrame::BbsFrame(const QString& url, HubWidget* hub, QWidget* parent) :
 		add("CopyTTH", "Magnet", tr("Copy post TTH"), [this] { copyTth(); });
 		row->addWidget(toolbar);
 		filter = new QLineEdit(this);
+		filter->setAccessibleName(tr("Filter posts"));
 		filter->setObjectName(QStringLiteral("filter"));
 		filter->setPlaceholderText(tr("Filter posts"));
 		filter->setClearButtonEnabled(true);
@@ -282,6 +285,7 @@ BbsFrame::BbsFrame(const QString& url, HubWidget* hub, QWidget* parent) :
 	paned->setChildrenCollapsible(false);
 
 	boards = new QTreeWidget(paned);
+	boards->setAccessibleName(tr("Boards"));
 	boards->setObjectName(QStringLiteral("boards"));
 	boards->setColumnCount(BoardColumnCount);
 	boards->setHeaderLabels({ tr("Board"), tr("Name"), tr("State"), tr("Posts") });
@@ -301,6 +305,7 @@ BbsFrame::BbsFrame(const QString& url, HubWidget* hub, QWidget* parent) :
 	contentPaned = new QSplitter(Qt::Horizontal, paned);
 	contentPaned->setChildrenCollapsible(false);
 	entries = new QTreeWidget(contentPaned);
+	entries->setAccessibleName(tr("Posts"));
 	entries->setObjectName(QStringLiteral("entries"));
 	entries->setColumnCount(EntryColumnCount);
 	entries->setHeaderLabels({ tr("Subject"), tr("Author"), tr("Indexed"), tr("Size"), tr("Document") });
@@ -333,6 +338,7 @@ BbsFrame::BbsFrame(const QString& url, HubWidget* hub, QWidget* parent) :
 		documentMetaLabel->setTextFormat(Qt::PlainText);
 		documentMetaLabel->setWordWrap(true);
 		document = new ChatView(documentPane);
+		document->setAccessibleName(tr("Post"));
 		document->setObjectName(QStringLiteral("document"));
 		document->setOpenLinks(false);
 		document->setHub(url);
@@ -360,25 +366,14 @@ BbsFrame::BbsFrame(const QString& url, HubWidget* hub, QWidget* parent) :
 
 	// The status bar of the window: the last message, the connection, the board and the number of posts.
 	{
-		auto* row = new QHBoxLayout;
+		auto* row = new StatusRow(this);
 		row->setContentsMargins(4, 0, 4, 2);
-		messageLabel = new QLabel(this);
-		messageLabel->setObjectName(QStringLiteral("statusMessage"));
-		connection = new QLabel(this);
-		connection->setObjectName(QStringLiteral("connection"));
+		messageLabel = row->message();
+		connection = row->addCell("connection", resIcon("HubOff"));
 		connection->setToolTip(tr("BBS0 connection state"));
-		connection->setMinimumWidth(110);
-		boardCell = new QLabel(this);
-		boardCell->setObjectName(QStringLiteral("boardCell"));
-		boardCell->setMinimumWidth(110);
-		entriesCell = new QLabel(this);
-		entriesCell->setObjectName(QStringLiteral("entriesCell"));
-		entriesCell->setMinimumWidth(80);
-		row->addWidget(messageLabel, 1);
-		row->addWidget(connection);
-		row->addWidget(boardCell);
-		row->addWidget(entriesCell);
-		outer->addLayout(row);
+		boardCell = row->addCell("boardCell");
+		entriesCell = row->addCell("entriesCell");
+		outer->addWidget(row);
 	}
 
 	connect(boards, &QTreeWidget::itemSelectionChanged, this, &BbsFrame::boardSelected);
@@ -478,7 +473,7 @@ bool BbsFrame::isOnline() const {
 }
 
 void BbsFrame::say(const QString& text) {
-	messageLabel->setText(QStringLiteral("[") + qs(dcpp::Util::getShortTimeString()) + QStringLiteral("] ") + text);
+	messageLabel->say(text);
 }
 
 void BbsFrame::queueRefresh(unsigned flags, bool markDirty) {
@@ -522,12 +517,14 @@ void BbsFrame::updateTitle() {
 		hubName = ss(hubWidget->title());
 	}
 	setTitle(tr("Bulletin boards") + QStringLiteral(" - ") + clean(hubName, 256));
-	connection->setText(isOnline() ? tr("Online") : tr("Offline cache"));
+	const bool online = isOnline();
+	connection->setIcon(resIcon(online ? "HubOn" : "HubOff"));
+	connection->setText(online ? tr("Online") : tr("Offline cache"), true);
 }
 
 void BbsFrame::updateStatusCounts() {
-	boardCell->setText(currentBoard.isEmpty() ? tr("No board") : currentBoard);
-	entriesCell->setText(tr("%1 posts").arg(entries->topLevelItemCount()));
+	boardCell->setText(currentBoard.isEmpty() ? tr("No board") : currentBoard, true);
+	entriesCell->setText(tr("%1 posts").arg(entries->topLevelItemCount()), true);
 }
 
 void BbsFrame::updateActions() {
@@ -938,7 +935,7 @@ QMenu* BbsFrame::boardMenu() {
 		return nullptr;
 	}
 	auto* menu = new QMenu(this);
-	menu->addSection(clean(board->title.empty() ? board->name : board->title));
+	setMenuTitle(menu, icon(), clean(board->title.empty() ? board->name : board->title));
 	const bool online = isOnline();
 	menu->addAction(resIcon("Play"), tr("&Subscribe"), this, [this] { subscribe(); })->setEnabled(online && board->canSubscribe() && !board->subscribed);
 	menu->addAction(resIcon("Pause"), tr("&Leave board"), this, [this] { leave(); })->setEnabled(online && board->subscribed);
@@ -958,7 +955,7 @@ QMenu* BbsFrame::entryMenu() {
 	}
 	const auto board = manager->getBoard(ss(address), ss(currentBoard));
 	auto* menu = new QMenu(this);
-	menu->addSection(clean(entry->subject.empty() ? entry->tth : entry->subject));
+	setMenuTitle(menu, icon(), clean(entry->subject.empty() ? entry->tth : entry->subject));
 	const bool online = isOnline();
 	menu->addAction(resIcon("Download"), tr("&Fetch and verify"), this, [this] { fetch(); })->setEnabled(
 		!manager->getDocument(entry->tth) && !manager->isDocumentPending(ss(address), ss(currentBoard), entry->tth));

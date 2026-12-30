@@ -753,7 +753,8 @@ void ThemesTab::build() {
 	mode->setAccessibleName(tr("Theme mode"));
 	mode->addItems({ tr("Follow system"), tr("Light"), tr("Dark") });
 	mode->setCurrentIndex(std::clamp(SETTING(THEME_MODE), 0, 2));
-	modeRow->addWidget(mode, 1);
+	modeRow->addWidget(mode);
+	modeRow->addStretch(1);
 	groupGrid(themeGroup)->addLayout(modeRow, nextRow(themeGroup), 0, 1, 4);
 
 	auto* presetRow = new QHBoxLayout;
@@ -761,7 +762,9 @@ void ThemesTab::build() {
 	preset = new QComboBox(themeGroup);
 	preset->setAccessibleName(tr("Theme"));
 	preset->setMaxVisibleItems(12);
-	presetRow->addWidget(preset, 1);
+	preset->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+	presetRow->addWidget(preset);
+	presetRow->addStretch(1);
 	groupGrid(themeGroup)->addLayout(presetRow, nextRow(themeGroup), 0, 1, 4);
 
 	auto* actions = new QHBoxLayout;

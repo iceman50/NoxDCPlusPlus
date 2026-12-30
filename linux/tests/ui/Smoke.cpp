@@ -10,9 +10,11 @@
 #include "Smoke.h"
 
 #include "HubWidget.h"
+#include "Language.h"
 #include "MainWindow.h"
 #include "ChatInput.h"
 #include "PmWidget.h"
+#include "StatusRow.h"
 #include "RichTextEditorDialog.h"
 #include "UserActions.h"
 #include "UserModel.h"
@@ -34,6 +36,7 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QMenu>
+#include <QMenuBar>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -363,14 +366,14 @@ void Smoke::checkMenu() {
 		}
 		menuReport[key] = seen;
 	};
-	toggle(QStringLiteral("favorite"), QStringLiteral("Add to the favorite"), QStringLiteral("Remove from the favorite"));
-	toggle(QStringLiteral("ignore"), QStringLiteral("Ignore the chat"), QStringLiteral("Stop ignoring"));
+	toggle(QStringLiteral("favorite"), QStringLiteral("Add To Favorites"), QStringLiteral("Remove From Favorites"));
+	toggle(QStringLiteral("ignore"), QStringLiteral("Ignore chat"), QStringLiteral("Un-ignore chat"));
 
 	// Sending a private message from the menu shows the chat that is open, not a second one.
 	if(auto* send = find(menu.get(), QStringLiteral("Send private message"))) {
 		send->trigger();
 	}
-	if(auto* grant = find(menu.get(), QStringLiteral("Grant an extra slot"))) {
+	if(auto* grant = find(menu.get(), QStringLiteral("Grant extra slot"))) {
 		grant->trigger();
 		menuReport[QStringLiteral("grantEnabled")] = grant->isEnabled();
 	}
@@ -387,6 +390,19 @@ void Smoke::finish(bool ok, const QString& why) {
 		report[QStringLiteral("why")] = why;
 		report[QStringLiteral("platform")] = QGuiApplication::platformName();
 		report[QStringLiteral("qt")] = QString::fromLatin1(qVersion());
+		report[QStringLiteral("language")] = currentLanguage();
+		report[QStringLiteral("rightToLeft")] = QGuiApplication::isRightToLeft();
+		// Texts that the Windows program has with something else around the words.
+		QJsonArray texts;
+		for(const auto* text: { "&Settings...", "Shared: %1" }) {
+			texts.append(QCoreApplication::translate("Smoke", text));
+		}
+		report[QStringLiteral("texts")] = texts;
+		QJsonArray menus;
+		for(auto* each: window->menuBar()->actions()) {
+			menus.append(each->text());
+		}
+		report[QStringLiteral("menuBar")] = menus;
 		QJsonArray open;
 		for(auto* each: window->hubs()) {
 			open.append(each->url());
@@ -397,6 +413,7 @@ void Smoke::finish(bool ok, const QString& why) {
 			report[QStringLiteral("rtfButtonVisible")] = !hub->richTextButton()->isHidden();
 			report[QStringLiteral("state")] = static_cast<int>(hub->session()->state());
 			report[QStringLiteral("summary")] = hub->summary();
+			report[QStringLiteral("status")] = QJsonArray::fromStringList(hub->statusBarRow()->message()->history());
 			report[QStringLiteral("encryption")] = hub->session()->encryption();
 			report[QStringLiteral("myNick")] = hub->session()->myNick();
 			QJsonArray users;

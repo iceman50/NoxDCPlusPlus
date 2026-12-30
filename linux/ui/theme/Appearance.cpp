@@ -23,12 +23,18 @@
 #include "UserStyle.h"
 
 #include <algorithm>
+#include <utility>
 
 #include <QApplication>
 #include <QGuiApplication>
+#include <QHash>
+#include <QImage>
+#include <QPainter>
+#include <QProxyStyle>
 #include <QStyle>
 #include <QStyleFactory>
 #include <QStyleHints>
+#include <QStyleOption>
 
 #include <dcpp/settings/SettingsManager.h>
 
@@ -58,7 +64,156 @@ ThemePalette storedPalette() {
 	return palette;
 }
 
+/** Fusion with three changes, all to have it as the Windows program has it.
+
+There is room between the rows of lists: Fusion makes a row without an icon as high as its font, and the rows of a list
+with one a different height than those of the next list.
+
+In the dark appearance fields, lists, check boxes, radio buttons and menus have edges in the color of the theme's borders.
+Fusion takes the ground of the window for them and makes it darker, and on a window that is dark already nobody sees that:
+an empty field is just a gap, and of a radio button that is not chosen only the text is left. Fusion gets a palette with
+another ground from here, for these parts only, that becomes the color of the border when it is made darker.
+
+In the light appearance a scroll bar looks the same everywhere, also where the list or the chat that it moves has colors of its
+own (contentPalette). */
+class ProgramStyle : public QProxyStyle {
+public:
+	using QProxyStyle::QProxyStyle;
+
+	void drawPrimitive(PrimitiveElement element, const QStyleOption* option, QPainter* painter, const QWidget* widget) const override {
+		const auto draw = [&](const QStyleOption* with) { QProxyStyle::drawPrimitive(element, with, painter, widget); };
+		switch(element) {
+		case PE_Frame:
+		case PE_FrameLineEdit:
+			withEdges<QStyleOptionFrame>(option, 140, draw);
+			break;
+		case PE_IndicatorCheckBox:
+			withEdges<QStyleOptionButton>(option, 140 * 110 / checkBoxLighter(), draw);
+			break;
+		case PE_IndicatorRadioButton:
+			withEdges<QStyleOptionButton>(option, 150, draw);
+			break;
+		case PE_PanelMenu:
+			withEdges<QStyleOption>(option, 160, draw);
+			break;
+		default:
+			draw(option);
+			break;
+		}
+	}
+
+	void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter, const QWidget* widget) const override {
+		const auto draw = [&](const QStyleOption* with) { QProxyStyle::drawControl(element, with, painter, widget); };
+		if(element == CE_ProgressBarGroove) {
+			withEdges<QStyleOptionProgressBar>(option, 140, draw);
+		} else {
+			draw(option);
+		}
+	}
+
+	void drawComplexControl(ComplexControl control, const QStyleOptionComplex* option, QPainter* painter, const QWidget* widget) const override {
+		const auto draw = [&](const QStyleOptionComplex* with) { QProxyStyle::drawComplexControl(control, with, painter, widget); };
+		const auto* box = control == CC_ComboBox ? qstyleoption_cast<const QStyleOptionComboBox*>(option) : nullptr;
+		if(control == CC_SpinBox) {
+			withEdges<QStyleOptionSpinBox>(option, 140, draw);
+		} else if(box && box->editable) {
+			// (one that cannot be written in is drawn as a button, which stands out by its ground)
+			withEdges<QStyleOptionComboBox>(option, 140, draw);
+		} else if(const auto* bar = qstyleoption_cast<const QStyleOptionSlider*>(option); bar && control == CC_ScrollBar && !Appearance::instance().isCustom()) {
+			QStyleOptionSlider copy(*bar);
+			copy.palette = QApplication::palette();
+			copy.palette.setCurrentColorGroup(bar->palette.currentColorGroup());
+			// (Without the widget: with it Fusion looks at the ground of the list, too.)
+			QProxyStyle::drawComplexControl(control, &copy, painter, nullptr);
+		} else {
+			draw(option);
+		}
+	}
+
+	QSize sizeFromContents(ContentsType type, const QStyleOption* option, const QSize& size, const QWidget* widget) const override {
+		auto result = QProxyStyle::sizeFromContents(type, option, size, widget);
+		if(type == CT_ItemViewItem && option) {
+			result.setHeight(std::max(result.height(), option->fontMetrics.height() + 5));
+		}
+		return result;
+	}
+
+private:
+	/** What Fusion makes the edge of a check box lighter by, in percent: 110, but newer versions of Qt do more on a dark desktop. So a
+	check box is drawn, in a window whose edges have the value 100. */
+	int checkBoxLighter() const {
+		const auto now = QGuiApplication::styleHints()->colorScheme();
+		if(!lighter || now != lighterFor) {
+			lighterFor = now;
+			QImage image(16, 16, QImage::Format_RGB32);
+			image.fill(Qt::black);
+			QStyleOptionButton option;
+			option.rect = image.rect();
+			option.state = State_Enabled | State_Off;
+			option.palette.setColor(QPalette::Window, QColor(140, 140, 140));
+			QPainter painter(&image);
+			QProxyStyle::drawPrimitive(PE_IndicatorCheckBox, &option, &painter, nullptr);
+			painter.end();
+			lighter = std::max(image.pixelColor(8, 0).value(), 100);
+		}
+		return lighter;
+	}
+
+	/** Draws with a copy of the option that has the edges of the dark appearance, or with the option itself when there are
+	none. `darker` is what Fusion makes the ground of the window darker by for this part, in percent (lighter when it is below 100). */
+	template<typename Option, typename Base, typename Draw>
+	void withEdges(const Base* option, int darker, Draw draw) const {
+		const auto* known = qstyleoption_cast<const Option*>(option);
+		if(!known || !Appearance::instance().edgeColor().isValid()) {
+			draw(option);
+			return;
+		}
+		Option copy(*known);
+		copy.palette = withEdges(known->palette, darker);
+		draw(&copy);
+	}
+
+	QPalette withEdges(const QPalette& palette, int darker) const {
+		const auto color = Appearance::instance().edgeColor();
+		if(color != edge) {
+			edge = color;
+			edged.clear();
+		}
+		// They are kept: Fusion keeps pictures of what it draws, and finds them by the palette.
+		const auto key = std::make_pair(palette.cacheKey(), darker);
+		auto known = edged.constFind(key);
+		if(known == edged.constEnd()) {
+			if(edged.size() >= 64) {
+				edged.clear();
+			}
+			auto made = palette;
+			made.setColor(QPalette::Window, edge.lighter(darker));
+			made.setColor(QPalette::Disabled, QPalette::Window, mixed(edge, QApplication::palette().color(QPalette::Window), 80).lighter(darker));
+			known = edged.insert(key, made);
+		}
+		auto result = *known;
+		result.setCurrentColorGroup(palette.currentColorGroup());
+		return result;
+	}
+
+	mutable QColor edge;
+	mutable QHash<std::pair<qint64, int>, QPalette> edged;
+	mutable int lighter = 0;
+	mutable Qt::ColorScheme lighterFor = Qt::ColorScheme::Unknown;
+};
+
+/** The style that everything is drawn with, unless the environment of the user asks for another one. */
+const auto programStyle = QStringLiteral("Fusion");
+
+bool styleAskedFor() {
+	return !qEnvironmentVariableIsEmpty("QT_STYLE_OVERRIDE");
+}
+
 } // namespace
+
+QString Appearance::styleName() {
+	return styleAskedFor() ? qEnvironmentVariable("QT_STYLE_OVERRIDE") : programStyle;
+}
 
 Appearance& Appearance::instance() {
 	static Appearance value;
@@ -72,10 +227,10 @@ void Appearance::start() {
 	started = true;
 	platformFont = QGuiApplication::font();
 	// One style, whatever the desktop would have chosen, so that a palette is drawn the same everywhere. A style asked
-	// for by the user's environment (QT_STYLE_OVERRIDE, -style) stays.
-	if(qEnvironmentVariableIsEmpty("QT_STYLE_OVERRIDE")) {
-		if(auto* fusion = QStyleFactory::create(QStringLiteral("Fusion"))) {
-			QApplication::setStyle(fusion);
+	// for by the user's environment (QT_STYLE_OVERRIDE) stays.
+	if(!styleAskedFor()) {
+		if(auto* fusion = QStyleFactory::create(programStyle)) {
+			QApplication::setStyle(new ProgramStyle(fusion));
 		}
 	}
 	platformPalette = QApplication::style()->standardPalette();
@@ -110,26 +265,41 @@ void Appearance::apply() {
 	const bool systemDark = hints->colorScheme() == Qt::ColorScheme::Dark;
 	custom = mode == SettingsManager::THEME_DARK || (mode == SettingsManager::THEME_SYSTEM && systemDark);
 
+	const auto standard = QApplication::style()->standardPalette();
+	const auto stored = storedPalette();
+	// The colors of the content are the ones of the settings, and these of the appearance where the settings have none. (They are
+	// the defaults before anything asks: what the appearance before this one left there would make a color that is set look like
+	// one that is not, once.)
+	auto* settings = SettingsManager::getInstance();
+	const auto defaultGround = custom ? colorOf(stored.background) : standard.color(QPalette::Base);
+	const auto defaultText = custom ? colorOf(stored.text) : standard.color(QPalette::Text);
+	settings->setDefault(SettingsManager::BACKGROUND_COLOR, colorRefOf(defaultGround));
+	settings->setDefault(SettingsManager::TEXT_COLOR, colorRefOf(defaultText));
+	const auto ground = backgroundColor(), contentText = textColor();
+
+	content = QPalette();
 	if(!custom) {
-		const auto standard = QApplication::style()->standardPalette();
-		QApplication::setPalette(standard);
+		if(ground != defaultGround || contentText != defaultText) {
+			content.setColor(QPalette::Base, ground);
+			content.setColor(QPalette::AlternateBase, mixed(ground, contentText, 14));
+			content.setColor(QPalette::Text, contentText);
+			content.setColor(QPalette::PlaceholderText, mixed(contentText, ground, 110));
+			content.setColor(QPalette::Disabled, QPalette::Text, mixed(contentText, ground, 110));
+		}
 		dark = !isLight(standard.color(QPalette::Window));
+		edge = dark ? mixed(standard.color(QPalette::Window), standard.color(QPalette::WindowText), 50) : QColor();
+		QApplication::setPalette(standard);
 	} else {
-		const auto stored = storedPalette();
 		const auto background = colorOf(stored.background), surface = colorOf(stored.surface), text = colorOf(stored.text),
 			disabled = colorOf(stored.disabledText), border = colorOf(stored.border), accent = colorOf(stored.accent),
 			highlightText = colorOf(stored.highlightText);
-		// The ground of lists, chat and fields is the content's.
-		const auto content = SETTING(BACKGROUND_COLOR) >= 0 && !SettingsManager::getInstance()->isDefault(SettingsManager::BACKGROUND_COLOR)
-			? colorOf(SETTING(BACKGROUND_COLOR)) : background;
-		const auto contentText = !SettingsManager::getInstance()->isDefault(SettingsManager::TEXT_COLOR)
-			? colorOf(SETTING(TEXT_COLOR)) : text;
 
 		QPalette palette;
 		palette.setColor(QPalette::Window, background);
 		palette.setColor(QPalette::WindowText, text);
-		palette.setColor(QPalette::Base, content);
-		palette.setColor(QPalette::AlternateBase, mixed(content, contentText, 14));
+		// (the ground of lists, chats and fields is the content's)
+		palette.setColor(QPalette::Base, ground);
+		palette.setColor(QPalette::AlternateBase, mixed(ground, contentText, 14));
 		palette.setColor(QPalette::ToolTipBase, surface);
 		palette.setColor(QPalette::ToolTipText, text);
 		palette.setColor(QPalette::PlaceholderText, disabled);
@@ -152,8 +322,10 @@ void Appearance::apply() {
 		}
 		palette.setColor(QPalette::Disabled, QPalette::Highlight, border);
 		palette.setColor(QPalette::Disabled, QPalette::HighlightedText, disabled);
-		QApplication::setPalette(palette);
+		// (before the palette, with which everything draws itself again)
 		dark = !isLight(background);
+		edge = dark ? border : QColor();
+		QApplication::setPalette(palette);
 	}
 
 	const auto asked = SETTING(MAIN_FONT);
@@ -170,12 +342,8 @@ void Appearance::applyDefaults() {
 	// What the content (chat, logs, the links) is drawn with when nothing was chosen follows from the text and the
 	// ground, as in AppAppearance::initStyleDefaults of the Windows program.
 	auto* settings = SettingsManager::getInstance();
-	const auto palette = QApplication::palette();
-	const auto text = palette.color(QPalette::Text);
-	const auto ground = palette.color(QPalette::Base);
+	const auto text = textColor(), ground = backgroundColor();
 	const int textRef = colorRefOf(text), groundRef = colorRefOf(ground);
-	settings->setDefault(SettingsManager::TEXT_COLOR, textRef);
-	settings->setDefault(SettingsManager::BACKGROUND_COLOR, groundRef);
 
 	int hue, saturation, lightness;
 	{
@@ -233,12 +401,21 @@ QColor Appearance::color(int setting) {
 	return colorOf(SettingsManager::getInstance()->get(static_cast<SettingsManager::IntSetting>(setting)));
 }
 
+namespace {
+/** The color of a setting that has none when it is negative. */
+QColor colorOrDefault(SettingsManager::IntSetting setting) {
+	auto* settings = SettingsManager::getInstance();
+	const int value = settings->get(setting);
+	return colorOf(value >= 0 ? value : settings->getDefault(setting));
+}
+} // namespace
+
 QColor Appearance::textColor() const {
-	return color(SettingsManager::TEXT_COLOR);
+	return colorOrDefault(SettingsManager::TEXT_COLOR);
 }
 
 QColor Appearance::backgroundColor() const {
-	return color(SettingsManager::BACKGROUND_COLOR);
+	return colorOrDefault(SettingsManager::BACKGROUND_COLOR);
 }
 
 } // namespace nox

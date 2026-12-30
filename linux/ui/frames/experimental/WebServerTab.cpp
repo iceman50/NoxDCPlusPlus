@@ -259,6 +259,7 @@ void WebServerTab::build() {
 		accounts = new QComboBox(group);
 		setHelp(accounts, "IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_ACCOUNTS");
 		accounts->setAccessibleName(tr("Web server accounts"));
+		limitWidth(accounts, 16);
 		connect(accounts, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] { updatePermissions(); });
 		grid->addWidget(accounts, nextRow(group), 0, 1, 4);
 

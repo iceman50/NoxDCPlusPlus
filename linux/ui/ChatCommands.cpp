@@ -101,7 +101,7 @@ const Description descriptions[] = {
 	{ "/log <status, system, downloads, uploads>", QT_TRANSLATE_NOOP("ChatCommands", "If no parameter is specified, it opens the log for the hub or private chat with the associated application. If one of the parameters is specified it opens that log file. The status log is available only in the hub window.") },
 	{ "/help", QT_TRANSLATE_NOOP("ChatCommands", "Displays available commands. (The ones listed on this page.) Optionally, you can specify \"brief\" to have a brief listing.") },
 	{ "/u <url>", QT_TRANSLATE_NOOP("ChatCommands", "Launches your default web browser with the given URL.") },
-	{ "/f <search string>", QT_TRANSLATE_NOOP("ChatCommands", "Highlights the last occourrence of the specified search string in the chat window.") },
+	{ "/f <search string>", QT_TRANSLATE_NOOP("ChatCommands", "Highlights the last occurrence of the specified search string in the chat window.") },
 	{ "/download #", QT_TRANSLATE_NOOP("ChatCommands", "Set the download speed limit in KiBs. Zero or omitted value disables the limit.") },
 	{ "/upload #", QT_TRANSLATE_NOOP("ChatCommands", "Set the upload speed limit in KiBs. Zero or omitted value disables the limit.") },
 	{ "/close", QT_TRANSLATE_NOOP("ChatCommands", "Closes the current window.") },

@@ -59,6 +59,7 @@ TextFrame::TextFrame(const QString& path, bool temporary, QWidget* parent) :
 	outer->setContentsMargins(4, 4, 4, 2);
 
 	view = new QPlainTextEdit(this);
+	view->setAccessibleName(tr("Text"));
 	view->setObjectName(QStringLiteral("textPad"));
 	view->setReadOnly(true);
 	view->setUndoRedoEnabled(false);
@@ -77,6 +78,7 @@ TextFrame::TextFrame(const QString& path, bool temporary, QWidget* parent) :
 
 	status = new QLabel(tr("Viewing text file: %1").arg(path), this);
 	status->setObjectName(QStringLiteral("textStatus"));
+	status->setTextFormat(Qt::PlainText);
 	status->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	outer->addWidget(status);
 

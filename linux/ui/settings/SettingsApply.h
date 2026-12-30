@@ -29,6 +29,10 @@ public:
 	 * opened (shown to the user), otherwise an empty string. */
 	QString apply();
 
+	/** After apply(): what the desktop did not take (the links it opens, the start with the session); empty when all is well. */
+	const QString& desktopError() const { return desktopProblem; }
+	/** After apply(): the icons of files and folders come from another place than before. */
+	bool fileIconsChanged() const;
 	/** After apply(): the interval of the periodic save of the settings is not the one it was. */
 	bool saveIntervalChanged() const;
 	/** After apply(): the country database was turned on or off, or the format of countries changed (the lists show them again). */
@@ -39,6 +43,7 @@ public:
 private:
 	struct Before;
 	std::unique_ptr<Before> before;
+	QString desktopProblem;
 };
 
 }

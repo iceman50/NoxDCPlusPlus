@@ -219,12 +219,14 @@ void UserMatchDialog::addRow(const UserMatch::Rule* rule) {
 	cur->setContentsMargins(0, 0, 0, 0);
 
 	auto field = new QComboBox(row);
+	field->setAccessibleName(tr("What to match"));
 	setHelp(field, "IDH_USER_MATCH_RULE_FIELD");
 	field->addItems(fieldNames());
 	field->setCurrentIndex(rule ? rule->field : 0);
 	cur->addWidget(field);
 
 	auto search = new QLineEdit(row);
+	search->setAccessibleName(tr("Pattern"));
 	setHelp(search, "IDH_USER_MATCH_RULE_PATTERN");
 	if(rule) {
 		search->setText(fromStd(rule->pattern));
@@ -232,6 +234,7 @@ void UserMatchDialog::addRow(const UserMatch::Rule* rule) {
 	cur->addWidget(search, 1);
 
 	auto method = new QComboBox(row);
+	method->setAccessibleName(tr("How to match"));
 	setHelp(method, "IDH_USER_MATCH_RULE_METHOD");
 	method->addItems(methodNames());
 	method->setCurrentIndex(rule ? rule->getMethod() : 0);
@@ -274,6 +277,7 @@ dirty(false)
 	cur->setSpacing(grid->spacing());
 
 	table = new Table({ QString() }, this);
+	table->setAccessibleName(tr("User matching definitions"));
 	table->setHeaderHidden(true);
 	cur->addWidget(table, 1);
 

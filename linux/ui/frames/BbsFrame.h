@@ -34,6 +34,9 @@ class QSplitter;
 
 namespace nox {
 
+class StatusCell;
+class StatusMessage;
+
 class ChatView;
 class HubWidget;
 
@@ -128,7 +131,8 @@ private:
 	QTreeWidget *boards, *entries;
 	QLabel *documentTitleLabel, *documentMetaLabel;
 	ChatView* document;
-	QLabel *messageLabel, *connection, *boardCell, *entriesCell;
+	StatusMessage* messageLabel;
+	StatusCell *connection, *boardCell, *entriesCell;
 	bool refreshing = false;
 	std::atomic<unsigned> refreshFlags { 0 };
 	std::unique_ptr<Listener> listener;

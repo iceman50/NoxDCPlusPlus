@@ -14,13 +14,19 @@
 #include "Core.h"
 #include "Convert.h"
 #include "CoreHost.h"
+#include "CrashLog.h"
+#include "DesktopIntegration.h"
+#include "DesktopNotifier.h"
 #include "GeoIpUpdate.h"
 #include "Limiter.h"
 #include "LockPanel.h"
 #include "LinkActions.h"
 #include "LockPassword.h"
 #include "MainToolBar.h"
+#include "MenuTitle.h"
 #include "Notifications.h"
+#include "PlainText.h"
+#include "SessionEnd.h"
 #include "SessionLock.h"
 #include "Tray.h"
 #include "frames/ADLSearchFrame.h"
@@ -57,17 +63,21 @@
 #include "PrivateSendNotifications.h"
 #include "PrivateSendSource.h"
 #include "StatusCell.h"
+#include "StatusRow.h"
 #include "settings/Dialogs.h"
 #include "settings/Icons.h"
+#include "settings/SettingsPage.h"
 #include "settings/SettingsApply.h"
 #include "settings/SettingsDialog.h"
 #include "UserActions.h"
 #include "UserModel.h"
+#include "WhatsThis.h"
 
 #include <algorithm>
 #include <limits>
 #include <vector>
 
+#include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
@@ -78,7 +88,8 @@
 #include <QPointer>
 #include <QScopeGuard>
 #include <QStackedWidget>
-#include <QWindowStateChangeEvent>
+#include <QShowEvent>
+#include <QWindow>
 #include <QDBusConnection>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -86,20 +97,22 @@
 #include <QDockWidget>
 #include <QInputDialog>
 #include <QLabel>
-#include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMouseEvent>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPixmap>
+#include <QSessionManager>
 #include <QSettings>
 #include <QStatusBar>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QThread>
 #include <QTimer>
 #include <QToolBar>
 
+#include <dcpp/connection/ConnectionManager.h>
 #include <dcpp/connection/ThrottleManager.h>
 #include <dcpp/connection/socket/Socket.h>
 #include <dcpp/core/timer/TimerManager.h>
@@ -131,19 +144,8 @@ namespace nox {
 
 namespace {
 
-QIcon dot(const QColor& color) {
-	QPixmap pixmap(14, 14);
-	pixmap.fill(Qt::transparent);
-	QPainter painter(&pixmap);
-	painter.setRenderHint(QPainter::Antialiasing);
-	painter.setPen(Qt::NoPen);
-	painter.setBrush(color);
-	painter.drawEllipse(2, 2, 10, 10);
-	return QIcon(pixmap);
-}
-
 QString speedText(qint64 bytesPerSecond) {
-	return QLocale().formattedDataSize(bytesPerSecond, 1, QLocale::DataSizeIecFormat) + QStringLiteral("/s");
+	return qs(dcpp::Util::formatBytes(bytesPerSecond)) + QStringLiteral("/s");
 }
 
 } // namespace
@@ -204,6 +206,11 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	setWindowTitle(QStringLiteral("NoxDC++"));
 	resize(1100, 720);
 
+	// The colors of the content. (Connected before there are chats: they draw themselves again with these.)
+	const auto takeContentColors = [this] { setPalette(Appearance::instance().contentPalette()); };
+	connect(&Appearance::instance(), &Appearance::changed, this, takeContentColors);
+	takeContentColors();
+
 	// The tabs are drawn as the Windows program draws them, as the Tabs settings say; a tab has its own close button.
 	tabs = new NoxTabWidget(this);
 	tabs->setMovable(true);
@@ -218,6 +225,21 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 
 	chats = std::make_unique<PrivateChats>();
 	connect(chats.get(), &PrivateChats::direct, this, &MainWindow::onDirectMessage);
+	connect(chats.get(), &PrivateChats::directFailed, this, [this](const QString& cid, const QString& token, const QString& reason) {
+		if(auto* chat = privateTab(cid)) {
+			chat->directFailed(token, reason);
+		}
+	});
+	connect(chats.get(), &PrivateChats::directClosed, this, [this](const QString& cid, const QString& reason) {
+		if(auto* chat = privateTab(cid)) {
+			chat->directClosed(reason);
+		}
+	});
+	connect(chats.get(), &PrivateChats::peerChanged, this, [this](const QString& cid) {
+		if(auto* chat = privateTab(cid)) {
+			chat->refresh();
+		}
+	});
 	connect(chats.get(), &PrivateChats::peerEvent, this, [this](const QString& cid, PrivateChats::PeerEvent event) {
 		if(auto* chat = privateTab(cid)) {
 			chat->peerEvent(event);
@@ -226,6 +248,7 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 
 	// The transfers, under the tabs and above the log.
 	transferView = new TransferView(this);
+	setHelp(transferView, "IDH_TRANSFERS");
 	transfersDock = new QDockWidget(tr("Transfers"), this);
 	transfersDock->setObjectName(QStringLiteral("transfersDock"));
 	transfersDock->setWidget(transferView);
@@ -256,6 +279,7 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	refreshAction->setShortcuts({ QKeySequence(Qt::Key_F5), QKeySequence(Qt::CTRL | Qt::Key_E) });
 	file->addSeparator();
 	file->addAction(resIcon("OpenDLDir"), tr("Open downloads directory"), this, &MainWindow::openDownloads);
+	file->addAction(tr("Open crash log"), this, [this] { openText(crashlog::path(), false); });
 	file->addSeparator();
 	auto* privateChat = file->addAction(resIcon("TrayPM"), tr("Send a &private message..."), this, &MainWindow::privateChatWith);
 	privateChat->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P));
@@ -343,6 +367,7 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	auto* help = menuBar()->addMenu(tr("&Help"));
 	// F1 shows the help of the window in front, and the contents when it has none: the menu item only names the key.
 	help->addAction(resIcon("Help"), tr("Help &Contents") + QStringLiteral("\tF1"), this, [this] { showHelpPage(QStringLiteral("IDH_INDEX")); });
+	help->addAction(resIcon("WhatsThis"), tr("&What's This?") + QStringLiteral("\tShift+F1"), this, [] { WhatsThis::start(); });
 	help->addAction(resIcon("GetStarted"), tr("Get started"), this, [this] { showHelpPage(QStringLiteral("IDH_GET_STARTED")); });
 	help->addSeparator();
 	help->addAction(resIcon("Changelog"), tr("Change Log"), this, [this] { showHelpPage(QStringLiteral("IDH_CHANGELOG")); });
@@ -356,6 +381,8 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	addLink(tr("Report a bug"), QStringLiteral("https://github.com/iceman50/NoxDCPlusPlus/issues"));
 	addLink(tr("DC Network Foundation community"), QStringLiteral("https://www.dcbase.org/"));
 	connect(new QShortcut(QKeySequence(Qt::Key_F1), this), &QShortcut::activated, this, &MainWindow::showContextHelp);
+	setHelp(this, "IDH_MAIN");
+	new WhatsThis(this);
 
 	geoUpdate = std::make_unique<GeoIpUpdate>();
 	// A license key that was typed before keys were protected is protected now.
@@ -383,7 +410,7 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	});
 
 	saveTimer = new QTimer(this);
-	connect(saveTimer, &QTimer::timeout, this, [] { dcpp::SettingsManager::getInstance()->save(); });
+	connect(saveTimer, &QTimer::timeout, this, &MainWindow::saveSettings);
 	setSaveTimer();
 
 	initTray();
@@ -392,6 +419,20 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	sessionLock = new SessionLock(this);
 	connect(sessionLock, &SessionLock::lockedChanged, this, &MainWindow::computerLocked);
 	sessionLock->start(QDBusConnection::sessionBus());
+	// The session manager of an X11 desktop asks for this at the end of the session, but also at other times (when the program starts),
+	// so nothing is stopped for it. When the session does end, it tells Qt to quit (see eventFilter).
+	connect(qApp, &QGuiApplication::commitDataRequest, this, [this] {
+		saveSettings();
+		dcpp::QueueManager::getInstance()->saveQueue();
+	}, Qt::DirectConnection);
+	connect(qApp, &QGuiApplication::saveStateRequest, this, [profile = core->configDir()](QSessionManager& session) {
+		// The command that starts the program again in the next session: with the same profile.
+		auto command = session.restartCommand();
+		if(!command.isEmpty()) {
+			command = QStringList { command.front(), QStringLiteral("--config"), profile } + command.mid(1);
+			session.setRestartCommand(command);
+		}
+	}, Qt::DirectConnection);
 
 	// The shortcuts of the menus work while the menu bar is hidden (it is a setting): the window has the actions, too.
 	for(auto* menu: menuBar()->findChildren<QMenu*>()) {
@@ -407,7 +448,7 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	}
 
 	QSettings settings(settingsPath(), QSettings::IniFormat);
-	restoreGeometry(settings.value(QStringLiteral("geometry")).toByteArray());
+	restorePlace(settings);
 	restoreState(settings.value(QStringLiteral("windowState")).toByteArray());
 	// The size of the text of the chats (Ctrl and the wheel of the mouse in a chat) is kept for the next start.
 	Appearance::instance().setChatZoom(settings.value(QStringLiteral("chatZoom"), 100).toInt());
@@ -431,7 +472,7 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	connect(transfersDock, &QDockWidget::visibilityChanged, this, [this] {
 		auto* manager = dcpp::SettingsManager::getInstance();
 		const bool wanted = !transfersDock->isHidden();
-		if(!closing && !locked && manager->get(dcpp::SettingsManager::SHOW_TRANSFERVIEW) != wanted) {
+		if(!closing && !locked && !inTray && manager->get(dcpp::SettingsManager::SHOW_TRANSFERVIEW) != wanted) {
 			manager->set(dcpp::SettingsManager::SHOW_TRANSFERVIEW, wanted);
 		}
 	});
@@ -567,7 +608,7 @@ HubWidget* MainWindow::openHub(const QString& address) {
 			tabs->setCurrentWidget(chat);
 		}
 	});
-	const int tab = tabs->addTab(hub, dot(Qt::darkYellow), hub->title());
+	const int tab = tabs->addTab(hub, hub->tabIcon(), hub->title());
 	tabs->setCurrentIndex(tab);
 	updateTab(hub);
 	addRecent(hub);
@@ -634,8 +675,14 @@ PmWidget* MainWindow::openPrivate(const QString& cid, const QString& hub, const 
 	connect(chat, &PmWidget::logRequested, this, [this, chat] {
 		QDesktopServices::openUrl(QUrl::fromLocalFile(PrivateChats::logPath(chat->cid(), chat->nick(), chat->hub())));
 	});
+	// The direct channels are held by one object, which hears of them from the core.
+	connect(chat, &PmWidget::directRequested, this, [this](const QString& cid, const QString& hub, bool& started, QString& reason, QString& token) {
+		started = chats->openDirect(cid, hub, reason, token);
+	}, Qt::DirectConnection);
+	connect(chat, &PmWidget::directCloseRequested, this, [this](const QString& cid, bool& found) { found = chats->closeDirect(cid); }, Qt::DirectConnection);
+	connect(chat, &PmWidget::directAcceptRequested, this, [this](const QString& cid) { chats->accept(cid); });
 	chats->setOpen(cid, true);
-	tabs->addTab(chat, dot(QColor(0xb3, 0x6b, 0xd6)), chat->title());
+	tabs->addTab(chat, resIcon("UserOn"), chat->title());
 	// The web API's chats follow the private chat tabs.
 	if(auto* web = dcpp::web::WebServerManager::getInstance()) {
 		if(const auto user = dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(cid)))) {
@@ -653,29 +700,36 @@ void MainWindow::updateTab(QWidget* page) {
 		return;
 	}
 	if(auto* hub = qobject_cast<HubWidget*>(page)) {
-		QColor color = Qt::gray;
-		switch(hub->session()->state()) {
-		case HubSession::Connecting: color = QColor(0xe0, 0xa0, 0x20); break;
-		case HubSession::Connected: color = QColor(0x3c, 0xb0, 0x50); break;
-		case HubSession::Disconnected: color = QColor(0xd0, 0x50, 0x50); break;
-		}
-		tabs->setTabIcon(tab, dot(color));
+		tabs->setTabIcon(tab, hub->tabIcon());
 		tabs->setTabText(tab, hub->tabTitle());
-		tabs->setTabToolTip(tab, hub->url() + QLatin1Char('\n') + hub->summary());
+		tabs->setTabToolTip(tab, plain(hub->windowTitle() + QLatin1Char('\n') + hub->summary()));
 	} else if(auto* frame = qobject_cast<Frame*>(page)) {
 		tabs->setTabIcon(tab, frame->icon());
 		tabs->setTabText(tab, frame->title());
 	} else if(auto* chat = qobject_cast<PmWidget*>(page)) {
 		const int unread = chat->unread();
-		tabs->setTabIcon(tab, dot(chat->peer().online ? QColor(0xb3, 0x6b, 0xd6) : QColor(Qt::gray)));
+		tabs->setTabIcon(tab, resIcon(chat->peer().online ? "UserOn" : "UserOff"));
 		tabs->setTabText(tab, unread > 0 ? tr("%1 (%2)").arg(chat->title()).arg(unread) : chat->title());
 		tabs->tabBar()->setTabTextColor(tab, unread > 0 ? QColor(0xb3, 0x6b, 0xd6) : QColor());
-		tabs->setTabToolTip(tab, chat->title() + QLatin1Char('\n') + chat->summary());
+		tabs->setTabToolTip(tab, plain(chat->title() + QLatin1Char('\n') + chat->summary()));
 	}
 	updateRecent(page);
 	if(tabs->currentWidget() == page) {
 		onCurrentChanged();
 	}
+}
+
+QString MainWindow::titleOf(QWidget* page) const {
+	if(auto* hub = qobject_cast<HubWidget*>(page)) {
+		return hub->windowTitle();
+	}
+	if(auto* chat = qobject_cast<PmWidget*>(page)) {
+		return chat->windowTitle();
+	}
+	if(auto* frame = qobject_cast<Frame*>(page)) {
+		return frame->title();
+	}
+	return QString();
 }
 
 void MainWindow::markTab(QWidget* page, int boldSetting) {
@@ -699,16 +753,11 @@ void MainWindow::onCurrentChanged() {
 	}
 	// What is in front has been seen.
 	static_cast<NoxTabBar*>(tabs->tabBar())->setMarked(tabs->currentIndex(), false);
-	QString title;
-	if(auto* hub = qobject_cast<HubWidget*>(tabs->currentWidget())) {
-		title = hub->title();
-	} else if(auto* chat = qobject_cast<PmWidget*>(tabs->currentWidget())) {
+	if(auto* chat = qobject_cast<PmWidget*>(tabs->currentWidget()); chat && chat->unread() > 0) {
 		// Looking at a chat is reading it.
-		if(chat->unread() > 0) {
-			chat->markRead();
-		}
-		title = chat->title();
+		chat->markRead();
 	}
+	const auto title = titleOf(tabs->currentWidget());
 	setWindowTitle(title.isEmpty() ? QStringLiteral("NoxDC++") : title + QStringLiteral(" - NoxDC++"));
 	updateStatus();
 }
@@ -749,13 +798,15 @@ void MainWindow::closeTab(int tab, bool confirm) {
 
 void MainWindow::closePages(const QVector<QWidget*>& pages) {
 	int hubCount = 0;
+	QString name;
 	for(auto* page: pages) {
-		if(qobject_cast<HubWidget*>(page)) {
+		if(auto* hub = qobject_cast<HubWidget*>(page)) {
 			++hubCount;
+			name = hub->title();
 		}
 	}
 	if(hubCount > 0 && dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::CONFIRM_HUB_CLOSING) &&
-		QMessageBox::question(this, QStringLiteral(APPNAME), hubCount == 1 ? tr("Really close this hub window?") : tr("Really close %1 hub windows?").arg(hubCount),
+		QMessageBox::question(this, QStringLiteral(APPNAME), hubCount == 1 ? name + QStringLiteral("\n\n") + tr("Really close?") : tr("Really close %1 hub windows?").arg(hubCount),
 			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
 	{
 		return;
@@ -860,7 +911,7 @@ void MainWindow::showPrivate(HubWidget* source, const PmEvent& event) {
 	const auto where = event.direct ? PrivateChats::Where::Window : PrivateChats::whereTo(event, chat != nullptr);
 	if(where == PrivateChats::Where::Ignore) {
 		if(source) {
-			source->note(ChatLine::Status, tr("Ignored message from %1: %2").arg(event.nick, event.line.text));
+			source->statusOnly(tr("Ignored message from %1: %2").arg(event.nick, event.line.text));
 		}
 		return;
 	}
@@ -874,7 +925,7 @@ void MainWindow::showPrivate(HubWidget* source, const PmEvent& event) {
 	if(!chat) {
 		if(privateChats().size() >= PrivateChats::maxWindows()) {
 			if(source) {
-				source->note(ChatLine::Error, tr("The private chat with %1 cannot be opened: the number of private chat windows is at its limit (a setting).").arg(event.nick));
+				source->note(ChatLine::Error, tr("Failed to create a new PM window; check the \"Max PM windows\" value in Settings > Experts only"));
 				source->showPrivate(event);
 			}
 			return;
@@ -1007,7 +1058,8 @@ void MainWindow::tabMenu(const QPoint& position) {
 	} else if(auto* bbs = qobject_cast<BbsFrame*>(tabs->widget(tab))) {
 		bbs->fillTabMenu(&menu);
 	}
-	menu.addAction(tr("&Close"), this, [this, tab] { closeTab(tab); });
+	menu.addAction(resIcon("Exit"), tr("&Close"), this, [this, tab] { closeTab(tab); });
+	setMenuTitle(&menu, tabs->tabIcon(tab), titleOf(tabs->widget(tab)));
 	menu.exec(tabs->tabBar()->mapToGlobal(position));
 }
 
@@ -1373,13 +1425,23 @@ bool MainWindow::isLink(const QString& argument) {
 		|| scheme == QLatin1String("nmdcs") || scheme == QLatin1String("magnet");
 }
 
+QString MainWindow::packageOf(const QString& argument) {
+	const QUrl url(argument);
+	const QFileInfo file(url.isLocalFile() ? url.toLocalFile() : argument);
+	return file.suffix().compare(QLatin1String("dcext2"), Qt::CaseInsensitive) == 0 && file.isFile() ? file.absoluteFilePath() : QString();
+}
+
 void MainWindow::openLinks(const QStringList& arguments) {
 	restoreFromTray();
 	// A locked client opens them once it is unlocked.
 	runUnlocked([this, arguments] {
 		for(const auto& argument: arguments) {
+			const auto package = packageOf(argument);
 			if(isLink(argument)) {
 				openLink(QUrl(argument), QString());
+			} else if(!package.isEmpty()) {
+				// What is in the package is shown first, and nothing is installed before the user says so.
+				PluginActions::installPackage(this, package);
 			}
 		}
 	});
@@ -1419,27 +1481,12 @@ QString MainWindow::statusText() const {
 	return messageCell->text();
 }
 
-namespace {
-/** How many of the last messages the tool tip of the status bar lists. */
-constexpr qsizetype statusHistorySize = 10;
+void MainWindow::setStatusText(const QString& text, qint64 time) {
+	messageCell->say(text, time);
 }
 
-void MainWindow::setStatusText(const QString& text, qint64 time) {
-	// The status bar of the Windows program shows the last message with the time it was said.
-	const auto at = time > 0 ? time : static_cast<qint64>(::time(nullptr));
-	const auto line = QStringLiteral("[") + qs(dcpp::Util::getShortTimeString(static_cast<time_t>(at))) + QStringLiteral("] ") + text;
-	messageCell->setText(line);
-	// The tool tip of the cell lists the messages before this one too (and shows one that is cut off whole).
-	statusLines.push_back(line);
-	while(statusLines.size() > statusHistorySize) {
-		statusLines.removeFirst();
-	}
-	QStringList shown;
-	for(const auto& said: statusLines) {
-		shown.push_back(said.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>")));
-	}
-	// Always rich text (a message with a "<" in it, escaped, would otherwise show the escape), which Qt also wraps.
-	messageCell->setToolTip(QStringLiteral("<div>") + shown.join(QStringLiteral("<br>")) + QStringLiteral("</div>"));
+QStringList MainWindow::statusHistory() const {
+	return messageCell->history();
 }
 
 void MainWindow::showPage(QWidget* page) {
@@ -1448,40 +1495,34 @@ void MainWindow::showPage(QWidget* page) {
 
 void MainWindow::initStatusBar() {
 	// The message cell shows the last message of the log and of the windows; a double click opens the system log file.
-	messageCell = new QLabel(this);
+	messageCell = new StatusMessage(this);
 	messageCell->setObjectName(QStringLiteral("statusMessage"));
-	messageCell->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-	messageCell->setMinimumWidth(120);
-	messageCell->setIndent(4);
-	messageCell->installEventFilter(this);
+	connect(messageCell, &StatusMessage::doubleClicked, this, [this] {
+		openLocalFile(qs(dcpp::Util::validateFileName(dcpp::LogManager::getInstance()->getPath(dcpp::LogManager::SYSTEM))));
+	});
 	statusBar()->addWidget(messageCell, 1);
 
-	auto cell = [this](const char* name, const char* icon, const QString& sample) {
-		auto* separator = new QFrame(this);
-		separator->setFrameShape(QFrame::VLine);
-		separator->setFrameShadow(QFrame::Sunken);
-		statusBar()->addPermanentWidget(separator);
+	// Each cell is as wide as what it has said so far, as in the Windows program, so that the message has the rest.
+	auto cell = [this](const char* name, const char* icon) {
 		auto* result = new StatusCell(this);
 		result->setObjectName(QString::fromLatin1(name));
-		if(icon) {
-			result->setIcon(resIcon(icon));
-		}
-		result->reserve(sample);
+		result->setSeparator(true);
+		result->setIcon(resIcon(icon));
 		statusBar()->addPermanentWidget(result);
 		return result;
 	};
-	awayCell = cell("awayCell", "User", QString());
-	privateSendCell = cell("privateSendCell", "File", QStringLiteral("00"));
-	countsCell = cell("countsCell", "HubOn", QStringLiteral("00/00/00"));
-	slotsCell = cell("slotsCell", "Slots", QStringLiteral("00/00"));
-	shareSizeCell = cell("shareSizeCell", "Up", QStringLiteral("000.00 GiB"));
-	filesSharedCell = cell("filesSharedCell", "File", QStringLiteral("000000"));
-	downTotalCell = cell("downTotalCell", "Download", QStringLiteral("000.00 GiB"));
-	upTotalCell = cell("upTotalCell", "Upload", QStringLiteral("000.00 GiB"));
-	downDiffCell = cell("downDiffCell", "Download", QStringLiteral("000.00 MiB/s"));
-	upDiffCell = cell("upDiffCell", "Upload", QStringLiteral("000.00 MiB/s"));
-	downLimitCell = cell("downLimitCell", "DLimit", QStringLiteral("000.00 MiB/s"));
-	upLimitCell = cell("upLimitCell", "ULimit", QStringLiteral("000.00 MiB/s"));
+	awayCell = cell("awayCell", "User");
+	privateSendCell = cell("privateSendCell", "File");
+	countsCell = cell("countsCell", "HubOn");
+	slotsCell = cell("slotsCell", "Slots");
+	shareSizeCell = cell("shareSizeCell", "Up");
+	filesSharedCell = cell("filesSharedCell", "File");
+	downTotalCell = cell("downTotalCell", "Download");
+	upTotalCell = cell("upTotalCell", "Upload");
+	downDiffCell = cell("downDiffCell", "Download");
+	upDiffCell = cell("upDiffCell", "Upload");
+	downLimitCell = cell("downLimitCell", "DLimit");
+	upLimitCell = cell("upLimitCell", "ULimit");
 
 	privateSend = std::make_unique<PrivateSendNotifications>();
 	privateSendCell->setToolTip(tr("No pending private files"));
@@ -1504,6 +1545,19 @@ void MainWindow::initStatusBar() {
 		connect(each, &StatusCell::doubleClicked, this, [this] { openFrame(QString::fromLatin1(StatsFrame::id)); });
 	}
 
+	setHelp(messageCell, "IDH_MAIN_STATUS");
+	setHelp(awayCell, "IDH_MAIN_AWAY");
+	setHelp(countsCell, "IDH_MAIN_HUBS");
+	setHelp(slotsCell, "IDH_MAIN_SLOTS");
+	setHelp(shareSizeCell, "IDH_MAIN_SHARE_SIZE");
+	setHelp(filesSharedCell, "IDH_MAIN_FILES_SHARED");
+	setHelp(downTotalCell, "IDH_MAIN_DOWN_TOTAL");
+	setHelp(upTotalCell, "IDH_MAIN_UP_TOTAL");
+	setHelp(downDiffCell, "IDH_MAIN_DOWN_DIFF");
+	setHelp(upDiffCell, "IDH_MAIN_UP_DIFF");
+	setHelp(downLimitCell, "IDH_MAIN_DOWN_LIMIT");
+	setHelp(upLimitCell, "IDH_MAIN_UP_LIMIT");
+
 	lastTick = dcpp::GET_TICK();
 }
 
@@ -1514,8 +1568,7 @@ void MainWindow::updateAwayStatus() {
 
 void MainWindow::slotsMenu(const QPoint& at) {
 	QMenu menu(this);
-	menu.setTitle(tr("Upload slots"));
-	menu.setIcon(resIcon("Slots"));
+	setMenuTitle(&menu, resIcon("Slots"), tr("Upload slots"));
 	const int setting = dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::SLOTS);
 	for(int i = 1; i < setting + 10; ++i) {
 		auto* action = menu.addAction(QString::number(i), &menu, [this, i] {
@@ -1532,6 +1585,7 @@ void MainWindow::slotsMenu(const QPoint& at) {
 void MainWindow::limiterMenu(bool upload, const QPoint& at) {
 	QMenu menu(this);
 	fillLimiterMenu(&menu, upload, this);
+	setMenuTitle(&menu, menu.icon(), menu.title());
 	menu.exec(at);
 }
 
@@ -1565,8 +1619,8 @@ void MainWindow::updatePrivateSend() {
 	const auto pending = privateSend->pending();
 	privateSendBlink = !privateSendBlink;
 	const bool visible = pending.empty() || !privateSend->needsAttention() || privateSendBlink;
-	privateSendCell->setIcon(visible ? resIcon("File") : QIcon());
-	privateSendCell->setText(pending.empty() ? QString() : QString::number(pending.size()));
+	privateSendCell->setIcon(visible ? resIcon("File") : QIcon(), true);
+	privateSendCell->setText(pending.empty() ? QString() : QString::number(pending.size()), true);
 	privateSendCell->setToolTip(pending.empty() ? tr("No pending private files") : tr("%1 private file offer(s) - click to review").arg(pending.size()));
 }
 
@@ -1843,6 +1897,12 @@ void MainWindow::openSettingsPage(const QString& page) {
 		if(apply.countriesChanged()) {
 			refreshGeo();
 		}
+		if(apply.fileIconsChanged()) {
+			// The rows ask for their icon each time they are drawn.
+			for(auto* view: findChildren<QAbstractItemView*>()) {
+				view->viewport()->update();
+			}
+		}
 		updateTrayVisibility();
 		reloadThemes();
 		// The message boxes are as tall as the settings say.
@@ -1856,6 +1916,9 @@ void MainWindow::openSettingsPage(const QString& page) {
 		if(!error.isEmpty()) {
 			QMessageBox::critical(this, tr("NoxDC++"),
 				tr("Unable to open %1 port. Searching or file transfers will not work correctly until you change settings or turn off any application that might be using that port.").arg(error));
+		}
+		if(!apply.desktopError().isEmpty()) {
+			QMessageBox::warning(this, tr("NoxDC++"), apply.desktopError());
 		}
 	}
 	// The Tabs page tries its choices on this strip as they are made: the saved settings are the strip again, and are the
@@ -2250,16 +2313,76 @@ void MainWindow::configureRecent(const QString& id, const QString& title) {
 	windows->setMaxRecentItems(ss(id), static_cast<unsigned>(max));
 }
 
+void MainWindow::saveSettings() {
+	rememberWindows();
+	QSettings settings(settingsPath(), QSettings::IniFormat);
+	settings.setValue(QStringLiteral("geometry"), saveGeometry());
+	// A maximized window is saved with the place it has otherwise, by our own notes: Qt knows nothing of "maximized" when the window
+	// is hidden in the tray, and may have the size of the maximized window for the normal one (see normalPlace).
+	const auto state = (inTray ? trayState : windowState()) & (Qt::WindowMaximized | Qt::WindowFullScreen);
+	if(state && normalPlace.isValid()) {
+		settings.setValue(QStringLiteral("state"), state.toInt());
+		settings.setValue(QStringLiteral("place"), normalPlace);
+	} else {
+		settings.remove(QStringLiteral("state"));
+		settings.remove(QStringLiteral("place"));
+	}
+	settings.setValue(QStringLiteral("windowState"), saveState());
+	settings.sync();
+	dcpp::SettingsManager::getInstance()->save();
+}
+
+void MainWindow::restorePlace(const QSettings& settings) {
+	if(restoreGeometry(settings.value(QStringLiteral("geometry")).toByteArray())) {
+		normalPlace = normalGeometry();
+	}
+	const auto state = Qt::WindowStates::fromInt(settings.value(QStringLiteral("state")).toInt()) & (Qt::WindowMaximized | Qt::WindowFullScreen);
+	const auto place = settings.value(QStringLiteral("place")).toRect();
+	if(state && place.isValid() && QGuiApplication::screenAt(place.center())) {
+		// (Qt notes the place when the window gets the state.)
+		setWindowState(Qt::WindowNoState);
+		setGeometry(place);
+		setWindowState(state);
+		normalPlace = place;
+	}
+}
+
+void MainWindow::notePlace() {
+	if(!(windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen))) {
+		normalPlace = geometry();
+	}
+}
+
+void MainWindow::watchSessionEnd() {
+	sessionEnd = new SessionEnd(this);
+	connect(sessionEnd, &SessionEnd::ending, this, &MainWindow::sessionEnds);
+	connect(sessionEnd, &SessionEnd::ended, this, &MainWindow::closeNow);
+	// (With a session manager of X11 Qt has registered the program already.)
+	if(desktop::onWayland() || qEnvironmentVariableIsEmpty("SESSION_MANAGER")) {
+		sessionEnd->watchSession(QDBusConnection::sessionBus());
+	}
+	sessionEnd->watchComputer(QDBusConnection::systemBus());
+}
+
+void MainWindow::sessionEnds() {
+	saveSettings();
+	// The downloads stop, so that the queue knows how far they got. They have the four seconds that the Windows program gives them; a
+	// computer that shuts down waits for five.
+	dcpp::ConnectionManager::getInstance()->disconnectAll();
+	auto* queue = dcpp::QueueManager::getInstance();
+	for(int i = 0; i < 20 && queue->hasRunning(); ++i) {
+		QThread::msleep(200);
+	}
+	queue->saveQueue();
+}
+
 void MainWindow::closeEvent(QCloseEvent* event) {
 	if(!closing && !confirmExit()) {
 		event->ignore();
 		return;
 	}
 	closing = true;
-	rememberWindows();
-	QSettings settings(settingsPath(), QSettings::IniFormat);
-	settings.setValue(QStringLiteral("geometry"), saveGeometry());
-	settings.setValue(QStringLiteral("windowState"), saveState());
+	saveSettings();
 	event->accept();
 	// The program ends with its main window, also while no window of it is shown (the icon in the tray).
 	tray->setVisible(false);
@@ -2276,14 +2399,56 @@ void MainWindow::changeEvent(QEvent* event) {
 	if(event->type() == QEvent::ActivationChange && locked && isActiveWindow()) {
 		lockWidget->focusPassword();
 	}
-	if(event->type() != QEvent::WindowStateChange || !tray) {
+	if(!tray) {
 		return;
 	}
-	const auto before = static_cast<QWindowStateChangeEvent*>(event)->oldState();
-	if(isMinimized() && !(before & Qt::WindowMinimized)) {
-		windowMinimized();
-	} else if(!isMinimized() && (before & Qt::WindowMinimized)) {
-		windowRestored();
+	if(event->type() == QEvent::WindowStateChange) {
+		if(isMinimized()) {
+			// (On X11 Qt says that a window which was hidden while it was minimized is still so when it is shown again, until the window
+			// manager says something else a moment later. The timer looks again.)
+			if(!restoring->isActive()) {
+				countMinimized(true);
+			}
+		} else if(!inTray && !desktop::onWayland()) {
+			// (Wayland does not say that a window is not minimized anymore, so what Qt says of that means nothing there. The window managers
+			// of X11 say it of a window that was just hidden for the tray, where it would be lost without its icon.)
+			countMinimized(false);
+		}
+	} else if(event->type() == QEvent::ActivationChange && minimized && desktop::onWayland()) {
+		if(!isActiveWindow()) {
+			focusLeft = true;
+		} else if(focusLeft && !inTray) {
+			// The window has the focus again: the desktop brought it back. (Without the two conditions this could be late word of the
+			// time before it was minimized. One that is hidden for the tray comes back with restoreFromTray only.)
+			setWindowState(windowState() & ~Qt::WindowMinimized);
+			countMinimized(false);
+		}
+	}
+}
+
+void MainWindow::moveEvent(QMoveEvent* event) {
+	QMainWindow::moveEvent(event);
+	if(placing) {
+		placing->start();
+	}
+}
+
+void MainWindow::resizeEvent(QResizeEvent* event) {
+	QMainWindow::resizeEvent(event);
+	if(placing) {
+		placing->start();
+	}
+}
+
+void MainWindow::showEvent(QShowEvent* event) {
+	QMainWindow::showEvent(event);
+	// On Wayland the title bar may be one that Qt draws. Its button minimizes the window, and tells the window but not the widget.
+	connect(windowHandle(), &QWindow::windowStateChanged, this, &MainWindow::handleWindowState, Qt::UniqueConnection);
+}
+
+void MainWindow::handleWindowState(Qt::WindowState state) {
+	if(state == Qt::WindowMinimized && !isMinimized() && desktop::onWayland()) {
+		setWindowState(windowState() | Qt::WindowMinimized);
 	}
 }
 
@@ -2314,7 +2479,10 @@ void MainWindow::initToolbar() {
 	toolbar->addButton(QStringLiteral("Refresh"), resIcon("Refresh"), tr("Refresh file list"), [this] { refreshShare(); });
 	toolbar->addButton(QStringLiteral("Recents"), resIcon("Recents"), tr("Recent windows"), nullptr, false, [this](QMenu* menu) { fillRecentsMenu(menu); });
 	toolbar->addButton(QStringLiteral("Settings"), resIcon("Settings"), tr("Settings"), [this] { openSettings(); });
-	toolbar->addButton(QStringLiteral("Plugins"), resIcon("Plugins"), tr("Plugins"), nullptr, false, [this](QMenu* menu) { fillPluginMenu(menu); });
+	toolbar->addButton(QStringLiteral("Plugins"), resIcon("Plugins"), tr("Plugins"), nullptr, false, [this](QMenu* menu) {
+		fillPluginMenu(menu);
+		setMenuTitle(menu, resIcon("Plugins"), tr("Plugins"));
+	});
 	frameButton(NotepadFrame::id, "Notepad", tr("Notepad"));
 	frameButton(StatsFrame::id, "NetStats", tr("Network Statistics"));
 	frameButton(ExperimentalFrame::id, "Expert", tr("Experimental"));
@@ -2328,7 +2496,20 @@ void MainWindow::initToolbar() {
 		QStringLiteral("Recents"), QString(), QStringLiteral("Settings"), QStringLiteral("Experimental"), QStringLiteral("Notepad"), QString(),
 		QStringLiteral("Plugins"), QString(), QStringLiteral("CSHelp")
 	};
+	toolbar->addButton(QStringLiteral("CSHelp"), resIcon("WhatsThis"), tr("What's This?"), [] { WhatsThis::start(); });
 	addExperimentalToolbarButton();
+	const std::pair<const char*, const char*> help[] = {
+		{ PublicHubsFrame::id, "IDH_TOOLBAR_PUBLIC_HUBS" }, { "Reconnect", "IDH_TOOLBAR_RECONNECT" }, { FavHubsFrame::id, "IDH_TOOLBAR_FAVORITE_HUBS" },
+		{ UsersFrame::id, "IDH_TOOLBAR_USERS" }, { QueueFrame::id, "IDH_TOOLBAR_QUEUE" }, { FinishedFrame::idOf(false), "IDH_TOOLBAR_FINISHED_DL" },
+		{ FinishedFrame::idOf(true), "IDH_TOOLBAR_FINISHED_UL" }, { SearchFrame::id, "IDH_TOOLBAR_SEARCH" }, { ADLSearchFrame::id, "IDH_TOOLBAR_ADL_SEARCH" },
+		{ "OpenDlDir", "IDH_TOOLBAR_DOWNLOADS_DIR" }, { "OpenFL", "IDH_TOOLBAR_FILE_LIST" }, { "OpenOwnFL", "IDH_TOOLBAR_OWN_FILE_LIST" },
+		{ "Refresh", "IDH_TOOLBAR_REFRESH" }, { "Recents", "IDH_TOOLBAR_RECENT" }, { "Settings", "IDH_TOOLBAR_SETTINGS" }, { "Plugins", "IDH_TOOLBAR_PLUGINS" },
+		{ NotepadFrame::id, "IDH_TOOLBAR_NOTEPAD" }, { StatsFrame::id, "IDH_TOOLBAR_NET_STATS" }, { ExperimentalFrame::id, "IDH_TOOLBAR_EXPERIMENTAL" },
+		{ "CSHelp", "IDH_TOOLBAR_WHATS_THIS" }
+	};
+	for(const auto& [button, page]: help) {
+		toolbar->setButtonHelp(QString::fromLatin1(button), page);
+	}
 	toolbar->setDefaultLayout(defaults);
 	if(settings->isDefault(dcpp::SettingsManager::TOOLBAR)) {
 		settings->setDefault(dcpp::SettingsManager::TOOLBAR, ss(defaults.join(QLatin1Char(','))));
@@ -2354,6 +2535,10 @@ void MainWindow::initThemeSelector() {
 	themeBar->setFloatable(false);
 	themeBar->setContextMenuPolicy(Qt::CustomContextMenu);
 	addToolBar(Qt::TopToolBarArea, themeBar);
+	// The last toolbar of a line has all the room that is left, so what is in it can be at the right end.
+	auto* space = new QWidget(themeBar);
+	space->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+	themeBar->addWidget(space);
 	auto* label = new QLabel(tr("Theme"), themeBar);
 	label->setContentsMargins(6, 0, 4, 0);
 	themeBar->addWidget(label);
@@ -2444,6 +2629,7 @@ void MainWindow::updateToolbar() {
 
 QMenu* MainWindow::createToolbarMenu() {
 	auto* menu = new QMenu(tr("Toolbar"), this);
+	setMenuTitle(menu, QIcon(), tr("Toolbar"));
 	menu->addAction(resIcon("Settings"), tr("&Customize\tDouble-click"), toolbar, &MainToolBar::customize);
 	auto* size = menu->addMenu(tr("Size"));
 	const int current = dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::TOOLBAR_SIZE);
@@ -2612,12 +2798,15 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 			lastInputAt = QDateTime::currentMSecsSinceEpoch();
 		}
 		break;
+	case QEvent::Quit:
+		if(watched == qApp && !closing) {
+			// Not the program's own: the session manager of an X11 desktop ends it. The window closes first, which saves everything, and
+			// without a question, which nobody would answer.
+			closeNow();
+		}
+		break;
 	default:
 		break;
-	}
-	if(watched == messageCell && event->type() == QEvent::MouseButtonDblClick) {
-		openLocalFile(qs(dcpp::Util::validateFileName(dcpp::LogManager::getInstance()->getPath(dcpp::LogManager::SYSTEM))));
-		return true;
 	}
 	if(watched == menuBar() && menuTemporary && event->type() == QEvent::FocusOut) {
 		QTimer::singleShot(0, this, &MainWindow::hideTemporaryMenu);
@@ -2626,11 +2815,38 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void MainWindow::initTray() {
+	placing = new QTimer(this);
+	placing->setSingleShot(true);
+	placing->setInterval(300);
+	connect(placing, &QTimer::timeout, this, [this] {
+		if(isVisible() && !inTray) {
+			notePlace();
+		}
+	});
+	restoring = new QTimer(this);
+	restoring->setSingleShot(true);
+	restoring->setInterval(300);
+	connect(restoring, &QTimer::timeout, this, [this] {
+		if(!isMinimized()) {
+			return;
+		}
+		if(windowHandle() && windowHandle()->isExposed()) {
+			// It can be seen. Without a window manager nobody tells Qt so.
+			setWindowState(windowState() & ~Qt::WindowMinimized);
+		} else {
+			countMinimized(true);
+		}
+	});
 	tray = new Tray(this);
 	connect(tray, &Tray::clicked, this, [this] {
-		if(isMinimized() || !isVisible()) {
+		// (On Wayland the desktop may have minimized the window without a word: one without the focus is brought up.)
+		if(minimized || !isVisible() || (desktop::onWayland() && !isActiveWindow())) {
 			restoreFromTray();
+		} else if(goesToTray()) {
+			// (It need not be minimized to be hidden.)
+			countMinimized(true);
 		} else {
+			restoring->stop();
 			showMinimized();
 		}
 	});
@@ -2675,6 +2891,27 @@ void MainWindow::computerLocked(bool locked) {
 	}
 }
 
+void MainWindow::countMinimized(bool now) {
+	if(now == minimized) {
+		return;
+	}
+	minimized = now;
+	focusLeft = !isActiveWindow();
+	if(minimized) {
+		windowMinimized();
+	} else {
+		windowRestored();
+	}
+}
+
+bool MainWindow::goesToTray() const {
+	// Shift reverses what the setting says (as in the Windows program). Without a tray the window would be lost, and so it would while a
+	// dialog is open: Qt takes no click on the icon then when the tray is one of the older kind of X11 (XEmbed). (In Windows such a
+	// window cannot be minimized.)
+	const bool shift = QGuiApplication::keyboardModifiers() & Qt::ShiftModifier;
+	return dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::MINIMIZE_TRAY) != shift && Tray::available() && !QApplication::activeModalWidget();
+}
+
 void MainWindow::windowMinimized() {
 	auto* settings = dcpp::SettingsManager::getInstance();
 	if(settings->get(dcpp::SettingsManager::LOCK_ON_MINIMIZE)) {
@@ -2683,15 +2920,21 @@ void MainWindow::windowMinimized() {
 	if(settings->get(dcpp::SettingsManager::AUTO_AWAY)) {
 		dcpp::Util::incAway();
 	}
-	// Shift reverses what the setting says (as in the Windows program). Without a tray the window would be lost.
-	const bool shift = QGuiApplication::keyboardModifiers() & Qt::ShiftModifier;
-	if(settings->get(dcpp::SettingsManager::MINIMIZE_TRAY) != shift && Tray::available()) {
+	if(goesToTray()) {
 		inTray = true;
+		trayState = windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen);
+		notePlace();
 		updateTrayVisibility();
 		QTimer::singleShot(0, this, [this] {
-			if(inTray && isMinimized()) {
-				hide();
+			if(!inTray) {
+				return;
 			}
+			if(transfersDock->isFloating() && transfersDock->isVisible()) {
+				// The transfers are a window of their own then, which would stay on the desktop.
+				transfersInTray = true;
+				transfersDock->hide();
+			}
+			hide();
 		});
 	}
 }
@@ -2700,19 +2943,59 @@ void MainWindow::windowRestored() {
 	if(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::AUTO_AWAY)) {
 		dcpp::Util::decAway();
 	}
-	inTray = false;
 	updateTrayVisibility();
 }
 
 void MainWindow::restoreFromTray() {
+	// (Not showNormal: a window that was maximized is maximized again.)
+	const auto state = (windowState() & ~Qt::WindowMinimized) | (inTray ? trayState : Qt::WindowStates());
+	const bool wayland = desktop::onWayland(), x11 = QGuiApplication::platformName() == QStringLiteral("xcb");
+	if(x11) {
+		restoring->start();
+	}
 	inTray = false;
-	if(isMinimized()) {
-		showNormal();
-	} else {
+	if(wayland && isVisible() && !desktop::hasActivationToken() && (minimized || !windowHandle()->isExposed())) {
+		// A program cannot bring its window back on Wayland. The desktop does that when the window asks for the front with the token
+		// of a click; without one the window is taken down and opened again.
+		hide();
+	}
+	if(x11 && !isVisible()) {
+		// The window manager forgot the window when it was hidden, and opens it as the window asks for now. Whether that is minimized
+		// Qt writes down only when "minimized" comes or goes, and with its going the window is opened, before it can ask to be
+		// maximized. So it comes and goes here (or xfwm4 opens the window minimized), and the window is opened in its normal size
+		// and gets its state then (or openbox forgets it).
+		setWindowState(Qt::WindowMinimized);
+		if(normalPlace.isValid()) {
+			// Its place is one that the window asks for too, or it would get a new one. For a place that the widget believes to have it does
+			// nothing, so the QWindow is told; and Qt writes down what the window asks for when something of that changes, which is the base
+			// size here (it means nothing without steps for the size).
+			setGeometry(normalPlace);
+			if(auto* handle = windowHandle()) {
+				handle->setGeometry(normalPlace);
+				const auto base = handle->baseSize();
+				handle->setBaseSize(base + QSize(1, 1));
+				handle->setBaseSize(base);
+			}
+		}
+		setWindowState(Qt::WindowNoState);
 		show();
+	}
+	setWindowState(state);
+	show();
+	if(transfersInTray) {
+		transfersInTray = false;
+		if(!locked) {
+			// (The end of a lock shows them.)
+			transfersDock->show();
+		}
 	}
 	raise();
 	activateWindow();
+	if(wayland) {
+		// The token was for this once.
+		desktop::forgetActivationToken();
+	}
+	countMinimized(false);
 	updateTrayVisibility();
 }
 
@@ -2744,17 +3027,28 @@ void MainWindow::showBalloon(const QString& title, const QString& text, const st
 	const auto shown = locked ? tr("Unlock NoxDC++ to see it.") : text.size() > 400 ? text.left(400) + QStringLiteral("...") : text;
 	balloonShown = heading + QLatin1Char('\n') + shown;
 	balloonsShown << balloonShown;
-	if(tray && Tray::available()) {
-		tray->message(heading, shown, [this, clicked] {
-			restoreFromTray();
-			if(clicked) {
-				// Opens what the balloon is about, once the client is unlocked.
-				runUnlocked(clicked);
-			}
-		}, resIcon(icon));
+	while(balloonsShown.size() > 1000) {
+		balloonsShown.removeFirst();
+	}
+	const auto open = [this, clicked] {
+		restoreFromTray();
+		if(clicked) {
+			// Opens what the balloon is about, once the client is unlocked.
+			runUnlocked(clicked);
+		}
+	};
+	const auto otherwise = [this, heading, shown, open, image = resIcon(icon)] {
+		if(tray && Tray::available()) {
+			tray->message(heading, shown, open, image);
+		} else {
+			// Nothing to show it with: the status bar tells.
+			setStatusText(heading + QStringLiteral(": ") + shown);
+		}
+	};
+	if(auto* desktopNotifier = notifications::desktop()) {
+		desktopNotifier->show(heading, shown, resIcon(icon), open, otherwise);
 	} else {
-		// No tray to show it with: the status bar tells.
-		setStatusText(heading + QStringLiteral(": ") + shown);
+		otherwise();
 	}
 }
 

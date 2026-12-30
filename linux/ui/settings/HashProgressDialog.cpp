@@ -69,6 +69,7 @@ autoClose(autoClose_)
 	column->addWidget(intro);
 
 	file = new QLabel(this);
+	file->setTextFormat(Qt::PlainText);
 	column->addWidget(file);
 
 	{

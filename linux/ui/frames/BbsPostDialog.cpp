@@ -42,6 +42,7 @@ BbsPostDialog::BbsPostDialog(QWidget* parent, const QString& hubUrl, const QStri
 	auto* layout = new QVBoxLayout(this);
 	auto* form = new QFormLayout;
 	boardName = new QLabel(qs(dcpp::BBSManager::sanitizeDisplayText(ss(board), 128)), this);
+	boardName->setTextFormat(Qt::PlainText);
 	boardName->setObjectName(QStringLiteral("board"));
 	form->addRow(tr("Board:"), boardName);
 	subjectBox = new QLineEdit(this);

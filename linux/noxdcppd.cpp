@@ -62,6 +62,7 @@
 #include <dcpp/web/modules/SettingApi.h>
 
 #include "common/HostUtil.h"
+#include "common/ProfileLanguage.h"
 
 using namespace dcpp;
 using std::string;
@@ -106,8 +107,8 @@ void usage(FILE* out) {
 		"\n"
 		"  --version, --help\n"
 		"\n"
-		"The ports and addresses given here are kept in the profile. SIGTERM, SIGINT or SIGHUP stops the program\n"
-		"cleanly; a second SIGINT ends it at once.\n");
+		"The ports and addresses given here are for this run only; a service needs them in its command.\n"
+		"SIGTERM, SIGINT or SIGHUP stops the program cleanly; a second SIGINT ends it at once.\n");
 }
 
 bool parseNumber(const string& text, int& value) {
@@ -392,6 +393,7 @@ bool hasWebOptions(const Options& o) {
 
 /** `console` is listening to the core's log, so it has to outlive the core: it belongs to the caller. */
 int run(const Options& o, const string& configDir, ConsoleLog& console) {
+	nox::setMessageLanguage(nox::languageOfProfile(configDir));
 	startup();
 	LogManager::getInstance()->addListener(&console);
 	load([&console](const string& step) { console.print(LogMessage::SEV_INFO, "load", step); }, nullptr);
@@ -512,6 +514,7 @@ int main(int argc, char** argv) {
 	const auto resources = findResources(options.resources);
 	if(!resources.empty()) {
 		paths[Util::PATH_RESOURCES] = resources;
+		paths[Util::PATH_LOCALE] = resources + "locale/";
 	}
 	if(!options.downloads.empty()) {
 		paths[Util::PATH_DOWNLOADS] = withSlash(options.downloads);

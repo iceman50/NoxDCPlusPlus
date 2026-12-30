@@ -144,6 +144,17 @@ void ChatInput::walkHistory(bool older) {
 	setText(position < 0 ? unfinished : history.at(position));
 }
 
+void ChatInput::jumpHistory(bool oldest) {
+	if(oldest ? history.isEmpty() : position < 0) {
+		return;
+	}
+	if(oldest && position < 0) {
+		unfinished = text();
+	}
+	position = oldest ? static_cast<int>(history.size()) - 1 : -1;
+	setText(position < 0 ? unfinished : history.at(position));
+}
+
 void ChatInput::keyPressEvent(QKeyEvent* event) {
 	const auto modifiers = event->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier);
 	if(event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
@@ -156,16 +167,27 @@ void ChatInput::keyPressEvent(QKeyEvent* event) {
 		event->accept();
 		return;
 	}
+	if(!modifiers && (event->key() == Qt::Key_PageUp || event->key() == Qt::Key_PageDown)) {
+		Q_EMIT pageRequested(event->key() == Qt::Key_PageUp);
+		event->accept();
+		return;
+	}
+	// Alt always walks through what was sent, Ctrl when the setting says so.
+	const bool walks = (modifiers & Qt::AltModifier) ||
+		((modifiers & Qt::ControlModifier) && dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::USE_CTRL_FOR_LINE_HISTORY));
 	if(event->key() == Qt::Key_Up || event->key() == Qt::Key_Down) {
-		const bool useCtrl = dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::USE_CTRL_FOR_LINE_HISTORY);
-		// Alt always walks through what was sent, Ctrl when the setting says so; with one line in the box the arrows have nothing
-		// else to do, so they walk too.
+		// With one line in the box the arrows have nothing else to do, so they walk too.
 		const bool oneLine = !modifiers && document()->lineCount() <= 1;
-		if((modifiers & Qt::AltModifier) || ((modifiers & Qt::ControlModifier) && useCtrl) || oneLine) {
+		if(walks || oneLine) {
 			walkHistory(event->key() == Qt::Key_Up);
 			event->accept();
 			return;
 		}
+	}
+	if(walks && (event->key() == Qt::Key_Home || event->key() == Qt::Key_End)) {
+		jumpHistory(event->key() == Qt::Key_Home);
+		event->accept();
+		return;
 	}
 	QPlainTextEdit::keyPressEvent(event);
 }

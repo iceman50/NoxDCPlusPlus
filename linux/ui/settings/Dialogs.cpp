@@ -11,6 +11,7 @@
 
 #include "HelpTexts.h"
 #include "Icons.h"
+#include "PlainText.h"
 #include "SettingsPage.h"
 
 #include <QComboBox>
@@ -114,7 +115,7 @@ void ParamDialog::addTextBox(const QString& name, const QString& value, bool pas
 	vbox(group)->addWidget(box);
 	left->addWidget(group);
 	getters.push_back([box] { return box->text(); });
-	group->setToolTip(name);
+	group->setToolTip(plain(name));
 }
 
 void ParamDialog::addIntTextBox(const QString& name, const QString& value, int minimum, int maximum) {
@@ -125,7 +126,7 @@ void ParamDialog::addIntTextBox(const QString& name, const QString& value, int m
 	vbox(group)->addWidget(box);
 	left->addWidget(group);
 	getters.push_back([box] { return QString::number(box->value()); });
-	group->setToolTip(name);
+	group->setToolTip(plain(name));
 }
 
 void ParamDialog::addComboBox(const QString& name, const QStringList& choices, int selected, bool editable) {
@@ -137,7 +138,7 @@ void ParamDialog::addComboBox(const QString& name, const QStringList& choices, i
 	vbox(group)->addWidget(box);
 	left->addWidget(group);
 	getters.push_back([box] { return box->currentText(); });
-	group->setToolTip(name);
+	group->setToolTip(plain(name));
 }
 
 void ParamDialog::done(int code) {
@@ -242,6 +243,7 @@ void StringListDialog::build() {
 	grid->setRowStretch(1, 1);
 
 	editBox = new QLineEdit(this);
+	editBox->setAccessibleName(tr("Item"));
 	setHelp(editBox, helpId(HelpEditBox));
 	grid->addWidget(editBox, 0, 0);
 
@@ -251,6 +253,7 @@ void StringListDialog::build() {
 	grid->addWidget(addBtn, 0, 1);
 
 	list = new QListWidget(this);
+	list->setAccessibleName(tr("Items"));
 	list->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	setHelp(list, helpId(HelpList));
 	grid->addWidget(list, 1, 0);

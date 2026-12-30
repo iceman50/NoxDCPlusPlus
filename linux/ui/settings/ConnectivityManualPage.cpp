@@ -94,6 +94,7 @@ settingIsBroad(v6 ? SettingsManager::BROAD_DETECTION6 : SettingsManager::BROAD_D
 		setHelp(bindGroup, "IDH_SETTINGS_CONNECTIVITY_BIND_ADDRESS");
 		auto bindLayout = vbox(bindGroup);
 		bind = new QComboBox(page);
+		bind->setObjectName(v6 ? QStringLiteral("bind6") : QStringLiteral("bind4"));
 		bindLayout->addWidget(bind);
 		cur->addWidget(bindGroup, 0, Qt::AlignLeft);
 
@@ -131,12 +132,10 @@ void ConnectivityStack::read() {
 
 		bind->addItem(SettingsPage::tr("Default"));
 
-		if(!setting.isEmpty()) {
-			for(const auto& address : ConnectivityBridge::addresses(v6)) {
-				bind->addItem(address.adapter + QStringLiteral(" - ") + address.ip);
-				if(!sel && address.ip == setting) {
-					sel = bind->count() - 1;
-				}
+		for(const auto& address : ConnectivityBridge::addresses(v6)) {
+			bind->addItem(address.adapter + QStringLiteral(" - ") + address.ip);
+			if(!sel && address.ip == setting) {
+				sel = bind->count() - 1;
 			}
 		}
 		bind->setCurrentIndex(sel);
@@ -211,8 +210,7 @@ tlstransferBox(nullptr)
 		auto group = addGroup(tr("%1 port").arg(text), helpId);
 		auto boxLayout = vbox(group);
 
-		auto inputBox = makeNumberBox(this);
-		inputBox->setFixedWidth(40);
+		auto inputBox = makeNumberBox(this, 5);
 		items.push_back({ inputBox, setting, Int });
 		boxLayout->addWidget(inputBox);
 		ports->addWidget(group);

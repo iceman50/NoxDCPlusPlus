@@ -50,21 +50,21 @@ def check(ok, what, detail=""):
     if not ok:
         failed += 1
 
-def write_profile(path, nick, active):
+def write_profile(path, nick, active, settings=""):
     os.makedirs(path, exist_ok=True)
-    extra = ""
+    extra = settings
     if active:
-        extra = ('<AutoDetectIncomingConnection type="int">0</AutoDetectIncomingConnection><IncomingConnections type="int">0</IncomingConnections>'
+        extra += ('<AutoDetectIncomingConnection type="int">0</AutoDetectIncomingConnection><IncomingConnections type="int">0</IncomingConnections>'
                  '<InPort type="int">%d</InPort><UDPPort type="int">%d</UDPPort><TLSPort type="int">%d</TLSPort>' % (free_port(), free_port(), free_port()))
     open(path + "/NoxDCPlusPlus.xml", "w", encoding="utf-8").write(
         '<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n<NoxDCPlusPlus><Settings><Nick type="string">%s</Nick>'
         '<ConfigVersion type="string">0.1.1</ConfigVersion>%s</Settings></NoxDCPlusPlus>\n' % (nick, extra))
 
-def run_pair(label, a_args, b_args):
+def run_pair(label, a_args, b_args, a_settings=""):
     a_prof, b_prof = root + "/A-" + label + "/", root + "/B-" + label + "/"
-    write_profile(a_prof, "Alice", False)
+    write_profile(a_prof, "Alice", False, a_settings)
     write_profile(b_prof, "Bob", True)
-    env = dict(os.environ, HOME=root + "/home", QT_QPA_PLATFORM="offscreen")
+    env = dict(os.environ, HOME=root + "/home", LANGUAGE="en", QT_QPA_PLATFORM="offscreen")
     os.makedirs(env["HOME"], exist_ok=True)
     common = ["--smoke-hub", url, "--smoke-users", "2", "--smoke-timeout", "60"]
     b = subprocess.Popen([EXE, "--config", b_prof, "--smoke-report", root + "/B-" + label + ".json", *common, *b_args], env=env,
@@ -109,13 +109,26 @@ try:
         check(len(chats) == 1 and "ping" in text and "pong" in text, name + " has both messages in one private chat", text[-400:])
         check(chats and chats[0].get("directMessages", 0) >= 2, name + ": the messages went over the direct channel", str(chats[0].get("directMessages") if chats else None))
     a_text = "\n".join(r["A"][1].get("privateChats", [{}])[0].get("chat", []))
-    check("A direct encrypted channel is open" in a_text, "A was told the channel is open", a_text[:400])
+    check("A direct encrypted channel has been established" in a_text, "A was told the channel is open", a_text[:400])
     a_chat = r["A"][1].get("privateChats", [{}])[0]
     b_chat = r["B"][1].get("privateChats", [{}])[0]
     check(a_chat.get("seenEvents", 0) >= 1 and "Message seen" in a_text, "A was told that B saw the message", str(a_chat.get("seenEvents")))
     check(b_chat.get("typingEvents", 0) >= 1, "B was told that A was typing", str(b_chat.get("typingEvents")))
     errs = [l for rr in r.values() for l in rr[1].get("log", []) if " ERROR " in l]
     check(not errs, "no errors in the logs", "; ".join(errs[:4]))
+
+    # 3. "Always attempt to establish direct encrypted private message channels": nobody asks for the channel, it opens by itself.
+    r = run_pair("always", ["--smoke-peer", "Bob", "--smoke-pm", "ping", "--smoke-expect", "pong", "--smoke-linger", "6"],
+                 ["--smoke-expect", "ping", "--smoke-reply", "pong", "--smoke-linger", "10"], a_settings='<AlwaysCCPM type="int">1</AlwaysCCPM>')
+    texts = {}
+    for name in "AB":
+        code, report, err = r[name]
+        chats = report.get("privateChats", [])
+        texts[name] = "\n".join(chats[0]["chat"]) if chats else ""
+        check(code == 0 and report.get("ok") is True, name + " finished ok", "exit %s why=%s err=%s" % (code, report.get("why"), err[-300:]))
+        check(len(chats) == 1 and "ping" in texts[name] and "pong" in texts[name], name + " has both messages in one private chat", texts[name][-400:])
+        check(texts[name].count("A direct encrypted channel has been established") == 1, name + " was told, once, that a channel is open", texts[name][:400])
+    check("Establishing a direct encrypted channel..." not in texts["A"], "and nothing is said while the program tries by itself", texts["A"][:400])
 finally:
     hub.send_signal(signal.SIGTERM)
     try:

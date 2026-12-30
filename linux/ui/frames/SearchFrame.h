@@ -44,6 +44,9 @@ class QTreeView;
 
 namespace nox {
 
+class StatusCell;
+class StatusMessage;
+
 class ListFilter;
 class SearchModel;
 class SearchProxy;
@@ -130,7 +133,8 @@ private:
 	SearchProxy* proxy;
 	ListFilter* filter;
 	ListFilter::Preparation preparation;
-	QLabel *statusLabel, *countLabel, *droppedLabel;
+	StatusMessage* statusLabel;
+	StatusCell *countLabel, *droppedLabel;
 	QTimer* countdown;
 	QString token;
 	QStringList currentSearch;

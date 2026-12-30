@@ -91,8 +91,22 @@ public:
 
 	/** Asks for a direct encrypted channel to the user (CCPM), so that the messages do not go through a hub. This only
 	starts it: it is open when peer().direct says so. False, with the reason, when it cannot be tried (the user is
-	offline or does not support it, or it is switched off in the settings). */
-	static bool openDirect(const QString& cid, const QString& hub, QString& reason);
+	offline or does not support it, or it is switched off in the settings). `token` gets what the attempt is known by. */
+	bool openDirect(const QString& cid, const QString& hub, QString& reason, QString& token);
+	/** Gives up an attempt to open a direct channel. */
+	static void cancelDirect(const QString& cid, const QString& hub, const QString& token);
+	/** Closes the direct channel to a user whose window stays open; the other client is told not to open it again by itself,
+	and the ones it opens are not let in until openDirect() is asked for again (or accept() is). False when there is none. */
+	bool closeDirect(const QString& cid);
+	/** Direct channels that the other client opens are let in again. */
+	void accept(const QString& cid);
+
+	/** What the settings say of the channels the program opens by itself ("Always attempt ..."): how many attempts in a row,
+	after how long a channel counts as stable (the count starts anew), and the wait before the next attempt after so many
+	(longer each time, and not the same twice, so that two clients do not keep trying at the same moment). In milliseconds. */
+	static unsigned maxAutomaticAttempts();
+	static qint64 stableConnectionTime();
+	static qint64 reconnectDelay(unsigned attempts);
 
 	/** What the other client tells over a direct channel besides messages (private message information, CPMI). */
 	enum class PeerEvent { Seen, TypingOn, TypingOff, NoAutoConnect, Quit };
@@ -118,6 +132,12 @@ Q_SIGNALS:
 	void direct(const nox::PmEvent& event);
 	/** The other client told something over a direct channel (the window of that user is open). */
 	void peerEvent(const QString& cid, nox::PrivateChats::PeerEvent event);
+	/** An attempt to open a direct channel failed. */
+	void directFailed(const QString& cid, const QString& token, const QString& reason);
+	/** The user of an open window came online, left or changed in a hub, or a direct channel to the user opened. */
+	void peerChanged(const QString& cid);
+	/** The direct channel to a user closed; `reason` is what went wrong, empty when nothing did. */
+	void directClosed(const QString& cid, const QString& reason);
 
 private:
 	class Listener;

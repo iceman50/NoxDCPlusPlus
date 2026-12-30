@@ -67,7 +67,7 @@ options(nullptr)
 
 		int row = 0;
 		for(const auto& r : rows) {
-			cur->addWidget(makeLabel(r.label, r.helpId), row, 0, Qt::AlignRight | Qt::AlignBottom);
+			cur->addWidget(makeLabel(r.label, r.helpId), row, 0, Qt::AlignRight | Qt::AlignVCenter);
 
 			auto box = new QLineEdit(this);
 			setHelp(box, r.helpId);
@@ -95,6 +95,7 @@ options(nullptr)
 		auto group = addGroup(tr("Secure connection settings"), nullptr);
 		grid->addWidget(group, 1, 0);
 		options = new CheckList(this);
+		options->setAccessibleName(tr("Secure connection settings"));
 		vbox(group)->addWidget(options);
 	}
 

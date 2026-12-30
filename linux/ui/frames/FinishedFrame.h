@@ -27,12 +27,14 @@
 #include <memory>
 
 class QCheckBox;
-class QLabel;
 class QMenu;
 class QTabWidget;
 class QTreeView;
 
 namespace nox {
+
+class StatusCell;
+class StatusMessage;
 
 class FinishedModel;
 class FinishedProxy;
@@ -104,9 +106,9 @@ private:
 	FinishedProxy* fileProxy;
 	FinishedProxy* userProxy;
 	QCheckBox* onlyFull = nullptr;
-	QLabel* countLabel;
-	QLabel* bytesLabel;
-	QLabel* speedLabel;
+	StatusCell* countLabel;
+	StatusCell* bytesLabel;
+	StatusCell* speedLabel;
 	std::unique_ptr<Listener> listener;
 };
 

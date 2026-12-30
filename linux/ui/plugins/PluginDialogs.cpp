@@ -12,12 +12,13 @@
 #include "PluginDialogs.h"
 
 #include "Convert.h"
+#include "FormArea.h"
+#include "settings/SettingsPage.h"
 
 #include <algorithm>
 #include <climits>
 #include <string>
 
-#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -27,7 +28,6 @@
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QGroupBox>
-#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -36,9 +36,6 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
-#include <QScreen>
-#include <QScrollArea>
-#include <QScrollBar>
 #include <QSpinBox>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -259,12 +256,7 @@ PluginSettingsDialog::PluginSettingsDialog(QWidget* parent, const PluginInfo& pl
 
 	auto* column = new QVBoxLayout(this);
 	// The settings scroll when the screen is too short for all of them; the buttons stay in sight below them.
-	scroller = new QScrollArea(this);
-	scroller->setObjectName(QStringLiteral("pluginSettingsScroll"));
-	scroller->setFrameShape(QFrame::NoFrame);
-	scroller->setWidgetResizable(true);
-	scroller->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	auto* page = new QWidget(scroller);
+	auto* page = new QWidget(this);
 	auto* form = new QFormLayout(page);
 	form->setContentsMargins(0, 0, 0, 0);
 	form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -273,17 +265,8 @@ PluginSettingsDialog::PluginSettingsDialog(QWidget* parent, const PluginInfo& pl
 	for(const auto& decl: this->plugin.settings) {
 		addField(form, decl);
 	}
-	scroller->setWidget(page);
-	// A field the focus comes to is brought into sight, also when it comes from outside (Shift+Tab from the buttons).
-	// Ended in the destructor, before any of the widgets it uses goes.
-	followFocus = connect(qApp, &QApplication::focusChanged, page, [area = scroller, page](QWidget*, QWidget* now) {
-		if(now && page->isAncestorOf(now)) {
-			area->ensureWidgetVisible(now);
-		}
-	});
-	// Never narrower than the settings need with a scroll bar beside them, so that nothing is cut off at the side.
-	scroller->setMinimumWidth(page->minimumSizeHint().width() + scroller->verticalScrollBar()->sizeHint().width() +
-		2 * scroller->frameWidth());
+	scroller = new FormArea(page, this);
+	scroller->setObjectName(QStringLiteral("pluginSettingsScroll"));
 	column->addWidget(scroller, 1);
 
 	auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
@@ -291,16 +274,7 @@ PluginSettingsDialog::PluginSettingsDialog(QWidget* parent, const PluginInfo& pl
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	column->addWidget(buttons);
 
-	// As tall as the settings, up to nine tenths of the screen the dialog opens on (a scroll area alone asks for 24
-	// lines at most).
-	const auto* screen = parent ? parent->screen() : QGuiApplication::primaryScreen();
-	const int room = screen ? screen->availableGeometry().height() * 9 / 10 : INT_MAX;
-	const int wanted = sizeHint().height() - scroller->sizeHint().height() + page->sizeHint().height() + 2 * scroller->frameWidth();
-	resize(std::max(sizeHint().width(), minimumSizeHint().width()), std::max(minimumSizeHint().height(), std::min(wanted, room)));
-}
-
-PluginSettingsDialog::~PluginSettingsDialog() {
-	QObject::disconnect(followFocus);
+	fitToScreen(this, 440);
 }
 
 void PluginSettingsDialog::addField(QFormLayout* form, const PluginSettingDecl& decl) {
@@ -312,6 +286,7 @@ void PluginSettingsDialog::addField(QFormLayout* form, const PluginSettingDecl& 
 
 	auto describe = [&](QWidget* widget) {
 		widget->setObjectName(name);
+		widget->setAccessibleName(label);
 		if(!help.isEmpty()) {
 			widget->setToolTip(plainTip(help));
 		}
@@ -345,6 +320,7 @@ void PluginSettingsDialog::addField(QFormLayout* form, const PluginSettingDecl& 
 
 	} else if(decl.type == "choice") {
 		auto* box = new QComboBox(this);
+		limitWidth(box, 16);
 		int selected = 0, index = 0;
 		for(const auto& choice: decl.choices) {
 			box->addItem(qs(choice.second.empty() ? choice.first : choice.second), qs(choice.first));

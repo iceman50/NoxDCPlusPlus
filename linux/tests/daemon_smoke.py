@@ -204,7 +204,7 @@ class Daemon:
         return [self.exe, "--config", self.profile, "--downloads", os.path.join(self.profile, "Downloads"), *extra]
 
     def env(self):
-        return dict(os.environ, HOME=self.home)
+        return dict(os.environ, HOME=self.home, LANGUAGE="en")
 
     def run_once(self, *extra, stdin=None):
         return subprocess.run(self.args(*extra), input=stdin, capture_output=True, text=True, env=self.env(), timeout=120)

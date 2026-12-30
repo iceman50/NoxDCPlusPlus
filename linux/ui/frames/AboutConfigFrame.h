@@ -27,6 +27,7 @@ namespace nox {
 
 class ListFilter;
 class AboutConfigModel;
+class StatusCell;
 
 class AboutConfigFrame : public Frame {
 	Q_OBJECT
@@ -86,7 +87,8 @@ private:
 	QWidget* filterBox;
 	QWidget* optionsBox;
 	QPushButton *modifyBox, *defaultBox, *saveBox, *exportBox, *refreshBox;
-	QLabel *statusLabel, *matchLabel;
+	QLabel* statusLabel;
+	StatusCell* matchLabel;
 	int loaded = 0;
 	int visible = 0;
 };

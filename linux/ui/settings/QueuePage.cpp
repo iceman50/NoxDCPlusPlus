@@ -48,9 +48,8 @@ otherOptions(nullptr)
 	// A group of rows: the text, a number box, and the unit after it ("KiB"); two of them sit side by side,
 	// as the six columns of the Windows page's grid have them.
 	auto addRow = [this](QGridLayout* cur, int row, int column, const QString& text, int setting, const QString& unit, const char* helpId) {
-		cur->addWidget(makeLabel(text, helpId), row, column, Qt::AlignRight | Qt::AlignBottom);
-		auto box = makeNumberBox(this);
-		box->setFixedWidth(40);
+		cur->addWidget(makeLabel(text, helpId), row, column, Qt::AlignRight | Qt::AlignVCenter);
+		auto box = makeNumberBox(this, 6);
 		items.push_back({ box, setting, Int });
 		setHelp(box, helpId);
 		cur->addWidget(box, row, column + 1);
@@ -88,6 +87,7 @@ otherOptions(nullptr)
 		grid->addWidget(group, 2, 0);
 		auto cur = vbox(group);
 		otherOptions = new CheckList(this);
+		otherOptions->setAccessibleName(tr("Other queue options"));
 		cur->addWidget(otherOptions);
 	}
 

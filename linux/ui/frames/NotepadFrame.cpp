@@ -81,6 +81,7 @@ NotepadFrame::NotepadFrame(QWidget* parent) : Frame(QString::fromLatin1(id), par
 	layout->setContentsMargins(0, 0, 0, 0);
 	layout->setSpacing(0);
 	auto* pad = new Pad(this);
+	pad->setAccessibleName(tr("Notepad"));
 	view = pad;
 	view->setObjectName(QStringLiteral("notepad"));
 	view->setUndoRedoEnabled(true);

@@ -74,6 +74,10 @@ public:
 	void refreshUsers();
 	/** The answer to passwordNeeded(). */
 	void sendPassword(const QString& password);
+	/** The answer to passwordNeeded() with the nick to use in this hub. */
+	void login(const QString& nick, const QString& password);
+	/** What the user is in this hub: 0 for nothing special (or when it is not connected), 1 for registered, 2 for an operator. */
+	int rank() const;
 	/** Sends a command of the hub's menu (a user command of the context "hub"); `lineParams` holds what was asked for
 	(the key is "line:" and the name). */
 	void sendCommand(const dcpp::UserCommand& command, const QHash<QString, QString>& lineParams);

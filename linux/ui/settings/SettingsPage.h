@@ -28,6 +28,7 @@ class QGridLayout;
 class QHBoxLayout;
 class QVBoxLayout;
 class QLabel;
+class QComboBox;
 class QLineEdit;
 class QPushButton;
 class QRadioButton;
@@ -46,6 +47,10 @@ public:
 
 /** Gives a field the id of its help (the cshelp="IDH_..." of the help pages). A field without one has its parent's. */
 void setHelp(QWidget* widget, const char* id);
+/** The same for the button of a toolbar, which is made from an action. */
+void setHelp(QAction* action, const char* id);
+/** The help id of an action; empty when it has none. */
+QString helpIdOf(const QAction* action);
 
 /** The help id that applies to a field, or an empty string. In a list (or table) it is the one of the row under
  * `position` (in viewport coordinates), or of the current row if there is no position. */
@@ -54,11 +59,15 @@ QString helpIdOf(const QWidget* widget, const QPoint* position = nullptr);
 /** Gives a row of a table the id of its help (in every column). */
 void setRowHelp(QTreeWidgetItem* row, const char* id);
 
-/** A text box that takes only digits (the "int text box" of the Windows pages). */
-QLineEdit* makeNumberBox(QWidget* parent);
+/** A text box that takes only digits (the "int text box" of the Windows pages); as wide as `digits` of them need when that is given. */
+QLineEdit* makeNumberBox(QWidget* parent, int digits = 0);
 
 /** A spin box over a range; as wide as its largest value needs. */
 QSpinBox* makeSpinBox(int minimum, int maximum, QWidget* parent);
+
+/** Keeps a box from asking for the room of its longest item, where the items are not the program's own (searches, addresses,
+ * names): it asks for `letters` of them, and is wider where there is place. */
+void limitWidth(QComboBox* box, int letters);
 
 /** Check boxes, radio buttons and buttons with their help id. */
 QCheckBox* makeCheck(const QString& text, const char* helpId, QWidget* parent);

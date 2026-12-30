@@ -19,6 +19,7 @@
 #include "TabBar.h"
 
 #include "settings/Icons.h"
+#include "theme/Appearance.h"
 
 #include <dcpp/settings/SettingsManager.h>
 
@@ -74,7 +75,7 @@ bool TabConfig::operator==(const TabConfig& other) const {
 // ---- NoxTabBar -----------------------------------------------------------------------------------------------
 
 NoxTabBar::NoxTabBar(QWidget* parent) : QTabBar(parent) {
-	auto* look = new NoxTabStyle;
+	auto* look = new NoxTabStyle(Appearance::styleName());
 	look->setParent(this);
 	setStyle(look);
 	setMouseTracking(true);
@@ -169,12 +170,12 @@ QRect NoxTabBar::closeRect(int index) const {
 	if(!hasCloseButton(index)) {
 		return QRect();
 	}
-	return closeRectOn(tabRect(index), current.buttons);
+	return closeRectOn(tabRect(index), current.buttons, layoutDirection());
 }
 
-QRect NoxTabBar::closeRectOn(const QRect& tab, bool buttonStyle) {
+QRect NoxTabBar::closeRectOn(const QRect& tab, bool buttonStyle, Qt::LayoutDirection direction) {
 	const int inset = margin + (buttonStyle ? 1 : 0);
-	return QRect(tab.right() - inset - buttonSize + 1, tab.top() + (tab.height() - buttonSize) / 2, buttonSize, buttonSize);
+	return QStyle::visualRect(direction, tab, QRect(tab.right() - inset - buttonSize + 1, tab.top() + (tab.height() - buttonSize) / 2, buttonSize, buttonSize));
 }
 
 int NoxTabBar::closeAt(const QPoint& position) const {
@@ -385,18 +386,18 @@ void NoxTabStyle::drawOwn(const QStyleOptionTab* tab, QPainter* painter, const N
 		QPainterPath path;
 		path.addRoundedRect(QRectF(rect).adjusted(0.5, 0.5, -0.5, 8), 6, 6);
 		painter->fillPath(path, fill);
+		// The others have an outline too, a fainter one: in a light palette their color is next to the color of the strip.
+		painter->setPen(QPen(selected ? border : mix(fill, border, 140), 1));
+		painter->drawPath(path);
 		if(selected) {
-			painter->setPen(QPen(border, 1));
-			painter->drawPath(path);
 			QPainterPath box;
 			box.addRect(rect);
 			painter->setClipPath(path.intersected(box));
 			painter->fillRect(QRect(rect.left(), rect.top(), rect.width(), 2), accent);
-		} else if(tab->selectedPosition != QStyleOptionTab::NextIsSelected && tab->position != QStyleOptionTab::End &&
-			tab->position != QStyleOptionTab::OnlyOneTab) {
+		} else {
+			// The line under the strip goes on under them.
 			painter->setRenderHint(QPainter::Antialiasing, false);
-			painter->setPen(QPen(border, 1));
-			painter->drawLine(rect.right(), rect.top() + 5, rect.right(), rect.bottom() - 5);
+			painter->fillRect(QRect(rect.left(), rect.bottom(), rect.width(), 1), border);
 		}
 	} else {
 		painter->fillRect(rect, fill);
@@ -411,13 +412,15 @@ void NoxTabStyle::drawOwn(const QStyleOptionTab* tab, QPainter* painter, const N
 	}
 	painter->restore();
 
-	// The icon, centered on the height; then the caption, and room for the close button when the strip has one.
+	// The icon, centered on the height; then the caption, and room for the close button when the strip has one. In a language that
+	// is written from right to left all of it is the other way around.
+	const auto placed = [tab](const QRect& where) { return visualRect(tab->direction, tab->rect, where); };
 	const int inset = margin + (config.buttons ? 1 : 0);
 	QRect inner = tab->rect.adjusted(inset, 1, -inset, -1);
 	const qreal ratio = painter->device()->devicePixelRatioF();
 	if(!tab->icon.isNull()) {
 		const auto pixmap = tab->icon.pixmap(QSize(buttonSize, buttonSize), ratio, enabled ? QIcon::Normal : QIcon::Disabled);
-		painter->drawPixmap(QRect(inner.left(), inner.top() + (inner.height() - buttonSize) / 2, buttonSize, buttonSize), pixmap);
+		painter->drawPixmap(placed(QRect(inner.left(), inner.top() + (inner.height() - buttonSize) / 2, buttonSize, buttonSize)), pixmap);
 		inner.setLeft(inner.left() + buttonSize + margin);
 	}
 	QRect captionRoom = inner;
@@ -442,10 +445,10 @@ void NoxTabStyle::drawOwn(const QStyleOptionTab* tab, QPainter* painter, const N
 	const QRect textRect(area.left() + std::max(0, (area.width() - width) / 2), area.top(), width, area.height());
 	painter->setFont(font);
 	painter->setPen(text);
-	painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, metrics.elidedText(caption, Qt::ElideRight, width));
+	painter->drawText(placed(textRect), Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, metrics.elidedText(caption, Qt::ElideRight, width));
 
 	if(bar->hasCloseButton(index)) {
-		const QRect button = NoxTabBar::closeRectOn(tab->rect, config.buttons);
+		const QRect button = NoxTabBar::closeRectOn(tab->rect, config.buttons, tab->direction);
 		const bool hot = enabled && bar->closeHot(index);
 		const bool pushed = hot && bar->closePushed(index);
 		const auto icon = resIcon("Exit");

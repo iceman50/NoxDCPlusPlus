@@ -13,6 +13,7 @@
 
 #include "Convert.h"
 #include "Icons.h"
+#include "MenuTitle.h"
 #include "plugins/PluginUiQt.h"
 
 #include <dcpp/plugins/PluginManager.h>
@@ -81,6 +82,7 @@ details(nullptr)
 		cur->setSpacing(6);
 
 		plugins = new Table({ tr("Plugin"), tr("Status") }, this);
+		plugins->setAccessibleName(tr("Installed Plugins"));
 		plugins->setObjectName(QStringLiteral("plugins"));
 		plugins->setSelectionMode(QAbstractItemView::SingleSelection);
 		plugins->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -244,9 +246,7 @@ void PluginPage::handleContextMenu(const QPoint& position) {
 	const auto state = selected ? PluginManager::getInstance()->getPlugin(ss(sel())) : PluginInfo { };
 
 	QMenu menu(this);
-	auto title = menu.addAction(resIcon("Plugins"), tr("Plugins"));
-	title->setEnabled(false);
-	menu.addSeparator();
+	setMenuTitle(&menu, resIcon("Plugins"), tr("Plugins"));
 	menu.addAction(tr("&Add"), this, [this] { handleAddPlugin(); });
 	menu.addSeparator();
 	menu.addAction(tr("&Settings..."), this, [this] { handlePluginSettings(); })->setEnabled(selected && !state.settings.empty());

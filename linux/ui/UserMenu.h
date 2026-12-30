@@ -28,8 +28,8 @@ struct UserMenuActions {
 	std::function<void (const QStringList&)> mention;
 };
 
-/** The text of everything known of a user, one fact to a line (what the tooltip and "Copy all" give). */
-QString userInfoText(const UserRow& user);
+/** What is known of a user, one fact to a line: for the tool tip (long lines are cut) or, with the CID, for copying. */
+QString userInfoText(const UserRow& user, bool forTip);
 
 /** Makes the menu; the caller shows it (QMenu::exec) and deletes it. `hub` is the address of the hub the users are
 seen in. */

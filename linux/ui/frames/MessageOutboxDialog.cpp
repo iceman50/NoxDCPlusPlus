@@ -74,21 +74,24 @@ MessageOutboxDialog::MessageOutboxDialog(QWidget* parent) : QDialog(parent) {
 	});
 	layout->addWidget(enable);
 
-	auto* info = new QLabel(tr("Messages are stored as local text. NMDC uses nickname and hub."), this);
+	auto* info = new QLabel(tr("Messages are stored as local text. Limits and expiry: View > Experimental > Other. NMDC uses nickname and hub."), this);
 	info->setWordWrap(true);
 	layout->addWidget(info);
 	statusLabel = new QLabel(this);
+	statusLabel->setTextFormat(Qt::PlainText);
 	statusLabel->setObjectName(QStringLiteral("outboxStatus"));
 	statusLabel->setWordWrap(true);
 	layout->addWidget(statusLabel);
 
 	list = new QTableWidget(0, ColumnCount, this);
+	list->setAccessibleName(tr("Messages"));
 	list->setObjectName(QStringLiteral("outboxList"));
 	list->setHorizontalHeaderLabels({ tr("Status"), tr("Recipient"), tr("Original hub"), tr("Route"), tr("Created"), tr("Message") });
 	list->setSelectionBehavior(QAbstractItemView::SelectRows);
 	list->setSelectionMode(QAbstractItemView::SingleSelection);
 	list->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	list->verticalHeader()->hide();
+	list->verticalHeader()->setDefaultSectionSize(list->fontMetrics().height() + 6);
 	list->setShowGrid(false);
 	list->horizontalHeader()->setStretchLastSection(true);
 	list->setColumnWidth(Status, 180);
@@ -104,6 +107,7 @@ MessageOutboxDialog::MessageOutboxDialog(QWidget* parent) : QDialog(parent) {
 	layout->addWidget(list, 1);
 
 	previewBox = new QPlainTextEdit(this);
+	previewBox->setAccessibleName(tr("Message"));
 	previewBox->setObjectName(QStringLiteral("outboxPreview"));
 	previewBox->setReadOnly(true);
 	previewBox->setFixedHeight(85);

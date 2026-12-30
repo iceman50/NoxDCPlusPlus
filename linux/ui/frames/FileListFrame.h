@@ -43,6 +43,9 @@ class QWidget;
 
 namespace nox {
 
+class StatusCell;
+class StatusMessage;
+
 class FileListDirModel;
 class FileListFilesModel;
 class FileListFilesProxy;
@@ -180,12 +183,12 @@ private:
 	FileListFilesModel* filesModel;
 	FileListFilesProxy* proxy;
 	QCheckBox* showTree;
-	QLabel* messageLabel;
-	QLabel* speedLabel;
-	QLabel* totalFilesLabel;
-	QLabel* totalSizeLabel;
-	QLabel* chosenFilesLabel;
-	QLabel* chosenSizeLabel;
+	StatusMessage* messageLabel;
+	StatusCell* speedLabel;
+	StatusCell* totalFilesLabel;
+	StatusCell* totalSizeLabel;
+	StatusCell* chosenFilesLabel;
+	StatusCell* chosenSizeLabel;
 	QTimer* refresh;
 	std::unique_ptr<Data> data;
 };

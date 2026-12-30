@@ -47,7 +47,7 @@ Q_SIGNALS:
 protected:
 	void setTitle(const QString& text);
 	void setIcon(const QIcon& icon) { iconValue = icon; }
-	void setHelpId(const char* id) { help = id; }
+	void setHelpId(const char* id);
 	void markDirty(int boldSetting) { Q_EMIT dirty(boldSetting); }
 
 private:

@@ -15,6 +15,7 @@
 #include "Dialogs.h"
 #include "HashProgressDialog.h"
 #include "HelpViewer.h"
+#include "Names.h"
 #include "SearchTypesPage.h"
 #include "SettingsDialog.h"
 #include "SettingsPage.h"
@@ -26,6 +27,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -34,7 +36,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLineEdit>
+#include <QNetworkInterface>
 #include <QPixmap>
+#include <QScreen>
 #include <QTextBrowser>
 #include <QTimer>
 #include <QTreeWidget>
@@ -243,9 +247,46 @@ static QJsonArray runInteractionSmoke(QWidget* parent, int& failed) {
 		note("logs-edit", edits.size() >= 3 && edits[2]->text() == QStringLiteral("mychat") && edits[2]->isEnabled());
 	}
 
+	// Connectivity: an IPv4 and an IPv6 address to bind to are chosen from what this computer has; Qt is asked for them too
+	const auto addresses = [](bool v6) {
+		QStringList found;
+		for(const auto& device : QNetworkInterface::allInterfaces()) {
+			if(!device.flags().testFlag(QNetworkInterface::IsUp) || device.flags().testFlag(QNetworkInterface::IsLoopBack)) {
+				continue;
+			}
+			for(const auto& entry : device.addressEntries()) {
+				if(entry.ip().protocol() == (v6 ? QAbstractSocket::IPv6Protocol : QAbstractSocket::IPv4Protocol)) {
+					found << device.name() + QStringLiteral(" - ") + entry.ip().toString();
+				}
+			}
+		}
+		found.sort();
+		return found;
+	};
+	QString chosen[2];
+	if(auto page = pageNamed("ConnectivityManualPage")) {
+		for(const bool v6 : { false, true }) {
+			auto* box = page->findChild<QComboBox*>(v6 ? QStringLiteral("bind6") : QStringLiteral("bind4"));
+			QStringList offered;
+			for(int i = 1; box && i < box->count(); ++i) {
+				offered << box->itemText(i);
+			}
+			offered.sort();
+			const auto expected = addresses(v6);
+			note(v6 ? "bind-addresses-6" : "bind-addresses-4", box && box->itemText(0) == QStringLiteral("Default") && offered == expected,
+				offered.join(QLatin1Char('|')) + QStringLiteral(" / ") + expected.join(QLatin1Char('|')));
+			if(box && box->count() > 1) {
+				box->setCurrentIndex(box->count() - 1);
+				chosen[v6 ? 1 : 0] = box->currentText().section(QStringLiteral(" - "), -1);
+			}
+		}
+	}
+
 	dialog.accept();
 
 	auto settings = SettingsManager::getInstance();
+	note("bind-addresses-saved", settings->get(SettingsManager::BIND_ADDRESS) == chosen[0].toStdString() && settings->get(SettingsManager::BIND_ADDRESS6) == chosen[1].toStdString(),
+		chosen[0] + QLatin1Char('|') + chosen[1]);
 	note("notifications-saved", settings->get(SettingsManager::SOUND_FINISHED_DL) == "beep" && settings->get(SettingsManager::BALLOON_FINISHED_FL) == SettingsManager::BALLOON_ALWAYS,
 		QString::fromStdString(settings->get(SettingsManager::SOUND_FINISHED_DL)));
 	note("logs-saved", settings->get(SettingsManager::LOG_MAIN_CHAT) && LogManager::getInstance()->getSetting(LogManager::CHAT, LogManager::FILE) == "mychat.log" &&
@@ -258,6 +299,7 @@ static QJsonArray runInteractionSmoke(QWidget* parent, int& failed) {
 int runSettingsSmoke(QWidget* parent, const QString& folder) {
 	QDir().mkpath(folder);
 
+	NameWatcher names;
 	SettingsDialog dialog(parent);
 	dialog.show();
 	QCoreApplication::processEvents();
@@ -334,6 +376,25 @@ int runSettingsSmoke(QWidget* parent, const QString& folder) {
 		entry["pageHelp"] = page->pageHelp();
 		entry["pageHeight"] = page->height();
 		entry["pageMinimumHeight"] = page->minimumSizeHint().height();
+		// The dialog is as wide as the page needs (within the screen), so that nothing has to be scrolled to the side.
+		QCoreApplication::processEvents();
+		entry["pageMinimumWidth"] = page->minimumSizeHint().width();
+		entry["dialogWidth"] = dialog.width();
+		entry["scrollsSideways"] = dialog.pageScrollsSideways();
+		if(dialog.pageScrollsSideways() && dialog.width() < dialog.screen()->availableGeometry().width()) {
+			++failed;
+		}
+		// A box for a number shows the five digits of a port whole, whatever the font is.
+		int narrow = 0;
+		for(auto* box : page->findChildren<QLineEdit*>()) {
+			if(box->minimumWidth() == box->maximumWidth() && box->width() < box->fontMetrics().horizontalAdvance(QStringLiteral("65535")) + 10) {
+				++narrow;
+			}
+		}
+		entry["narrowBoxes"] = narrow;
+		if(narrow > 0) {
+			++failed;
+		}
 		pages.append(entry);
 
 		const auto path = QDir(folder).filePath(QStringLiteral("qt-%1.png").arg(i, 2, 10, QLatin1Char('0')));
@@ -373,6 +434,28 @@ int runSettingsSmoke(QWidget* parent, const QString& folder) {
 
 	report["tree"] = QJsonArray::fromStringList(dialog.treeTitles());
 	report["pages"] = pages;
+	// A screen reader has a name for each control of the pages and their dialogs.
+	report["namedControls"] = names.looked();
+	report["nameless"] = QJsonArray::fromStringList(names.nameless());
+	if(!names.nameless().isEmpty()) {
+		++failed;
+	}
+	// And each dialog can be made small enough for a small screen.
+	report["tooLarge"] = QJsonArray::fromStringList(names.tooLarge());
+	if(!names.tooLarge().isEmpty()) {
+		++failed;
+	}
+	// The languages that can be chosen (the page of the Appearance settings).
+	for(const auto* box : dialog.findChildren<QComboBox*>()) {
+		if(box->property("noxHelp").toString() == QStringLiteral("IDH_SETTINGS_APPEARANCE_LANGUAGE")) {
+			QJsonArray languages;
+			for(int i = 0; i < box->count(); ++i) {
+				languages.append(box->itemText(i));
+			}
+			report["languages"] = languages;
+			report["language"] = box->currentText();
+		}
+	}
 	report["failed"] = failed;
 	report["size"] = QJsonArray { dialog.width(), dialog.height() };
 

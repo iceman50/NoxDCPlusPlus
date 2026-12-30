@@ -194,6 +194,16 @@ file(ARCHIVE_CREATE OUTPUT "${CMAKE_BINARY_DIR}/changelog.gz" PATHS "${NOX_ROOT}
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NOX_ROOT}/changelog-bfe.txt")
 install(FILES "${NOX_ROOT}/COPYING.TXT" DESTINATION "${NOX_DOCDIR}" RENAME copyright)
 install(FILES "${NOX_ROOT}/ThirdPartyLicenses.txt" DESTINATION "${NOX_DOCDIR}")
+# The translations of the Windows program and of the core, for both programs, there as well.
+file(GLOB catalog_sources CONFIGURE_DEPENDS "${NOX_ROOT}/win32/po/*.po" "${NOX_ROOT}/dcpp/po/*.po")
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/catalogs.stamp"
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen-catalogs.py" "${CMAKE_BINARY_DIR}/share/noxdcpp/locale" "${NOX_ROOT}"
+    COMMAND "${CMAKE_COMMAND}" -E touch "${CMAKE_BINARY_DIR}/catalogs.stamp"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen-catalogs.py" ${catalog_sources}
+    COMMENT "Making the translations from win32/po and dcpp/po")
+add_custom_target(nox_catalogs ALL DEPENDS "${CMAKE_BINARY_DIR}/catalogs.stamp")
+add_dependencies(noxdcppd nox_catalogs)
+
 install(FILES "${CMAKE_BINARY_DIR}/changelog.gz" DESTINATION "${NOX_DOCDIR}")
 
 # --- tests ----------------------------------------------------------------------------------------
@@ -208,6 +218,7 @@ if(NOX_TESTS)
     target_compile_options(nox_gtest PRIVATE -w)
     target_include_directories(nox_gtest PUBLIC "${tests_dir}/googletest/include" "${tests_dir}/support"
         PRIVATE "${tests_dir}/googletest")
+install(DIRECTORY "${CMAKE_BINARY_DIR}/share/noxdcpp/locale" DESTINATION "${CMAKE_INSTALL_DATADIR}/noxdcpp")
     target_link_libraries(nox_gtest PUBLIC Threads::Threads)
 
     set(opt_in_list "${tests_dir}/dcpp/opt-in.txt")

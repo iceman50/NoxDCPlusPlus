@@ -48,6 +48,7 @@ ExperimentalTab::ExperimentalTab(const QString& title, LiveSettings& live, QWidg
 	scroll = new QScrollArea(this);
 	scroll->setWidgetResizable(true);
 	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setFocusPolicy(Qt::NoFocus);   // (the Tab key goes from field to field)
 	outer->addWidget(scroll);
 
 	body = new QWidget;
@@ -78,8 +79,8 @@ QGroupBox* ExperimentalTab::addGroup(Column column, const QString& title, const 
 	auto* grid = new QGridLayout(group);
 	grid->setColumnStretch(1, 0);
 	grid->setColumnStretch(3, 1);
-	grid->setHorizontalSpacing(8);
-	grid->setVerticalSpacing(6);
+	// The same both ways: a row of its own in the grid takes its spacing from it only then.
+	grid->setSpacing(6);
 	group->setProperty("nextRow", 0);
 	if(helpId) {
 		setHelp(group, helpId);

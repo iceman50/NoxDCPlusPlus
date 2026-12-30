@@ -49,6 +49,8 @@ Q_SIGNALS:
 	void returnPressed();
 	/** The user changed the text (typed, pasted, deleted), as against setText() and clear(). */
 	void textEdited(const QString& text);
+	/** Page Up or Page Down was pressed: the chat above the box turns a page. */
+	void pageRequested(bool up);
 	/** Tab was pressed with something typed (Shift+Tab: `backwards`); the window completes a nick. */
 	void completionRequested(bool backwards);
 
@@ -62,6 +64,8 @@ private:
 	int heightFor(int lines) const;
 	/** Walks one step through what was sent (up: older), as the arrow keys do. */
 	void walkHistory(bool older);
+	/** Goes to the first message that is remembered, or back to what was being typed (Home and End). */
+	void jumpHistory(bool oldest);
 
 	QStringList history;
 	/** Where in the history the box is: -1 for what is being typed. */

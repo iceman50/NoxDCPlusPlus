@@ -12,6 +12,7 @@
 #include "ADLSProperties.h"
 #include "Convert.h"
 #include "Core.h"
+#include "MenuTitle.h"
 #include "TableState.h"
 #include "settings/HelpViewer.h"
 #include "settings/Icons.h"
@@ -46,7 +47,10 @@ ADLSearchFrame::ADLSearchFrame(QWidget* parent) : Frame(QString::fromLatin1(id),
 	setHelpId("IDH_ADL_SEARCH");
 
 	auto* layout = new QVBoxLayout(this);
+	layout->setContentsMargins(4, 4, 4, 4);
+	layout->setSpacing(4);
 	items = new QTreeWidget(this);
+	items->setAccessibleName(tr("Automatic Directory Listing Search"));
 	items->setObjectName(QStringLiteral("adlSearches"));
 	items->setColumnCount(ColumnCount);
 	items->setHeaderLabels({ tr("Enabled / Search String"), tr("Regular Expression"), tr("Source Type"), tr("Destination Directory"), tr("Min Size"), tr("Max Size") });
@@ -266,7 +270,7 @@ bool ADLSearchFrame::eventFilter(QObject* watched, QEvent* event) {
 void ADLSearchFrame::contextMenu(const QPoint& at) {
 	const int count = selectedRows().size();
 	QMenu menu(this);
-	menu.addSection(count == 0 ? title() : count == 1 ? items->selectedItems().front()->text(Active) : tr("%1 items").arg(count));
+	setMenuTitle(&menu, icon(), count == 0 ? title() : count == 1 ? items->selectedItems().front()->text(Active) : tr("%1 items").arg(count));
 	menu.addAction(tr("&New..."), this, [this] { add(); });
 	menu.addAction(tr("&Properties"), this, [this] { properties(); })->setEnabled(count > 0);
 	menu.addAction(tr("&Remove"), this, [this] { removeSelected(); })->setEnabled(count > 0);

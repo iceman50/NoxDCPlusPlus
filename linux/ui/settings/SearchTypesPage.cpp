@@ -137,6 +137,7 @@ modify(nullptr)
 	cur->setSpacing(6);
 
 	types = new Table({ tr("Search type"), tr("Predefined"), tr("Extensions") }, this);
+	types->setAccessibleName(tr("Search types"));
 	types->setSelectionMode(QAbstractItemView::SingleSelection);
 	types->setColumnWidth(0, 110);
 	types->setColumnWidth(1, 70);

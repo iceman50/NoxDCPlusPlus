@@ -49,6 +49,8 @@ public:
 	/** The ids of all the buttons there are. */
 	QStringList buttons() const;
 	QAction* buttonAction(const QString& id) const;
+	/** The help of a button (IDH_...). */
+	void setButtonHelp(const QString& id, const char* help);
 	void setButtonChecked(const QString& id, bool checked);
 	bool isButtonChecked(const QString& id) const;
 

@@ -19,6 +19,7 @@
 #include "ExperimentalFrame.h"
 
 #include "Convert.h"
+#include "StatusRow.h"
 #include "experimental/ExperimentalTab.h"
 #include "experimental/EmoticonsTab.h"
 #include "experimental/ExperimentalTabs.h"
@@ -73,8 +74,8 @@ ExperimentalFrame::ExperimentalFrame(QWidget* parent) :
 	setHelpId("IDH_EXPERIMENTALPAGE");
 
 	auto* layout = new QVBoxLayout(this);
-	layout->setContentsMargins(4, 4, 4, 4);
-	layout->setSpacing(6);
+	layout->setContentsMargins(4, 4, 4, 2);
+	layout->setSpacing(4);
 
 	tabs = new QTabWidget(this);
 	setHelp(tabs, "IDH_EXPERIMENTALPAGE");
@@ -109,7 +110,11 @@ ExperimentalFrame::ExperimentalFrame(QWidget* parent) :
 	layout->addWidget(help);
 	showHelp(QStringLiteral("IDH_EXPERIMENTALPAGE"));
 
-	status = tr("Changes apply at once and are saved automatically.");
+	// Whether a change was saved, in the row at the bottom.
+	auto* row = new StatusRow(this);
+	status = row->message();
+	status->setText(tr("Changes apply at once and are saved automatically."));
+	layout->addWidget(row);
 
 	saveTimer = new QTimer(this);
 	saveTimer->setSingleShot(true);
@@ -210,9 +215,9 @@ bool ExperimentalFrame::eventFilter(QObject* watched, QEvent* event) {
 void ExperimentalFrame::showHelp(const QString& helpId) {
 	const auto text = helpText(helpId);
 	if(text.isEmpty()) {
-		// as in the Windows window, an option without help leaves the box empty
-		if(!help->toPlainText().isEmpty()) {
-			help->clear();
+		const auto none = tr("No help information available");
+		if(help->toPlainText() != none) {
+			help->setPlainText(none);
 		}
 	} else if(help->property("helpId").toString() != helpId) {
 		help->setHtml(text);
@@ -335,8 +340,11 @@ void ExperimentalFrame::saveNow() {
 	}
 	savePending = false;
 	SettingsManager::getInstance()->save();
-	status = tr("Changes apply at once; saved at %1").arg(qs(dcpp::Util::getShortTimeString()));
-	Q_EMIT statusMessage(status);
+	status->setText(tr("Changes apply at once; saved at %1").arg(qs(dcpp::Util::getShortTimeString())));
+}
+
+QString ExperimentalFrame::statusText() const {
+	return status->text();
 }
 
 }

@@ -55,6 +55,7 @@ public:
 	explicit Browser(QWidget* parent) : QTextBrowser(parent) {
 		// the links are looked at here: a page of the help is shown, a web page is handed to the browser
 		setOpenLinks(false);
+		setAccessibleName(QObject::tr("Help"));
 		connect(this, &QTextBrowser::anchorClicked, this, [this](const QUrl& url) {
 			if(url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https")) {
 				QDesktopServices::openUrl(url);

@@ -22,6 +22,8 @@
 #include <dcpp/user/OnlineUser.h>
 #include <dcpp/user/User.h>
 #include <dcpp/user/UserMatchManager.h>
+#include <dcpp/util/Util.h>
+#include <dcpp/util/text/Text.h>
 
 namespace nox {
 namespace useractions {
@@ -53,6 +55,15 @@ UserState state(const QString& cidText, const QString& hubText) {
 		result.ignored = online->getIdentity().noChat();
 	}
 	return result;
+}
+
+QString nicks(const QString& cid) {
+	return qs(Text::toDisplayName(Util::toString(ClientManager::getInstance()->getNicks(CID(ss(cid))))));
+}
+
+QString hubNames(const QString& cid) {
+	const auto names = ClientManager::getInstance()->getHubNames(CID(ss(cid)));
+	return names.empty() ? QCoreApplication::translate("nox::useractions", "Offline") : qs(Text::toDisplayName(Util::toString(names)));
 }
 
 void setFavorite(const QString& cid, bool favorite) {

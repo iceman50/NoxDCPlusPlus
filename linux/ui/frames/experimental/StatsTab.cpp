@@ -147,6 +147,7 @@ void StatsTab::build() {
 		// Two lines high already (a long message goes on the second), so nothing moves or is cut off when the first
 		// message appears.
 		editorStatus = new QLabel(QStringLiteral(" \n "), group);
+		editorStatus->setTextFormat(Qt::PlainText);
 		editorStatus->setWordWrap(true);
 		setHelp(editorStatus, editorHelp);
 		grid->addWidget(editorStatus, nextRow(group), 0, 1, 4);
@@ -163,6 +164,7 @@ void StatsTab::build() {
 		grid->addWidget(preview, nextRow(group), 0, 1, 4);
 		grid->setRowStretch(grid->rowCount() - 1, 1);
 		previewStatus = new QLabel(QStringLiteral(" \n "), group);
+		previewStatus->setTextFormat(Qt::PlainText);
 		previewStatus->setWordWrap(true);
 		setHelp(previewStatus, previewHelp);
 		grid->addWidget(previewStatus, nextRow(group), 0, 1, 4);

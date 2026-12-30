@@ -54,6 +54,7 @@ remove(nullptr)
 	cur->setRowStretch(0, 1);
 
 	directories = new Table({ tr("Favorite name"), tr("Directory") }, this);
+	directories->setAccessibleName(tr("Favorite download directories"));
 	directories->setColumnWidth(0, 100);
 	directories->installEventFilter(this);
 	cur->addWidget(directories, 0, 0, 1, 3);

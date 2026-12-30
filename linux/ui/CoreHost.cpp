@@ -11,6 +11,8 @@
 
 #include "Core.h"
 #include "Convert.h"
+#include "CrashLog.h"
+#include "Language.h"
 #include "plugins/PluginUiQt.h"
 #include "../common/HostUtil.h"
 
@@ -95,6 +97,9 @@ bool CoreHost::start(const CoreOptions& options, QString& error,
 	if(!options.downloads.isEmpty()) {
 		paths[Util::PATH_DOWNLOADS] = withSlash(ss(options.downloads));
 	}
+	if(const auto languages = languageFolder(); !languages.empty()) {
+		paths[Util::PATH_LOCALE] = languages;
+	}
 	Util::initialize(paths);
 	configDir = Util::getPath(Util::PATH_USER_CONFIG);
 	config = qs(configDir);
@@ -114,6 +119,8 @@ bool CoreHost::start(const CoreOptions& options, QString& error,
 		lock.reset();
 		return false;
 	}
+
+	crashlog::install(qs(Util::getPath(Util::PATH_USER_LOCAL)) + QStringLiteral("CrashLog.txt"));
 
 	if(options.beforeLoad && !options.beforeLoad(qs(Util::getPath(Util::PATH_USER_CONFIG)), qs(Util::getPath(Util::PATH_USER_LOCAL)))) {
 		lock.reset();
@@ -138,6 +145,9 @@ bool CoreHost::start(const CoreOptions& options, QString& error,
 		settings->setDefault(SettingsManager::SYSTEM_LOG_WARNING_COLOR, rgb(196, 112, 0));
 		settings->setDefault(SettingsManager::SYSTEM_LOG_ERROR_COLOR, rgb(204, 32, 32));
 		settings->setDefault(SettingsManager::SYSTEM_LOG_AREA_COLOR, rgb(96, 96, 160));
+		// Which program opens a link is the user's choice on this desktop: nothing is taken over before the settings say so.
+		settings->setDefault(SettingsManager::MAGNET_REGISTER, false);
+		settings->setDefault(SettingsManager::DCEXT_REGISTER, false);
 	}
 	log = std::make_unique<Log>(this);
 	LogManager::getInstance()->addListener(log.get());

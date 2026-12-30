@@ -27,7 +27,19 @@ user with the bot's mark on it), and over it the marks for a user nobody can con
 an operator. */
 QIcon userIcon(bool bot, bool away, bool noConnect, bool noSlot, bool op);
 
+/** The icon of the window of a hub, made as the Windows program makes it: the hub that is not connected, or the one that is
+with the mark of what the user is there (`rank`: 0 for nothing special, 1 for registered, 2 for an operator). */
+QIcon hubIcon(bool connected, int rank);
+
 /** The flag of a country (res/flags/XX.ico) by its two-letter code; an empty icon for a code without one. */
 QIcon flagIcon(const QString& code);
+
+/** The icon of a file in a list, by its name: the one the desktop has for this type of file (its icon theme) when the
+setting "Use system icons" is on and it has one, else the program's. */
+QIcon fileIcon(const QString& name);
+
+/** The icon of a folder in a list, from the desktop too with that setting. One that is not complete (what it holds is not
+known yet) has a mark on it. */
+QIcon directoryIcon(bool complete = true);
 
 }

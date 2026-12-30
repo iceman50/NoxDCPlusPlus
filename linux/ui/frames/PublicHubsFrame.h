@@ -17,13 +17,15 @@
 #include <QVector>
 
 class QComboBox;
-class QLabel;
 class QPlainTextEdit;
 class QPushButton;
 class QSortFilterProxyModel;
 class QTreeView;
 
 namespace nox {
+
+class StatusCell;
+class StatusMessage;
 
 class FavoriteEvents;
 class ListFilter;
@@ -70,7 +72,8 @@ private:
 	QComboBox* lists;
 	QPushButton *configureButton, *refreshButton;
 	QWidget* listsBox;
-	QLabel *statusLabel, *hubsLabel, *usersLabel;
+	StatusMessage* statusLabel;
+	StatusCell *hubsLabel, *usersLabel;
 	bool downloading = false;
 };
 

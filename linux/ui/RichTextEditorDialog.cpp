@@ -12,6 +12,7 @@
 
 #include "ChatInput.h"
 #include "ChatView.h"
+#include "theme/Appearance.h"
 #include "Convert.h"
 
 #include <QDragEnterEvent>
@@ -119,6 +120,7 @@ RichTextEditorDialog::RichTextEditorDialog(QWidget* parent, const QString& hubUr
 	layout->addWidget(new QLabel(tr("Markdown source"), this));
 
 	source = new QPlainTextEdit(this);
+	source->setAccessibleName(tr("Markdown source"));
 	source->setObjectName(QStringLiteral("source"));
 	source->setTabChangesFocus(true);
 	source->setMinimumHeight(120);
@@ -185,7 +187,9 @@ RichTextEditorDialog::RichTextEditorDialog(QWidget* parent, const QString& hubUr
 
 	layout->addWidget(new QLabel(tr("Live preview"), this));
 	preview = new ChatView(this);
+	preview->setAccessibleName(tr("Live preview"));
 	preview->setObjectName(QStringLiteral("preview"));
+	preview->setPalette(Appearance::instance().contentPalette());
 	preview->setHub(hubUrl);
 	preview->setMinimumHeight(120);
 	layout->addWidget(preview, 1);
@@ -491,11 +495,12 @@ void RichTextEditorDialog::prepareAttachments(const QStringList& paths, const st
 		const QPointer<RichTextEditorDialog> self(this);
 		const auto id = dcpp::ShareManager::getInstance()->prepareChatAttachment(ss(paths[static_cast<int>(index)]), data->hubUrl, data->recipient(),
 			[alive, self, batch, index](dcpp::ShareManager::ChatAttachmentResult done) mutable {
-				// Maybe on the thread that hashes the file: the answer is taken on the dialog's.
-				if(!alive->load() || !self) {
+				// Maybe on the thread that hashes the file, while the dialog may be going: the program takes the answer to its own
+				// thread, where the dialog is looked for.
+				if(!alive->load()) {
 					return;
 				}
-				QMetaObject::invokeMethod(self.data(), [alive, self, batch, index, done = std::move(done)]() mutable {
+				QMetaObject::invokeMethod(QCoreApplication::instance(), [alive, self, batch, index, done = std::move(done)]() mutable {
 					if(!alive->load() || !self) {
 						return;
 					}

@@ -9,6 +9,9 @@
 
 #include "MainToolBar.h"
 
+#include "settings/HelpViewer.h"
+#include "settings/SettingsPage.h"
+
 #include <QAction>
 #include <QApplication>
 #include <QContextMenuEvent>
@@ -40,11 +43,14 @@ public:
 	{
 		setWindowTitle(tr("Customize the toolbar"));
 		setObjectName(QStringLiteral("customizeToolbar"));
+		setHelp(this, "IDH_CUSTOMIZE_TB");
 
 		left = new QListWidget(this);
+		left->setAccessibleName(tr("Available buttons"));
 		left->setObjectName(QStringLiteral("available"));
 		left->setSelectionMode(QAbstractItemView::SingleSelection);
 		right = new QListWidget(this);
+		right->setAccessibleName(tr("Buttons on the toolbar"));
 		right->setObjectName(QStringLiteral("chosen"));
 		right->setSelectionMode(QAbstractItemView::SingleSelection);
 
@@ -54,9 +60,9 @@ public:
 		remove->setObjectName(QStringLiteral("removeButton"));
 		auto* separator = new QPushButton(tr("Add a &separator"), this);
 		separator->setObjectName(QStringLiteral("separatorButton"));
-		auto* up = new QPushButton(tr("Move &up"), this);
+		auto* up = new QPushButton(tr("Move &Up"), this);
 		up->setObjectName(QStringLiteral("upButton"));
-		auto* down = new QPushButton(tr("Move &down"), this);
+		auto* down = new QPushButton(tr("Move &Down"), this);
 		down->setObjectName(QStringLiteral("downButton"));
 		auto* reset = new QPushButton(tr("Re&set"), this);
 		reset->setObjectName(QStringLiteral("resetButton"));
@@ -93,7 +99,8 @@ public:
 		lists->addLayout(middle);
 		lists->addLayout(rightColumn);
 
-		auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+		auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Help, this);
+		connect(buttons, &QDialogButtonBox::helpRequested, this, [this] { showHelp(this, QStringLiteral("IDH_CUSTOMIZE_TB")); });
 		connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
 		connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
@@ -255,6 +262,12 @@ const MainToolBar::Button* MainToolBar::find(const QString& id) const {
 QAction* MainToolBar::buttonAction(const QString& id) const {
 	const auto* button = find(id);
 	return button ? button->action : nullptr;
+}
+
+void MainToolBar::setButtonHelp(const QString& id, const char* help) {
+	if(auto* action = buttonAction(id)) {
+		setHelp(action, help);
+	}
 }
 
 QStringList MainToolBar::buttons() const {

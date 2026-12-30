@@ -15,9 +15,12 @@
 #pragma once
 
 #include "HubTypes.h"
+#include "frames/ListFilter.h"
 
 #include <QAbstractTableModel>
 #include <QHash>
+#include <QIcon>
+#include <QSet>
 #include <QSortFilterProxyModel>
 #include <QVector>
 
@@ -56,10 +59,15 @@ public:
 
 	/** "1.50 GiB". */
 	static QString sizeText(qint64 bytes);
+	/** The icon of a user in the list. */
+	static QIcon iconOf(const UserRow& row);
 
 private:
 	void upsert(const UserRow& row);
-	void remove(const QString& cid);
+	/** Takes these users out. */
+	void remove(const QSet<QString>& cids);
+	/** The row of a user, or -1. */
+	int rowOf(const QString& cid) const;
 
 	QVector<UserRow> rows;
 	QHash<QString, int> byId;
@@ -68,15 +76,27 @@ private:
 };
 
 /** What the Windows program's user list does: the operators come before the other users when the list is sorted by
-nick (and the favorite users after them, when the setting says so), the hidden users are not shown, and the text
-of the filter box has to be in a column of the user. */
+nick (and the favorite users after them, when the setting says so), the hidden users are not shown, and a user has to
+pass the filter. */
 class UserProxy : public QSortFilterProxyModel {
+	Q_OBJECT
+
 public:
 	using QSortFilterProxyModel::QSortFilterProxyModel;
+
+	/** The filter the list follows from now on. */
+	void setFilter(ListFilter* filter);
+	/** The columns as the filter names them, and which of them are numbers. */
+	static QStringList filterColumns();
+	static QVector<bool> filterNumbers();
 
 protected:
 	bool lessThan(const QModelIndex& left, const QModelIndex& right) const override;
 	bool filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const override;
+
+private:
+	ListFilter* filter = nullptr;
+	ListFilter::Preparation preparation;
 };
 
 } // namespace nox

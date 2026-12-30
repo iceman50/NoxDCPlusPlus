@@ -37,31 +37,27 @@ QString joined(const QVector<UserRow>& users, const std::function<QString (const
 }
 } // namespace
 
-QString userInfoText(const UserRow& user) {
-	QStringList lines{ user.nick };
+QString userInfoText(const UserRow& user, bool forTip) {
+	QStringList lines{ user.cid.isEmpty() ? user.nick : useractions::nicks(user.cid) };
 	const auto add = [&lines](const QString& label, const QString& value) {
 		if(!value.isEmpty()) {
 			lines << label + QStringLiteral(": ") + value;
 		}
 	};
-	QStringList kinds;
-	if(user.self) {
-		kinds << Text::tr("you");
-	}
-	if(user.op) {
-		kinds << Text::tr("hub operator");
-	}
-	if(user.bot) {
-		kinds << Text::tr("bot");
-	}
-	if(user.away) {
-		kinds << Text::tr("away");
+	if(!user.cid.isEmpty()) {
+		add(Text::tr("Hubs"), useractions::hubNames(user.cid));
 	}
 	if(user.hidden) {
-		kinds << Text::tr("hidden");
+		lines << Text::tr("Hidden user");
 	}
-	if(!kinds.isEmpty()) {
-		lines << kinds.join(QStringLiteral(", "));
+	if(user.bot) {
+		lines << Text::tr("Bot");
+	}
+	if(user.op) {
+		lines << Text::tr("Hub operator");
+	}
+	if(user.away) {
+		lines << Text::tr("In away mode");
 	}
 	add(Text::tr("Shared"), UserModel::sizeText(user.shared));
 	add(Text::tr("Description"), user.description);
@@ -73,7 +69,16 @@ QString userInfoText(const UserRow& user) {
 	if(!user.slots.isEmpty()) {
 		add(Text::tr("Slots"), user.freeSlots.isEmpty() ? user.slots : user.freeSlots + QLatin1Char('/') + user.slots);
 	}
-	add(Text::tr("CID"), user.cid);
+	if(forTip) {
+		// As much of a line as the Windows program shows.
+		for(auto& line: lines) {
+			if(line.size() > 100) {
+				line = line.left(97) + QStringLiteral("...");
+			}
+		}
+	} else {
+		add(Text::tr("CID"), user.cid);
+	}
 	return lines.join(QLatin1Char('\n'));
 }
 
@@ -118,7 +123,7 @@ QMenu* makeUserMenu(QWidget* parent, const QString& hub, const QVector<UserRow>&
 		});
 	}
 	if(actions.privateMessage) {
-		auto* pm = menu->addAction(Text::tr("Send &private message"));
+		auto* pm = menu->addAction(Text::tr("&Send private message"));
 		pm->setEnabled(!anySelf && !first.cid.isEmpty());
 		QObject::connect(pm, &QAction::triggered, menu, [users, actions] {
 			for(const auto& user: users) {
@@ -129,7 +134,7 @@ QMenu* makeUserMenu(QWidget* parent, const QString& hub, const QVector<UserRow>&
 		});
 	}
 	if(actions.mention) {
-		auto* mention = menu->addAction(Text::tr("&Write the nick in the chat"));
+		auto* mention = menu->addAction(Text::tr("&Insert name in message"));
 		QObject::connect(mention, &QAction::triggered, menu, [users, actions] {
 			QStringList nicks;
 			for(const auto& user: users) {
@@ -151,7 +156,7 @@ QMenu* makeUserMenu(QWidget* parent, const QString& hub, const QVector<UserRow>&
 		{ Text::tr("CID"), [](const UserRow& u) { return u.cid; }, QStringLiteral("\n") },
 		{ Text::tr("Tag"), [](const UserRow& u) { return u.tag; }, QStringLiteral("\n") },
 		{ Text::tr("Description"), [](const UserRow& u) { return u.description; }, QStringLiteral("\n") },
-		{ Text::tr("Everything known"), [](const UserRow& u) { return userInfoText(u); }, QStringLiteral("\n\n") },
+		{ Text::tr("Everything known"), [](const UserRow& u) { return userInfoText(u, false); }, QStringLiteral("\n\n") },
 	};
 	for(const auto& part: parts) {
 		auto* action = copyMenu->addAction(part.label);
@@ -161,7 +166,7 @@ QMenu* makeUserMenu(QWidget* parent, const QString& hub, const QVector<UserRow>&
 
 	menu->addSeparator();
 
-	auto* favorite = menu->addAction(state.favorite ? Text::tr("Remove from the &favorite users") : Text::tr("Add to the &favorite users"));
+	auto* favorite = menu->addAction(state.favorite ? Text::tr("Remove From &Favorites") : Text::tr("Add To &Favorites"));
 	favorite->setEnabled(!anySelf && !first.cid.isEmpty());
 	QObject::connect(favorite, &QAction::triggered, menu, [users, state] {
 		for(const auto& user: users) {
@@ -171,7 +176,7 @@ QMenu* makeUserMenu(QWidget* parent, const QString& hub, const QVector<UserRow>&
 		}
 	});
 
-	auto* ignore = menu->addAction(state.ignored ? Text::tr("Stop &ignoring the chat") : Text::tr("&Ignore the chat"));
+	auto* ignore = menu->addAction(state.ignored ? Text::tr("Un-ig&nore chat") : Text::tr("Ig&nore chat"));
 	ignore->setEnabled(!anySelf && !first.cid.isEmpty() && state.online);
 	QObject::connect(ignore, &QAction::triggered, menu, [users, state, hub] {
 		for(const auto& user: users) {
@@ -191,7 +196,7 @@ QMenu* makeUserMenu(QWidget* parent, const QString& hub, const QVector<UserRow>&
 		}
 	});
 
-	auto* grant = menu->addAction(Text::tr("&Grant an extra slot"));
+	auto* grant = menu->addAction(Text::tr("Grant &extra slot"));
 	grant->setEnabled(!anySelf && !first.cid.isEmpty() && state.online);
 	QObject::connect(grant, &QAction::triggered, menu, [users, hub] {
 		for(const auto& user: users) {

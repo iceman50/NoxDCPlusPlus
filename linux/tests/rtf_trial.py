@@ -85,7 +85,7 @@ def run(root, label, url, *args, timeout=60):
     home = os.path.join(root, "home-" + label)
     os.makedirs(home)
     path = os.path.join(root, label + ".json")
-    env = dict(os.environ, HOME=home, QT_QPA_PLATFORM="offscreen")
+    env = dict(os.environ, HOME=home, LANGUAGE="en", QT_QPA_PLATFORM="offscreen")
     # NOX_SHOTS names a folder to keep a picture of each window in, for a look.
     shots = ["--smoke-shot", os.path.join(os.environ["NOX_SHOTS"], label + ".png")] if os.environ.get("NOX_SHOTS") else []
     done = subprocess.run([EXE, "--config", profile, "--passive", "--smoke-hub", url, "--smoke-users", "2", "--smoke-report", path,

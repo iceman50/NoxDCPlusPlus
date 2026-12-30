@@ -21,6 +21,7 @@
 #include "Core.h"
 #include "settings/HelpViewer.h"
 #include "settings/Icons.h"
+#include "settings/SettingsPage.h"
 
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
@@ -38,6 +39,11 @@ namespace nox {
 
 Frame::Frame(const QString& id, QWidget* parent) : QWidget(parent), id(id) {
 	// F1 is the main window's: it shows the help of the window in front (see helpId()).
+}
+
+void Frame::setHelpId(const char* id) {
+	help = id;
+	setHelp(this, id);
 }
 
 void Frame::setTitle(const QString& text) {

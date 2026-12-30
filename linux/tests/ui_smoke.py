@@ -104,10 +104,15 @@ def geoip_server(folder):
     return server, ca
 
 
+# The platform of Qt that the program runs on (--platform).
+platform = "offscreen"
+
+
 def run_ui(exe, profile, home, *args, timeout=60, env_extra=None):
     # NOX_SMOKE_TRACE makes a self-test say each check as it is made: when the program hangs, the end of its output
     # names the one it was at.
-    env = dict(os.environ, HOME=home, QT_QPA_PLATFORM="offscreen", NOX_SMOKE_TRACE="1", **(env_extra or {}))
+    # (The texts that are looked for are the English ones, whatever the language of the computer.)
+    env = dict(os.environ, HOME=home, LANGUAGE="en", QT_QPA_PLATFORM=platform, NOX_SMOKE_TRACE="1", **(env_extra or {}))
     try:
         return subprocess.run([exe, "--config", profile, "--nick", NICK, "--passive", *args], env=env, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as hung:
@@ -117,12 +122,16 @@ def run_ui(exe, profile, home, *args, timeout=60, env_extra=None):
 
 
 def main():
+    global platform
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ui", required=True, help="the nox-qt program")
     parser.add_argument("--keep", help="a folder to copy the pictures of the windows into")
     parser.add_argument("--plugin", help="the package of a plugin to install, use and remove (the SDK's example, packed by the build; "
                                          "default: test/hello.dcext2 of the build folder, next to bin/)")
+    parser.add_argument("--platform", default=platform, help="run on this platform of Qt instead of %(default)s: xcb or wayland, on a display that nobody "
+                                                             "works on (Xvfb, weston --backend=headless)")
     options = parser.parse_args()
+    platform = options.platform
     exe = os.path.abspath(options.ui)
     plugin = options.plugin or os.path.join(os.path.dirname(exe), "..", "test", "hello.dcext2")
     plugin = os.path.abspath(plugin) if os.path.exists(plugin) else ""
@@ -145,7 +154,7 @@ def main():
         checks.check(done.returncode == 0, "the self-test ends well", "exit %s: %s" % (done.returncode, done.stderr[-400:]))
         report = json.load(open(report_path, encoding="utf-8")) if os.path.exists(report_path) else {}
         checks.check(report.get("ok") is True, "the report says ok", report.get("why", "no report"))
-        checks.check(report.get("platform") == "offscreen", "ran on the offscreen platform", str(report.get("platform")))
+        checks.check(report.get("platform") == platform, "ran on the %s platform" % platform, str(report.get("platform")))
         checks.check(report.get("hubName") == "FakeHub", "the hub's name is the tab's title", str(report.get("hubName")))
         nicks = [u["nick"] for u in report.get("users", [])]
         checks.check("FakeBot" in nicks, "the hub's users are listed", str(nicks))
@@ -177,11 +186,11 @@ def main():
                      "the hub got our private message once, addressed to the user", str(hub.pms))
         checks.check(WELCOME_PM not in chat and PM_SAY not in chat, "the private messages are not in the chat of the hub", chat[-300:])
         actions = menu.get("actions", [])
-        for wanted in ("Send private message", "Copy", "Add to the favorite users", "Ignore the chat", "Grant an extra slot"):
+        for wanted in ("Send private message", "Copy", "Add To Favorites", "Ignore chat", "Grant extra slot"):
             checks.check(wanted in actions, "the menu of a user has: " + wanted, str(actions))
         checks.check(menu.get("copy", [])[:1] == ["Nick"] and menu.get("clipboard") == "FakeBot", "Copy > Nick puts the nick on the clipboard", str(menu.get("clipboard")))
-        checks.check(menu.get("favorite") == ["Add to the favorite users", "Remove from the favorite users"], "a favorite user can be added and removed again", str(menu.get("favorite")))
-        checks.check(menu.get("ignore") == ["Ignore the chat", "Stop ignoring the chat"], "a user can be ignored and un-ignored again", str(menu.get("ignore")))
+        checks.check(menu.get("favorite") == ["Add To Favorites", "Remove From Favorites"], "a favorite user can be added and removed again", str(menu.get("favorite")))
+        checks.check(menu.get("ignore") == ["Ignore chat", "Un-ignore chat"], "a user can be ignored and un-ignored again", str(menu.get("ignore")))
         checks.check(png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 8000, "the picture of the window is a real PNG", "%d bytes" % len(png))
         checks.check(os.path.exists(profile + "qt-ui.ini"), "the window's place is saved with the profile")
         settings = open(profile + "NoxDCPlusPlus.xml", encoding="utf-8").read() if os.path.exists(profile + "NoxDCPlusPlus.xml") else ""
@@ -200,7 +209,7 @@ def main():
         # 3. A second copy on the profile hands over its links and ends, and the first goes on; a copy with another
         # profile folder is not the one a link is for; SIGTERM closes the first as the close button does.
         hub.nicks.clear()
-        env = dict(os.environ, HOME=home, QT_QPA_PLATFORM="offscreen")
+        env = dict(os.environ, HOME=home, LANGUAGE="en", QT_QPA_PLATFORM=platform)
         first = subprocess.Popen([exe, "--config", profile, "--nick", NICK, "--passive"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             wait_for(lambda: len(hub.nicks) >= 1, 30, "the remembered hub to connect")
@@ -245,21 +254,48 @@ def main():
         done = run_ui(exe, profile, home, "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
         checks.check(done.returncode == 0, "the profile can be used again", "exit %s: %s" % (done.returncode, done.stderr[-200:]))
 
+        # 4a. A crash leaves CrashLog.txt in the profile, with the version and the stack, and the program ends by the signal as
+        # it would without it. (The signal is sent here; an error of the program's own does the same.)
+        hub.nicks.clear()
+        crashing = subprocess.Popen([exe, "--config", profile, "--nick", NICK, "--passive"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            wait_for(lambda: len(hub.nicks) >= 1, 30, "the hub to connect")
+            crashing.send_signal(signal.SIGSEGV)
+            _, said = crashing.communicate(timeout=20)
+        finally:
+            if crashing.poll() is None:
+                crashing.kill()
+                crashing.wait()
+        if "Sanitizer" in said:
+            checks.check(True, "the crash log is skipped: a program built with a sanitizer tells of a crash itself")
+        else:
+            crash_path = profile + "CrashLog.txt"
+            crash = open(crash_path, encoding="utf-8").read() if os.path.exists(crash_path) else ""
+            checks.check(crashing.returncode == -signal.SIGSEGV, "a crash ends the program by its signal", "exit %s" % crashing.returncode)
+            checks.check(re.match(r"NoxDC\+\+ has crashed on %s at \d\d:\d\d:\d\d\.\n" % time.strftime("%Y-%m-%d"), crash) is not None and "NoxDC++ version: " in crash
+                         and "Signal: 11 (Segmentation fault)\n" in crash and "\nSystem: " in crash and crash.endswith("Information about the crash has been written.\n"),
+                         "and CrashLog.txt says when, which version and which signal", crash[:600])
+            checks.check(re.search(r"^nox-qt\(main\+0x[0-9a-f]+\) \[0x[0-9a-f]+\]$", crash, re.M) is not None and "libQt6Core" in crash,
+                         "with the stack, where the functions of the program have their names", crash[-1500:])
+            checks.check(os.path.exists(crash_path) and os.stat(crash_path).st_mode & 0o777 == 0o600 and crash_path in said, "it is for the user alone, and the terminal says where it is", said[-300:])
+            done = run_ui(exe, profile, home, "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
+            checks.check(done.returncode == 0 and open(crash_path, encoding="utf-8").read() == crash, "the next start is a normal one, and the log stays", "exit %s: %s" % (done.returncode, done.stderr[-200:]))
+
         # 4b. --import brings the settings of DC++ over before the profile is read, and says what it copied; a folder
-        # without settings of DC++ is said so, and the program goes on.
+        # without settings of DC++ is said so, and the program goes on. (On a display it asks: here it answers for itself.)
         old_dc = os.path.join(root, "dc-old") + os.sep
         os.makedirs(old_dc)
         open(old_dc + "DCPlusPlus.xml", "w", encoding="utf-8", newline="").write(
             '<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n<DCPlusPlus><Settings><Description type="string">imported from dc++</Description></Settings></DCPlusPlus>\n')
         imported = os.path.join(root, "imported") + os.sep
-        done = run_ui(exe, imported, home, "--import", old_dc, "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
+        done = run_ui(exe, imported, home, "--import", old_dc, "--smoke-import-auto", "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
         saved = open(imported + "NoxDCPlusPlus.xml", encoding="utf-8").read() if os.path.exists(imported + "NoxDCPlusPlus.xml") else ""
         checks.check(done.returncode == 0 and "imported from dc++" in saved, "--import copies the settings of DC++ into the new profile, and the program starts",
                      "exit %s: %s" % (done.returncode, done.stderr[-300:]))
         checks.check("Copied from" in done.stderr and os.listdir(old_dc) == ["DCPlusPlus.xml"], "and says what it copied, leaving the folder of DC++ as it was", done.stderr[-300:])
         missing = os.path.join(root, "no-dc") + os.sep
         os.makedirs(missing)
-        done = run_ui(exe, os.path.join(root, "imported-none") + os.sep, home, "--import", missing, "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
+        done = run_ui(exe, os.path.join(root, "imported-none") + os.sep, home, "--import", missing, "--smoke-import-auto", "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", report_path)
         checks.check(done.returncode == 0 and "no DC++ settings" in done.stderr, "--import with a folder that has no settings says so, and the program goes on", "exit %s: %s" % (done.returncode, done.stderr[-300:]))
 
         # 5. The settings decide whether a private message gets a window: with the "open a window" settings off it is
@@ -280,11 +316,12 @@ def main():
         done, report, chat = with_settings("popups-off", { "PopupPMs": 0, "PopupHubPms": 0, "PopupBotPms": 0 })
         checks.check(done.returncode == 0 and report.get("privateChats") == [], "with the settings off a private message opens no window",
                      "exit %s: %s" % (done.returncode, str(report.get("privateChats"))[:200]))
-        checks.check("[private message from FakeBot] " + WELCOME_PM in chat, "and is shown in the chat of the hub", chat[-300:])
+        checks.check("Private message from FakeBot: " + WELCOME_PM in chat, "and is shown in the chat of the hub", chat[-300:])
         done, report, chat = with_settings("ignore-bots", { "IgnoreHubPms": 1, "IgnoreBotPms": 1 })
         checks.check(done.returncode == 0 and report.get("privateChats") == [], "with ignoring on a private message of a hub or bot opens no window",
                      "exit %s: %s" % (done.returncode, str(report.get("privateChats"))[:200]))
-        checks.check("Ignored message from FakeBot: " + WELCOME_PM in chat, "and a note in the chat says it was ignored", chat[-300:])
+        checks.check("Ignored message from FakeBot: " + WELCOME_PM in "\n".join(report.get("status", [])) and "Ignored message" not in chat,
+                     "and the status row (not the chat) says it was ignored", str(report.get("status"))[-300:])
 
         # 5a. The balloons of the notifications (the status bar tells them here: there is no tray): with the settings on,
         # a private message that opens a window, the message, and the chat say so; with the default settings the first two do not.
@@ -356,6 +393,8 @@ def main():
                 lines = "".join("\n\t\t<%s type=\"%s\">%s</%s>" % (key, kind, value, key) for key, (kind, value) in values.items())
                 open(path, "w", encoding="utf-8", newline="").write(xml.replace("<Settings>", "<Settings>" + lines, 1))
             done = run_ui(exe, folder, home, "--smoke-settings", shots)
+            if options.keep and os.path.isdir(shots):
+                shutil.copytree(shots, os.path.join(options.keep, name), dirs_exist_ok=True)
             path = os.path.join(shots, "settings.json")
             return done, (json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {})
 
@@ -372,12 +411,45 @@ def main():
         checks.check(all(page.get("ok") for page in report.get("pages", [])), "each page is made and its title is Settings > ... as in the Windows dialog",
                      str([page["title"] for page in report.get("pages", []) if not page.get("ok")]))
         checks.check(all(page.get("pageHelp", "").startswith("IDH_") for page in report.get("pages", [])), "each page has the id of its help page")
+        checks.check(report.get("pages") and not any(page.get("scrollsSideways", True) for page in report["pages"]), "the settings dialog is as wide as its pages need",
+                     str([(page["name"], page.get("pageMinimumWidth"), page.get("dialogWidth")) for page in report.get("pages", []) if page.get("scrollsSideways")]))
+        checks.check(report.get("pages") and all(page.get("narrowBoxes") == 0 for page in report["pages"]), "the boxes for numbers are wide enough for a port",
+                     str([(page["name"], page.get("narrowBoxes")) for page in report.get("pages", []) if page.get("narrowBoxes")]))
+        checks.check(report.get("namedControls", 0) > 200 and report.get("nameless") == [], "a screen reader has a name for each control of the pages and their dialogs",
+                     "%s: %s" % (report.get("namedControls"), "; ".join(report.get("nameless", [])))[:2000])
+        checks.check(report.get("tooLarge") == [], "each dialog of the settings can be made small enough for a small screen", "; ".join(report.get("tooLarge", ["?"])))
         checks.check(all(d.get("ok") for d in report.get("dialogs", [])) and len(report.get("dialogs", [])) >= 8, "the dialogs of the pages and the help pages are made",
                      str([d for d in report.get("dialogs", []) if not d.get("ok")]))
-        checks.check(len(report.get("interaction", [])) >= 4 and all(d.get("ok") for d in report.get("interaction", [])),
-                     "what the user changes on the Notifications and Logs pages is saved by OK", str(report.get("interaction"))[:300])
+        checks.check(len(report.get("interaction", [])) >= 7 and all(d.get("ok") for d in report.get("interaction", [])),
+                     "what the user changes on the Notifications, Logs and connectivity pages is saved by OK, and the addresses to bind to are those of the computer", str(report.get("interaction"))[:300])
         changes = [c for c in report.get("roundTripChanges", []) if c["setting"] not in allowed]
         checks.check(done.returncode == 0 and not changes, "OK with nothing changed leaves every setting as it was", "exit %s: %s" % (done.returncode, str(changes)[:300]))
+        languages = report.get("languages", [])
+        checks.check(len(languages) > 40 and languages[0] == "Default" and "de: German (Deutsch)" in languages and "en: English (United States)" in languages and report.get("language") == "Default",
+                     "the languages of the Windows program can be chosen", "%d: %s" % (len(languages), languages[:12]))
+
+        # The language: the one of the settings is used for the windows, for what Qt says itself and for the core.
+        def in_language(name, code, menu_nick="FakeBot"):
+            folder = os.path.join(root, name) + os.sep
+            os.makedirs(folder)
+            with open(folder + "NoxDCPlusPlus.xml", "w", encoding="utf-8", newline="") as file:
+                file.write('<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n<NoxDCPlusPlus>\n\t<Settings>\n\t\t<Language type="string">%s</Language>\n'
+                           '\t</Settings>\n</NoxDCPlusPlus>\n' % code)
+            shots = ["--smoke-shot", os.path.join(options.keep, "language-%s.png" % code), "--smoke-shot-extra", os.path.join(options.keep, "language-%s" % code)] if options.keep else []
+            done = run_ui(exe, folder, home, "--smoke-hub", url, "--smoke-menu", menu_nick, "--smoke-users", "1", "--smoke-report", report_path, *shots)
+            return done, (json.load(open(report_path, encoding="utf-8")) if os.path.exists(report_path) else {})
+
+        done, report = in_language("german", "de")
+        actions = report.get("menu", {}).get("actions", [])
+        checks.check(done.returncode == 0 and report.get("language") == "de" and report.get("menuBar", [])[:1] == ["&Datei"] and "Private Nachricht senden" in actions,
+                     "with German in the settings the windows are in German", "exit %s: %s %s %s" % (done.returncode, report.get("language"), report.get("menuBar"), actions[:8]))
+        checks.check(report.get("texts") == ["Einstellungen...", "Freigegeben: %1"], "and so are texts that the Windows program has with other marks around the words", str(report.get("texts")))
+        done, report = in_language("hebrew", "he")
+        checks.check(done.returncode == 0 and report.get("language") == "he" and report.get("rightToLeft") is True and "&File" not in report.get("menuBar", ["&File"]),
+                     "with Hebrew they are laid out from right to left", "exit %s: %s %s %s" % (done.returncode, report.get("language"), report.get("rightToLeft"), report.get("menuBar")))
+        done, report = in_language("english", "C")
+        checks.check(done.returncode == 0 and report.get("language") == "" and report.get("menuBar", [])[:1] == ["&File"] and report.get("rightToLeft") is False,
+                     "and in English with English there", "exit %s: %s %s %s" % (done.returncode, report.get("language"), report.get("menuBar"), report.get("rightToLeft")))
 
         # the same with values that are not the defaults
         done, report = settings_smoke("settings-values", {

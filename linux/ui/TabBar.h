@@ -88,7 +88,7 @@ public:
 	/** Where it is, in the coordinates of the bar; empty when the tab has none. */
 	QRect closeRect(int index) const;
 	/** Where the button is on a tab that is at `tab` (for drawing a tab that is not in its place, as when it is dragged). */
-	static QRect closeRectOn(const QRect& tab, bool buttonStyle);
+	static QRect closeRectOn(const QRect& tab, bool buttonStyle, Qt::LayoutDirection direction);
 	/** The tab whose close button is at this point, or -1. */
 	int closeAt(const QPoint& position) const;
 	/** The tab that is in front was clicked (pressed and let go in the same place, not dragged), and the setting "Toggle window
@@ -145,7 +145,8 @@ private:
 /** Draws the tabs of a NoxTabBar (and the mark, with standard tabs). */
 class NoxTabStyle : public QProxyStyle {
 public:
-	NoxTabStyle() = default;
+	/** `base` is the style everything else is drawn with: without it a QProxyStyle takes the one of the desktop, whatever the program uses. */
+	explicit NoxTabStyle(const QString& base) : QProxyStyle(base) { }
 
 	void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter, const QWidget* widget) const override;
 	void drawPrimitive(PrimitiveElement element, const QStyleOption* option, QPainter* painter, const QWidget* widget) const override;

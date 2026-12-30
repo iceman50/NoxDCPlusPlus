@@ -21,6 +21,8 @@
 #include "Core.h"
 #include "FavoriteEvents.h"
 #include "ListFilter.h"
+#include "MenuTitle.h"
+#include "StatusRow.h"
 #include "TableState.h"
 #include "settings/Dialogs.h"
 #include "settings/Icons.h"
@@ -32,7 +34,6 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QKeyEvent>
-#include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -174,8 +175,11 @@ PublicHubsFrame::PublicHubsFrame(FavoriteEvents* events, QWidget* parent) : Fram
 	setHelpId("IDH_PUBLIC_HUBS");
 
 	auto* layout = new QVBoxLayout(this);
+	layout->setContentsMargins(4, 4, 4, 2);
+	layout->setSpacing(4);
 
 	blacklist = new QPlainTextEdit(this);
+	blacklist->setAccessibleName(tr("Blocked hubs"));
 	blacklist->setReadOnly(true);
 	blacklist->setMaximumHeight(130);
 	blacklist->hide();
@@ -187,6 +191,7 @@ PublicHubsFrame::PublicHubsFrame(FavoriteEvents* events, QWidget* parent) : Fram
 	proxy->setSortRole(PublicHubsModel::SortRole);
 	proxy->setSortCaseSensitivity(Qt::CaseInsensitive);
 	table = new QTreeView(this);
+	table->setAccessibleName(tr("Public Hubs"));
 	table->setModel(proxy);
 	table->setRootIsDecorated(false);
 	table->setUniformRowHeights(true);
@@ -218,6 +223,7 @@ PublicHubsFrame::PublicHubsFrame(FavoriteEvents* events, QWidget* parent) : Fram
 			numerical << numericalColumn[i];
 		}
 		filter = new ListFilter(columns, numerical, box);
+		filter->setPlaceholder(tr("Filter hubs"));
 		inner->addWidget(filter);
 		lower->addWidget(box, 1);
 	}
@@ -227,7 +233,7 @@ PublicHubsFrame::PublicHubsFrame(FavoriteEvents* events, QWidget* parent) : Fram
 		setHelp(box, "IDH_PUBLIC_HUBS_LISTS");
 		auto* inner = new QHBoxLayout(box);
 		lists = new QComboBox(box);
-		lists->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+		limitWidth(lists, 16);
 		configureButton = new QPushButton(tr("&Configure"), box);
 		refreshButton = new QPushButton(tr("&Refresh"), box);
 		setHelp(refreshButton, "IDH_PUBLIC_HUBS_REFRESH");
@@ -239,17 +245,14 @@ PublicHubsFrame::PublicHubsFrame(FavoriteEvents* events, QWidget* parent) : Fram
 	layout->addLayout(lower);
 
 	{
-		auto* row = new QHBoxLayout();
-		statusLabel = new QLabel(this);
-		hubsLabel = new QLabel(this);
-		usersLabel = new QLabel(this);
+		auto* row = new StatusRow(this);
+		statusLabel = row->message();
+		hubsLabel = row->addCell("hubs");
+		usersLabel = row->addCell("users");
 		setHelp(hubsLabel, "IDH_PUBLIC_HUBS_HUBS");
 		setHelp(usersLabel, "IDH_PUBLIC_HUBS_USERS");
 		setHelp(statusLabel, "IDH_PUBLIC_HUBS_STATUS");
-		row->addWidget(statusLabel, 1);
-		row->addWidget(hubsLabel);
-		row->addWidget(usersLabel);
-		layout->addLayout(row);
+		layout->addWidget(row);
 	}
 
 	connect(filter, &ListFilter::changed, this, &PublicHubsFrame::updateList);
@@ -499,6 +502,7 @@ void PublicHubsFrame::contextMenu(const QPoint& position) {
 	}
 	table->setCurrentIndex(index);
 	QMenu menu(this);
+	setMenuTitle(&menu, icon(), index.siblingAtColumn(0).data().toString());
 	auto* connectAction = menu.addAction(tr("&Connect"), this, [this] { connectSelected(); });
 	auto font = connectAction->font();
 	font.setBold(true);

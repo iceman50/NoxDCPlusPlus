@@ -18,39 +18,77 @@
 #include "ListFilter.h"
 
 #include "Convert.h"
+#include "settings/Icons.h"
 
+#include <QAction>
+#include <QApplication>
 #include <QComboBox>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLineEdit>
+#include <QVBoxLayout>
+
+#include <algorithm>
 
 #include <dcpp/util/Util.h>
 
 namespace nox {
 
+namespace {
+
+/** A box for a choice that gives way in a narrow window: as wide as the longest choice where there is room, and down to some
+letters where there is not, so that the filter does not keep the window wide. */
+class YieldingBox : public QComboBox {
+public:
+	using QComboBox::QComboBox;
+
+	QSize minimumSizeHint() const override {
+		auto size = QComboBox::minimumSizeHint();
+		// (The arrow is about as wide as the box is high.)
+		size.setWidth(std::min(size.width(), fontMetrics().horizontalAdvance(QStringLiteral("Partial")) + size.height() + 12));
+		return size;
+	}
+};
+
+} // namespace
+
 ListFilter::ListFilter(const QStringList& columns, const QVector<bool>& numerical, QWidget* parent) :
 	QWidget(parent), columnCount(static_cast<int>(columns.size())), numerical(numerical)
 {
-	auto* layout = new QHBoxLayout(this);
+	auto* layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
+	row = new QHBoxLayout;
+	layout->addLayout(row);
 	edit = new QLineEdit(this);
 	edit->setClearButtonEnabled(true);
 	edit->setPlaceholderText(tr("Filter"));
-	column = new QComboBox(this);
+	// The magnifier of the Windows program; the button that empties the box takes its place while there is a text.
+	magnifier = edit->addAction(resIcon("Search"), QLineEdit::TrailingPosition);
+	connect(magnifier, &QAction::triggered, edit, [this] { edit->setFocus(); });
+	options = new QWidget(this);
+	auto* optionsLayout = new QHBoxLayout(options);
+	optionsLayout->setContentsMargins(0, 0, 0, 0);
+	column = new YieldingBox(options);
+	column->setAccessibleName(tr("Column to filter"));
 	column->addItems(columns);
 	column->addItem(tr("Any"));
 	column->setCurrentIndex(columnCount);
-	method = new QComboBox(this);
+	method = new YieldingBox(options);
+	method->setAccessibleName(tr("How to match"));
 	method->addItems({ tr("Partial match"), tr("Exact match"), tr("Regular Expression") });
-	layout->addWidget(edit, 1);
-	layout->addWidget(column);
-	layout->addWidget(method);
+	optionsLayout->addWidget(column);
+	optionsLayout->addWidget(method);
+	row->addWidget(edit, 1);
+	row->addWidget(options);
 
 	connect(edit, &QLineEdit::textChanged, this, [this](const QString& text) {
+		magnifier->setVisible(text.isEmpty());
 		const auto newText = ss(text);
 		if(newText != matcher.pattern) {
 			matcher.pattern = newText;
 			Q_EMIT changed();
 		}
+		updateOptions(window()->focusWidget());
 	});
 	connect(column, &QComboBox::currentIndexChanged, this, [this] { columnChanged(); });
 	connect(method, &QComboBox::currentIndexChanged, this, [this] { Q_EMIT changed(); });
@@ -62,6 +100,57 @@ bool ListFilter::isEmpty() const {
 
 void ListFilter::clear() {
 	edit->clear();
+}
+
+void ListFilter::setPlaceholder(const QString& text) {
+	edit->setPlaceholderText(text);
+	edit->setAccessibleName(text);
+}
+
+void ListFilter::setFolded() {
+	if(folded) {
+		return;
+	}
+	folded = true;
+	row->removeWidget(options);
+	static_cast<QVBoxLayout*>(layout())->insertWidget(0, options);
+	auto* optionsLayout = static_cast<QHBoxLayout*>(options->layout());
+	optionsLayout->setStretch(0, 1);
+	optionsLayout->setStretch(1, 1);
+	// Narrow panes: the choices give way instead of widening the pane.
+	column->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	method->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	column->setMinimumContentsLength(6);
+	method->setMinimumContentsLength(6);
+	connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) {
+		// With no focus at all the program is not in front: the row stays as it is, so that the list does not move with every
+		// change of the window.
+		if(now) {
+			updateOptions(now);
+		}
+	});
+	updateOptions(nullptr);
+}
+
+void ListFilter::updateOptions(QWidget* focus) {
+	if(!folded) {
+		return;
+	}
+	bool shown = !isEmpty();
+	// The list of a box that drops down has the focus while it is open; it is a child of the box.
+	for(auto* widget = focus; widget && !shown; widget = widget->parentWidget()) {
+		shown = widget == edit || widget == options;
+	}
+	options->setVisible(shown);
+}
+
+void ListFilter::keyPressEvent(QKeyEvent* event) {
+	if(event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier && !edit->text().isEmpty()) {
+		edit->clear();
+		event->accept();
+		return;
+	}
+	QWidget::keyPressEvent(event);
 }
 
 ListFilter::Preparation ListFilter::prepare() {

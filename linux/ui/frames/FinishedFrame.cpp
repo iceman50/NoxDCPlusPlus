@@ -19,6 +19,8 @@
 
 #include "Convert.h"
 #include "Core.h"
+#include "MenuTitle.h"
+#include "StatusRow.h"
 #include "TableState.h"
 #include "UserMenu.h"
 #include "settings/Icons.h"
@@ -34,7 +36,6 @@
 #include <QHBoxLayout>
 #include <QHash>
 #include <QHeaderView>
-#include <QLabel>
 #include <QMenu>
 #include <QShortcut>
 #include <QSortFilterProxyModel>
@@ -47,6 +48,7 @@
 #include <functional>
 #include <vector>
 
+#include <dcpp/events/LogManager.h>
 #include <dcpp/filelist/DirectoryListing.h>
 #include <dcpp/hub/ClientManager.h>
 #include <dcpp/modules/FinishedItem.h>
@@ -268,11 +270,7 @@ public:
 		const int column = index.column();
 		switch(role) {
 		case Qt::DisplayRole: return row->text[column];
-		case Qt::DecorationRole: {
-			static const QIcon file = resIcon("File");
-			static const QIcon user = resIcon("User");
-			return column == 0 ? QVariant(byUser ? user : file) : QVariant();
-		}
+		case Qt::DecorationRole: return column == 0 ? QVariant(byUser ? resIcon("User") : fileIcon(row->key)) : QVariant();
 		case Qt::TextAlignmentRole: return numerical(column) ? QVariant(static_cast<int>(Qt::AlignRight | Qt::AlignVCenter)) : QVariant();
 		case Qt::ToolTipRole: return !byUser && (column == FileName || column == FilePath) ? QVariant(row->key) : QVariant();
 		case SortRole:
@@ -300,8 +298,14 @@ public:
 
 	void setOnlyFull(bool on) {
 		if(on != only) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+			beginFilterChange();
+			only = on;
+			endFilterChange();
+#else
 			only = on;
 			invalidateFilter();
+#endif
 		}
 	}
 
@@ -453,6 +457,8 @@ FinishedFrame::FinishedFrame(bool upload, QWidget* parent) : Frame(QString::from
 	userProxy->setSourceModel(userModel);
 	files = makeTable(tabs, "finishedFiles", fileProxy, FileColumnCount, fileWidth, filesSettings(upload), FileTime);
 	users = makeTable(tabs, "finishedUsers", userProxy, UserColumnCount, userWidth, usersSettings(upload), UserTime);
+	files->setAccessibleName(tr("Files"));
+	users->setAccessibleName(tr("Users"));
 	setHelp(files, help);
 	setHelp(users, help);
 	tabs->addTab(files, resIcon("GroupedByFiles"), tr("Grouped by files"));
@@ -461,30 +467,29 @@ FinishedFrame::FinishedFrame(bool upload, QWidget* parent) : Frame(QString::from
 
 	// The status bar of the window: the switch of the downloads, then what the list in view comes to.
 	{
-		auto* row = new QHBoxLayout();
+		auto* row = new StatusRow(this);
 		row->setContentsMargins(4, 0, 4, 2);
 		if(!upload) {
 			onlyFull = new QCheckBox(tr("Only show fully downloaded files"), this);
 			onlyFull->setObjectName(QStringLiteral("onlyFull"));
 			onlyFull->setChecked(manager->get(dcpp::SettingsManager::FINISHED_DL_ONLY_FULL));
 			setHelp(onlyFull, "IDH_FINISHED_DL_ONLY_FULL");
-			row->addWidget(onlyFull);
+			row->addLeadingWidget(onlyFull);
 			fileProxy->setOnlyFull(onlyFull->isChecked());
 		}
-		row->addStretch(1);
-		auto addLabel = [this, row](const char* name, const char* help) {
-			auto* label = new QLabel(this);
-			label->setObjectName(QString::fromLatin1(name));
-			label->setMinimumWidth(90);
-			label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-			setHelp(label, help);
-			row->addWidget(label);
-			return label;
+		connect(row->message(), &StatusMessage::doubleClicked, this, [upload] {
+			QDesktopServices::openUrl(QUrl::fromLocalFile(qs(dcpp::Util::validateFileName(
+				dcpp::LogManager::getInstance()->getPath(upload ? dcpp::LogManager::UPLOAD : dcpp::LogManager::DOWNLOAD)))));
+		});
+		const auto addCell = [row](const char* name, const char* help) {
+			auto* cell = row->addCell(name);
+			setHelp(cell, help);
+			return cell;
 		};
-		countLabel = addLabel("count", upload ? "IDH_FINISHED_UL_COUNT" : "IDH_FINISHED_DL_COUNT");
-		bytesLabel = addLabel("bytes", upload ? "IDH_FINISHED_UL_BYTES" : "IDH_FINISHED_DL_BYTES");
-		speedLabel = addLabel("speed", upload ? "IDH_FINISHED_UL_SPEED" : "IDH_FINISHED_DL_SPEED");
-		outer->addLayout(row);
+		countLabel = addCell("count", upload ? "IDH_FINISHED_UL_COUNT" : "IDH_FINISHED_DL_COUNT");
+		bytesLabel = addCell("bytes", upload ? "IDH_FINISHED_UL_BYTES" : "IDH_FINISHED_DL_BYTES");
+		speedLabel = addCell("speed", upload ? "IDH_FINISHED_UL_SPEED" : "IDH_FINISHED_DL_SPEED");
+		outer->addWidget(row);
 	}
 	if(onlyFull) {
 		connect(onlyFull, &QCheckBox::toggled, this, [this](bool on) {
@@ -669,9 +674,9 @@ QMenu* FinishedFrame::makeMenu(bool byUser) {
 	}
 	auto* menu = new QMenu(this);
 	if(rows.size() == 1) {
-		menu->addSection(rows.front()->text[0]);
+		setMenuTitle(menu, byUser ? resIcon("User") : fileIcon(rows.front()->text[0]), rows.front()->text[0]);
 	} else {
-		menu->addSection(byUser ? tr("%1 users").arg(rows.size()) : tr("%1 files").arg(rows.size()));
+		setMenuTitle(menu, byUser ? resIcon("Users") : icon(), byUser ? tr("%1 users").arg(rows.size()) : tr("%1 files").arg(rows.size()));
 	}
 
 	if(!byUser) {

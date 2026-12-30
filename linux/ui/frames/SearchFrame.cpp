@@ -20,8 +20,11 @@
 #include "Convert.h"
 #include "Core.h"
 #include "FilePickers.h"
+#include "FormArea.h"
 #include "ListFilter.h"
 #include "MagnetDialog.h"
+#include "MenuTitle.h"
+#include "StatusRow.h"
 #include "TableState.h"
 #include "UserActions.h"
 #include "UserCommands.h"
@@ -108,6 +111,20 @@ QString display(const std::string& text) {
 
 QString nicksOfCid(const dcpp::CID& cid) {
 	return display(dcpp::Util::toString(dcpp::ClientManager::getInstance()->getNicks(cid)));
+}
+
+/** A row more in the list of hubs. It is as wide as the list, whatever its text is: a longer one ends with an ellipsis, and the
+tool tip has the rest. */
+QListWidgetItem* addHubRow(QListWidget* list, const QString& text, const QString& tip) {
+	auto* item = new QListWidgetItem(text, list);
+	item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+	item->setSizeHint(QSize(0, list->fontMetrics().height() + 4));
+	item->setToolTip(tip);
+	return item;
+}
+
+QString hubTip(const QString& name, const QString& url) {
+	return name.isEmpty() ? url : name + QLatin1Char('\n') + url;
 }
 
 } // namespace
@@ -361,9 +378,7 @@ public:
 			if(column != File) {
 				return QVariant();
 			}
-			static const QIcon directory = resIcon("Directory");
-			static const QIcon file = resIcon("File");
-			return e->isDirectory() ? directory : file;
+			return e->isDirectory() ? directoryIcon() : fileIcon(e->columns[File]);
 		}
 		case Qt::TextAlignmentRole: return numericalColumn[column] ? QVariant(static_cast<int>(Qt::AlignRight | Qt::AlignVCenter)) : QVariant();
 		case SortRole: return e->sortKey(column);
@@ -472,20 +487,24 @@ SearchFrame::SearchFrame(const QString& text, int type, const QString& hub, QWid
 	auto* settings = dcpp::SettingsManager::getInstance();
 
 	auto* outer = new QVBoxLayout(this);
+	outer->setContentsMargins(4, 4, 4, 2);
+	outer->setSpacing(4);
 	splitter = new QSplitter(Qt::Horizontal, this);
 	splitter->setChildrenCollapsible(false);
 	outer->addWidget(splitter, 1);
 
-	// What to search for.
-	options = new QWidget(splitter);
-	auto* optionsLayout = new QVBoxLayout(options);
+	// What to search for. (It is scrolled in a low window: the main window can be made small enough for a small screen.)
+	auto* form = new QWidget;
+	options = new FormArea(form, splitter);
+	auto* optionsLayout = new QVBoxLayout(form);
 	optionsLayout->setContentsMargins(0, 0, 0, 0);
 	{
-		auto* box = new GroupBox(tr("Search for"), options);
+		auto* box = new GroupBox(tr("Search for"), form);
 		setHelp(box, "IDH_SEARCH_SEARCH_FOR");
 		auto* grid = new QVBoxLayout(box);
 		searchEdit = new QComboBox(box);
 		searchEdit->setObjectName(QStringLiteral("searchBox"));
+		limitWidth(searchEdit, 12);
 		searchEdit->setEditable(true);
 		searchEdit->setInsertPolicy(QComboBox::NoInsert);
 		searchEdit->lineEdit()->setPlaceholderText(tr("Enter search here"));
@@ -514,7 +533,7 @@ SearchFrame::SearchFrame(const QString& text, int type, const QString& hub, QWid
 		connect(searchEdit->lineEdit(), &QLineEdit::returnPressed, this, &SearchFrame::runSearch);
 	}
 	{
-		auto* box = new GroupBox(tr("Size"), options);
+		auto* box = new GroupBox(tr("Size"), form);
 		setHelp(box, "IDH_SEARCH_SIZE");
 		auto* row = new QHBoxLayout(box);
 		mode = new QComboBox(box);
@@ -530,18 +549,19 @@ SearchFrame::SearchFrame(const QString& text, int type, const QString& hub, QWid
 		optionsLayout->addWidget(box);
 	}
 	{
-		auto* box = new GroupBox(tr("File type"), options);
+		auto* box = new GroupBox(tr("File type"), form);
 		setHelp(box, "IDH_SEARCH_TYPE");
 		auto* row = new QVBoxLayout(box);
 		fileType = new QComboBox(box);
 		fileType->setObjectName(QStringLiteral("fileType"));
+		limitWidth(fileType, 12);
 		row->addWidget(fileType);
 		optionsLayout->addWidget(box);
 		fillFileType(text.isEmpty() ? qs(settings->get(dcpp::SettingsManager::LAST_SEARCH_TYPE))
 			: qs(dcpp::SearchManager::getTypeStr(initialType)));
 	}
 	{
-		auto* box = new GroupBox(tr("Search options"), options);
+		auto* box = new GroupBox(tr("Search options"), form);
 		auto* column = new QVBoxLayout(box);
 		onlyFree = new QCheckBox(tr("Only users with free slots"), box);
 		onlyFree->setChecked(settings->get(dcpp::SettingsManager::SEARCH_ONLY_FREE_SLOTS));
@@ -554,16 +574,15 @@ SearchFrame::SearchFrame(const QString& text, int type, const QString& hub, QWid
 		optionsLayout->addWidget(box);
 	}
 	{
-		auto* box = new GroupBox(tr("Hubs"), options);
+		auto* box = new GroupBox(tr("Hubs"), form);
 		setHelp(box, "IDH_SEARCH_HUBS");
 		auto* column = new QVBoxLayout(box);
 		hubs = new QListWidget(box);
+		hubs->setAccessibleName(tr("Hubs"));
 		hubs->setObjectName(QStringLiteral("hubs"));
 		column->addWidget(hubs);
 		for(const auto& label : { tr("Hubs where I'm op"), tr("Hubs with secure transfers") }) {
-			auto* item = new QListWidgetItem(label, hubs);
-			item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
-			item->setCheckState(Qt::Unchecked);
+			addHubRow(hubs, label, label)->setCheckState(Qt::Unchecked);
 		}
 		optionsLayout->addWidget(box, 1);
 		connect(hubs, &QListWidget::itemChanged, this, &SearchFrame::hubItemChanged);
@@ -577,6 +596,7 @@ SearchFrame::SearchFrame(const QString& text, int type, const QString& hub, QWid
 	proxy = new SearchProxy(this);
 	proxy->setSourceModel(model);
 	view = new QTreeView(resultsSide);
+	view->setAccessibleName(tr("Search results"));
 	view->setObjectName(QStringLiteral("results"));
 	view->setModel(proxy);
 	view->setSortingEnabled(true);
@@ -602,7 +622,7 @@ SearchFrame::SearchFrame(const QString& text, int type, const QString& hub, QWid
 			numerical << numericalColumn[i];
 		}
 		filter = new ListFilter(names, numerical, resultsSide);
-		filter->textBox()->setPlaceholderText(tr("Filter search results"));
+		filter->setPlaceholder(tr("Filter search results"));
 		setHelp(filter, "IDH_SEARCH_FILTER");
 		row->addWidget(filter, 1);
 		resultsLayout->addLayout(row);
@@ -618,17 +638,14 @@ SearchFrame::SearchFrame(const QString& text, int type, const QString& hub, QWid
 
 	// The status line.
 	{
-		auto* row = new QHBoxLayout();
+		auto* row = new StatusRow(this);
 		showOptions = new QCheckBox(tr("Show options"), this);
 		showOptions->setChecked(true);
-		statusLabel = new QLabel(this);
-		countLabel = new QLabel(this);
-		droppedLabel = new QLabel(this);
-		row->addWidget(showOptions);
-		row->addWidget(statusLabel, 1);
-		row->addWidget(countLabel);
-		row->addWidget(droppedLabel);
-		outer->addLayout(row);
+		row->addLeadingWidget(showOptions);
+		statusLabel = row->message();
+		countLabel = row->addCell("count");
+		droppedLabel = row->addCell("dropped");
+		outer->addWidget(row);
 		connect(showOptions, &QCheckBox::toggled, options, &QWidget::setVisible);
 	}
 
@@ -761,12 +778,10 @@ void SearchFrame::hubAdded(const HubData& data) {
 		}
 	}
 	updatingHubs = true;
-	auto* item = new QListWidgetItem(data.name.isEmpty() ? data.url : data.name, hubs);
-	item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+	auto* item = addHubRow(hubs, data.name.isEmpty() ? data.url : data.name, hubTip(data.name, data.url));
 	item->setData(UrlRole, data.url);
 	item->setData(OpRole, data.op);
 	item->setData(SecureRole, data.secure);
-	item->setToolTip(data.url);
 	if(!applyHubOptions(item, data.op, data.secure)) {
 		// A search for one hub stays in that hub, also when other hubs connect or reconnect.
 		item->setCheckState(scope.isEmpty() || dcpp::hubHintsEqual(ss(data.url), ss(scope)) ? Qt::Checked : Qt::Unchecked);
@@ -780,6 +795,7 @@ void SearchFrame::hubChanged(const HubData& data) {
 		if(item->data(UrlRole).toString() == data.url) {
 			updatingHubs = true;
 			item->setText(data.name.isEmpty() ? data.url : data.name);
+			item->setToolTip(hubTip(data.name, data.url));
 			item->setData(OpRole, data.op);
 			item->setData(SecureRole, data.secure);
 			applyHubOptions(item, data.op, data.secure);
@@ -919,8 +935,8 @@ void SearchFrame::runSearch() {
 	}
 
 	setStatus(tr("Searching for %1...").arg(sent));
-	countLabel->clear();
-	droppedLabel->clear();
+	countLabel->setText(QString());
+	droppedLabel->setText(QString());
 	dropped = 0;
 	isHash = type == dcpp::SearchManager::TYPE_TTH;
 	setSearchTitle(sent);
@@ -1220,7 +1236,7 @@ QMenu* SearchFrame::makeMenu() {
 	const bool hash = hasTth && static_cast<bool>(tth);
 
 	auto* menu = new QMenu(this);
-	menu->addSection(hasTth ? name : tr("%1 results").arg(items.size()));
+	setMenuTitle(menu, hasTth ? fileIcon(name) : icon(), hasTth ? name : tr("%1 results").arg(items.size()));
 
 	auto* downloadAction = menu->addAction(resIcon("Download"), tr("&Download"), this, [this] { downloadSelected(); });
 	{

@@ -21,6 +21,9 @@ namespace nox {
 namespace useractions {
 
 UserState state(const QString& cid, const QString& hub);
+/** The names the user has in the hubs, and the names of those hubs, separated by commas ("Offline" when the user is in none). */
+QString nicks(const QString& cid);
+QString hubNames(const QString& cid);
 /** Adds the user to the favorites, or removes them. */
 void setFavorite(const QString& cid, bool favorite);
 /** Stops showing what the user writes (in the hub and in private), or shows it again. Only for a user that is in

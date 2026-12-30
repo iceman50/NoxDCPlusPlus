@@ -72,7 +72,7 @@ def run_pair(label, b_args):
     a_prof, b_prof = root + "/A-" + label + "/", root + "/B-" + label + "/"
     write_profile(a_prof, "Alice", False, share)
     write_profile(b_prof, "Bob", True)
-    env = dict(os.environ, HOME=root + "/home", QT_QPA_PLATFORM="offscreen")
+    env = dict(os.environ, HOME=root + "/home", LANGUAGE="en", QT_QPA_PLATFORM="offscreen")
     os.makedirs(env["HOME"], exist_ok=True)
     common = ["--smoke-hub", url, "--smoke-users", "2"]
     # Alice comes first and has the time to read what she shares.

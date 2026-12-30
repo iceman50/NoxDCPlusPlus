@@ -32,7 +32,6 @@
 
 class QAction;
 class QCheckBox;
-class QLabel;
 class QMenu;
 class QSplitter;
 class QTimer;
@@ -40,6 +39,9 @@ class QToolBar;
 class QTreeView;
 
 namespace nox {
+
+class StatusCell;
+class StatusMessage;
 
 class QueueDirModel;
 class QueueFilesModel;
@@ -133,7 +135,8 @@ private:
 	QueueFilesModel* filesModel;
 	QueueFilesProxy* proxy;
 	QCheckBox* showTree;
-	QLabel *messageLabel, *partialCount, *partialBytes, *totalCount, *totalBytesLabel;
+	StatusMessage* messageLabel;
+	StatusCell *partialCount, *partialBytes, *totalCount, *totalBytesLabel;
 	QAction *startAction, *pauseAction, *increaseAction, *decreaseAction, *removeAction;
 	QTimer* refresh;
 

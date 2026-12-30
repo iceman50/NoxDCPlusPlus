@@ -72,6 +72,7 @@ updatingChecks(false)
 
 		// Checked folders make the default share.
 		directories = new Table({ tr("Virtual name"), tr("Directory"), tr("Size") }, this);
+		directories->setAccessibleName(tr("Shared directories"));
 		directories->setColumnWidth(0, 100);
 		directories->setColumnWidth(1, 100);
 		directories->header()->setSectionResizeMode(1, QHeaderView::Stretch);
@@ -109,23 +110,26 @@ updatingChecks(false)
 		cur->setColumnStretch(0, 1);
 		grid->addLayout(cur, 1, 0);
 
-		cur->addWidget(makeLabel(tr("Upload slots"), "IDH_SETTINGS_UPLOAD_SLOTS"), 0, 0, Qt::AlignRight | Qt::AlignBottom);
+		cur->addWidget(makeLabel(tr("Upload slots"), "IDH_SETTINGS_UPLOAD_SLOTS"), 0, 0, Qt::AlignRight | Qt::AlignVCenter);
 		auto spin = makeSpinBox(1, 32767, this);
 		items.push_back({ spin, SettingsManager::SLOTS_PRIMARY, IntSpin });
 		setHelp(spin, "IDH_SETTINGS_UPLOAD_SLOTS");
+		spin->setAccessibleName(tr("Upload slots"));
 		cur->addWidget(spin, 0, 1);
 
-		cur->addWidget(makeLabel(tr("Automatically open an extra slot if speed is below (0 = disable)"), "IDH_SETTINGS_UPLOAD_MIN_UPLOAD_SPEED"), 1, 0, Qt::AlignRight | Qt::AlignBottom);
+		cur->addWidget(makeLabel(tr("Automatically open an extra slot if speed is below (0 = disable)"), "IDH_SETTINGS_UPLOAD_MIN_UPLOAD_SPEED"), 1, 0, Qt::AlignRight | Qt::AlignVCenter);
 		spin = makeSpinBox(0, 32767, this);
 		items.push_back({ spin, SettingsManager::MIN_UPLOAD_SPEED, IntSpin });
 		setHelp(spin, "IDH_SETTINGS_UPLOAD_MIN_UPLOAD_SPEED");
+		spin->setAccessibleName(tr("Automatically open an extra slot if speed is below (0 = disable)"));
 		cur->addWidget(spin, 1, 1);
 		cur->addWidget(makeLabel(tr("KiB/s"), "IDH_SETTINGS_UPLOAD_MIN_UPLOAD_SPEED"), 1, 2);
 
-		cur->addWidget(makeLabel(tr("Max extra upload slots"), "IDH_SETTINGS_MAX_EXTRA_UPLOAD_SLOTS"), 2, 0, Qt::AlignRight | Qt::AlignBottom);
+		cur->addWidget(makeLabel(tr("Max extra upload slots"), "IDH_SETTINGS_MAX_EXTRA_UPLOAD_SLOTS"), 2, 0, Qt::AlignRight | Qt::AlignVCenter);
 		spin = makeSpinBox(1, 32767, this);
 		items.push_back({ spin, SettingsManager::MAX_EXTRA_SLOTS, IntSpin });
 		setHelp(spin, "IDH_SETTINGS_MAX_EXTRA_UPLOAD_SLOTS");
+		spin->setAccessibleName(tr("Max extra upload slots"));
 		cur->addWidget(spin, 2, 1);
 	}
 

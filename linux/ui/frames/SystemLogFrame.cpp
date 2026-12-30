@@ -13,6 +13,7 @@
 #include "Convert.h"
 #include "Core.h"
 #include "LinkActions.h"
+#include "MenuTitle.h"
 #include "frames/MagnetDialog.h"
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
@@ -170,6 +171,7 @@ SystemLogFrame::SystemLogFrame(QWidget* parent) : Frame(QString::fromLatin1(id),
 	auto* layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
 	log = new ChatView(this);
+	log->setAccessibleName(tr("System Log"));
 	log->setObjectName(QStringLiteral("systemLog"));
 	log->setOpenLinks(false);
 	setHelp(log, "IDH_SYSTEM_LOG");
@@ -288,7 +290,7 @@ QMenu* SystemLogFrame::createMenu(const QPoint& at) {
 	const auto path = pathAt(lineText, cursor.positionInBlock());
 	auto* menu = new QMenu(this);
 	if(!path.isEmpty()) {
-		menu->addSection(path);
+		setMenuTitle(menu, fileIcon(path), path);
 		const auto tth = dcpp::ShareManager::getInstance()->getTTHFromReal(ss(path));
 		if(tth) {
 			const auto hash = qs(tth.value().toBase32());
@@ -309,7 +311,7 @@ QMenu* SystemLogFrame::createMenu(const QPoint& at) {
 		return menu;
 	}
 	delete menu;
-	menu = log->createStandardContextMenu();
+	menu = log->createBasicMenu();
 	QString selected = log->textCursor().selectedText();
 	if(selected.isEmpty()) {
 		selected = linkAt(lineText, cursor.positionInBlock());

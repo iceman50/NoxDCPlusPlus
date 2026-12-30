@@ -20,6 +20,7 @@
 
 #include "ChatMarkup.h"
 #include "Convert.h"
+#include "FormArea.h"
 #include "settings/SettingsPage.h"
 
 #include <QCheckBox>
@@ -89,6 +90,11 @@ TextEffectsDialog::TextEffectsDialog(const QString& styleName, const QString& fo
 	sampleLayout->addWidget(preview);
 	outer->addWidget(sample);
 
+	// (the choices scroll when the screen is too low for them; the preview stays above them)
+	auto* form = new QWidget(this);
+	auto* column = new QVBoxLayout(form);
+	column->setContentsMargins(0, 0, 0, 0);
+	column->setSpacing(10);
 	auto* groups = new QHBoxLayout;
 	groups->setSpacing(10);
 	auto* character = new GroupBox(tr("Character styles"), this);
@@ -141,7 +147,7 @@ TextEffectsDialog::TextEffectsDialog(const QString& styleName, const QString& fo
 	connect(doubleStrikeBox, &QCheckBox::clicked, this, [this] { update(); });
 	connect(underlineType, QOverload<int>::of(&QComboBox::activated), this, [this] { update(); });
 	groups->addWidget(lines, 1);
-	outer->addLayout(groups);
+	column->addLayout(groups);
 
 	auto* metrics = new GroupBox(tr("Spacing and position"), this);
 	auto* metricsGrid = new QGridLayout(metrics);
@@ -168,7 +174,8 @@ TextEffectsDialog::TextEffectsDialog(const QString& styleName, const QString& fo
 	for(auto* edit: { spacingEdit, offsetEdit, kerningEdit }) {
 		connect(edit, &QLineEdit::textEdited, this, [this] { update(); });
 	}
-	outer->addWidget(metrics);
+	column->addWidget(metrics);
+	outer->addWidget(new FormArea(form, this), 1);
 
 	status = new QLabel(this);
 	status->setWordWrap(true);
@@ -196,6 +203,7 @@ TextEffectsDialog::TextEffectsDialog(const QString& styleName, const QString& fo
 	});
 
 	load();
+	fitToScreen(this, 0);
 	boldBox->setFocus();
 }
 

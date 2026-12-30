@@ -225,6 +225,7 @@ void IconsTab::build() {
 
 		// Filled in once the packages are read; a line high already, so nothing moves then.
 		status = new QLabel(QStringLiteral(" "), group);
+		status->setTextFormat(Qt::PlainText);
 		status->setWordWrap(true);
 		setHelp(status, iconsHelp);
 		grid->addWidget(status, nextRow(group), 0, 1, 4);
@@ -252,6 +253,7 @@ void IconsTab::build() {
 		grid->addLayout(row, nextRow(group), 0, 1, 4);
 
 		hovered = new QLabel(QStringLiteral(" "), group);
+		hovered->setTextFormat(Qt::PlainText);
 		gallery = new Gallery(group, [this](const QString& name) { hovered->setText(name.isEmpty() ? QStringLiteral(" ") : name); });
 		setHelp(gallery, iconsHelp);
 		grid->addWidget(gallery, nextRow(group), 0, 1, 4);

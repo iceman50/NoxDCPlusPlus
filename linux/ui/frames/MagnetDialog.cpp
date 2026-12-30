@@ -55,6 +55,7 @@ namespace {
 
 QLabel* wrapped(const QString& text, QWidget* parent) {
 	auto* label = new QLabel(text, parent);
+	label->setTextFormat(Qt::PlainText);
 	label->setWordWrap(true);
 	return label;
 }
@@ -88,8 +89,10 @@ MagnetDialog::MagnetDialog(QWidget* parent, const dcpp::Magnet::Metadata& metada
 	layout->addLayout(details);
 
 	auto* location = new QHBoxLayout();
-	location->addWidget(new QLabel(tr("Save as:"), this));
+	auto* saveAs = new QLabel(tr("Save as:"), this);
+	location->addWidget(saveAs);
 	destination = new QLineEdit(target, this);
+	saveAs->setBuddy(destination);
 	destination->setObjectName(QStringLiteral("destination"));
 	destination->setEnabled(metadata.canDownload());
 	location->addWidget(destination, 1);

@@ -20,6 +20,10 @@ class QTreeView;
 
 namespace nox {
 
+/** The header of a list, as the Windows program has it: the columns can be moved, their names are at the left (a model can
+say otherwise for a column of numbers), and a name that has no room ends with an ellipsis. */
+void setUpHeader(QHeaderView* header);
+
 /** Puts the columns in the order, and gives them the widths, that the settings hold; an empty or short string
 leaves the rest as it is. */
 void restoreColumns(QHeaderView* header, const QString& order, const QString& widths);

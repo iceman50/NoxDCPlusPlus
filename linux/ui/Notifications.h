@@ -17,6 +17,9 @@
 #include <QString>
 
 namespace nox {
+
+class DesktopNotifier;
+
 namespace notifications {
 
 enum Type {
@@ -36,6 +39,10 @@ typedef std::function<void (const QString& title, const QString& text, const std
 /** The window sets who shows balloons, and how to tell that the program is in the background (a balloon of the kind
 "only in the background" is not shown while it is in the front). */
 void setBalloon(Balloon balloon, std::function<bool ()> inForeground);
+
+/** The notifications of the desktop; null when the program does not use them (in the self-test). */
+void setDesktop(DesktopNotifier* notifier);
+DesktopNotifier* desktop();
 
 /** An event happened: plays its sound and shows its balloon, as the settings say. `clicked` is what a click on the
 balloon does (the window it is about). */

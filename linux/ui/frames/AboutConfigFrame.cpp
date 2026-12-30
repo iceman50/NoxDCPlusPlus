@@ -20,6 +20,8 @@
 
 #include "Convert.h"
 #include "ListFilter.h"
+#include "MenuTitle.h"
+#include "StatusRow.h"
 #include "TableState.h"
 #include "settings/Dialogs.h"
 #include "settings/Icons.h"
@@ -231,6 +233,8 @@ AboutConfigFrame::AboutConfigFrame(QWidget* parent) : Frame(QString::fromLatin1(
 	setHelpId("IDH_ABOUTCONFIG");
 
 	auto* layout = new QVBoxLayout(this);
+	layout->setContentsMargins(4, 4, 4, 2);
+	layout->setSpacing(4);
 
 	disclaimer = new QLabel(this);
 	disclaimer->setAlignment(Qt::AlignCenter);
@@ -250,6 +254,7 @@ AboutConfigFrame::AboutConfigFrame(QWidget* parent) : Frame(QString::fromLatin1(
 	proxy->setSortRole(AboutConfigModel::SortRole);
 	proxy->setSortCaseSensitivity(Qt::CaseInsensitive);
 	table = new QTreeView(this);
+	table->setAccessibleName(tr("Settings"));
 	table->setModel(proxy);
 	table->setRootIsDecorated(false);
 	table->setUniformRowHeights(true);
@@ -280,7 +285,7 @@ AboutConfigFrame::AboutConfigFrame(QWidget* parent) : Frame(QString::fromLatin1(
 			numerical << false;
 		}
 		filter = new ListFilter(columns, numerical, box);
-		filter->textBox()->setPlaceholderText(tr("Filter settings"));
+		filter->setPlaceholder(tr("Filter settings"));
 		inner->addWidget(filter);
 		lower->addWidget(box, 1);
 	}
@@ -304,12 +309,10 @@ AboutConfigFrame::AboutConfigFrame(QWidget* parent) : Frame(QString::fromLatin1(
 	layout->addLayout(lower);
 
 	{
-		auto* row = new QHBoxLayout();
-		statusLabel = new QLabel(this);
-		matchLabel = new QLabel(this);
-		row->addWidget(statusLabel, 1);
-		row->addWidget(matchLabel);
-		layout->addLayout(row);
+		auto* row = new StatusRow(this);
+		statusLabel = row->message();
+		matchLabel = row->addCell("matches");
+		layout->addWidget(row);
 	}
 
 	connect(filter, &ListFilter::changed, this, &AboutConfigFrame::fillList);
@@ -399,7 +402,7 @@ void AboutConfigFrame::fillList() {
 }
 
 void AboutConfigFrame::updateStatus(const QString& text) {
-	matchLabel->setText(loaded > visible ? tr("%1 Matched setting(s) found").arg(visible) : tr("No filtering terms specified"));
+	matchLabel->setText(loaded > visible ? tr("%1 Matched setting(s) found").arg(visible) : tr("No filtering terms specified"), true);
 	if(!text.isEmpty()) {
 		statusLabel->setText(text);
 	}
@@ -500,6 +503,7 @@ QMenu* AboutConfigFrame::makeMenu() {
 	auto* proxy = static_cast<QSortFilterProxyModel*>(table->model());
 	const auto entry = model->at(proxy->mapToSource(current).row());
 	auto* menu = new QMenu(this);
+	setMenuTitle(menu, icon(), entry.name);
 	menu->addAction(entry.type == SettingsManager::TYPE_BOOL ? tr("&Toggle") : tr("&Modify"), this, &AboutConfigFrame::modify);
 	menu->addSeparator();
 	menu->addAction(tr("Copy &Name"), this, [name = entry.name] { QApplication::clipboard()->setText(name); });

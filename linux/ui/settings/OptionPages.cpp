@@ -10,19 +10,21 @@
 #include "Core.h"
 
 #include "OptionPages.h"
+#include "DesktopIntegration.h"
 #include "Icons.h"
 
-#include <dcpp/core/io/File.h>
 #include <dcpp/recents/WindowManager.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/util/Util.h>
 
 #include <QComboBox>
+#include <QDir>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QRadioButton>
 #include <QSlider>
 #include <QSpinBox>
@@ -55,6 +57,22 @@ const SettingsPage::ListItem AppearancePage::listItems[] = {
 	{ 0, nullptr, nullptr, nullptr, nullptr }
 };
 
+namespace {
+
+/** The name of a language, with the one it has itself, or with the country when there is a translation for that: "German (Deutsch)",
+"Portuguese (Brazil)". */
+QString languageName(const QString& code) {
+	const QLocale locale(code);
+	if(locale.language() == QLocale::C) {
+		return QString();
+	}
+	const auto name = QLocale::languageToString(locale.language());
+	const auto more = code.contains(QLatin1Char('_')) ? QLocale::territoryToString(locale.territory()) : locale.nativeLanguageName();
+	return more.isEmpty() || more == name ? name : QStringLiteral("%1 (%2)").arg(name, more);
+}
+
+}
+
 AppearancePage::AppearancePage(QWidget* parent) :
 SettingsPage(parent, "IDH_APPEARANCEPAGE"),
 options(nullptr),
@@ -67,6 +85,7 @@ languages(nullptr)
 		auto group = addGroup(tr("Options"), nullptr);
 		grid->addWidget(group, 0, 0);
 		options = new CheckList(this);
+		options->setAccessibleName(tr("Options"));
 		vbox(group)->addWidget(options);
 	}
 
@@ -120,25 +139,16 @@ languages(nullptr)
 
 	read(items);
 	read(listItems, options);
+	options->item(0)->setToolTip(desktop::minimizeNote());
 
 	// the languages that have translations installed
 	std::map<std::string, std::string, noCaseStringLess> langs;
 	langs["en"] = "English (United States)";
 
-	for(auto& i : File::findFiles(Util::getPath(Util::PATH_LOCALE), "*")) {
-		const std::string dir = i + "LC_MESSAGES" PATH_SEPARATOR_STR;
-		const auto files = File::findFiles(dir, "*.mo");
-		if(std::find(files.begin(), files.end(), dir + "dcpp.mo") == files.end() &&
-			std::find(files.begin(), files.end(), dir + "dcpp-win32.mo") == files.end())
-		{
-			continue;
-		}
-
-		const auto text = Util::getLastDir(i);
-		try {
-			langs[text] = File(i + "name.txt", File::READ, File::OPEN).read();
-		} catch(const FileException&) {
-			langs[text] = "";
+	const QDir installed(QString::fromStdString(Util::getPath(Util::PATH_LOCALE)));
+	for(const auto& code : installed.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+		if(installed.exists(code + QStringLiteral("/LC_MESSAGES/dcpp-win32.mo"))) {
+			langs[code.toStdString()] = languageName(code).toStdString();
 		}
 	}
 
@@ -218,7 +228,7 @@ preview(nullptr),
 options(nullptr)
 {
 	grid->setColumnStretch(0, 1);
-	grid->setRowStretch(3, 1);
+	grid->setRowStretch(4, 1);
 
 	const auto config = TabConfig::fromSettings();
 
@@ -275,7 +285,7 @@ options(nullptr)
 		widthValue = new QLabel(this);
 		widthValue->setAlignment(Qt::AlignCenter);
 		cur2->addWidget(widthValue);
-		cur->addWidget(group, 2);
+		cur->addWidget(group, 1);
 
 		group = addGroup(tr("Tab height"), "IDH_SETTINGS_TAB_WIDTH");
 		heightGroup = group;
@@ -291,34 +301,39 @@ options(nullptr)
 		heightValue = new QLabel(this);
 		heightValue->setAlignment(Qt::AlignCenter);
 		cur2->addWidget(heightValue);
-		cur->addWidget(group, 2);
+		cur->addWidget(group, 1);
+	}
 
-		group = addGroup(tr("Close button"), "IDH_SETTINGS_TABS_DRAW");
-		cur2 = vbox(group);
+	{
+		auto group = addGroup(tr("Close button"), "IDH_SETTINGS_TABS_DRAW");
+		grid->addWidget(group, 2, 0);
+		auto cur = hbox(group);
 		closeSelected = makeRadio(tr("On the tab in front"), nullptr, this);
 		closeAll = makeRadio(tr("On every tab"), nullptr, this);
 		closeNone = makeRadio(tr("None (a middle click closes)"), nullptr, this);
-		cur2->addWidget(closeSelected);
-		cur2->addWidget(closeAll);
-		cur2->addWidget(closeNone);
+		cur->addWidget(closeSelected);
+		cur->addWidget(closeAll);
+		cur->addWidget(closeNone);
+		cur->addStretch(1);
 		(config.closeButton == dcpp::SettingsManager::TAB_CLOSE_ALL ? closeAll :
 			config.closeButton == dcpp::SettingsManager::TAB_CLOSE_NONE ? closeNone : closeSelected)->setChecked(true);
-		cur->addWidget(group, 3);
 	}
 
 	{
 		auto group = addGroup(tr("Preview"), "IDH_SETTINGS_TAB_PREVIEW");
-		grid->addWidget(group, 2, 0);
+		grid->addWidget(group, 3, 0);
 		auto cur = vbox(group);
 		previewHost = new QWidget(this);
-		previewHost->setFixedHeight(100);
+		previewHost->setFixedHeight(78);   // (the highest tab has 64 pixels)
 		auto box = vbox(previewHost);
 		box->setAlignment(Qt::AlignTop);
 		cur->addWidget(previewHost);
 
 		// The strip as it is, with four tabs: one with a hub's icon, the one in front, a marked one, and another.
 		preview = new NoxTabBar(previewHost);
-		preview->setEnabled(false);
+		// It is only to look at. (A strip that is switched off would be gray, not as the tabs will be.)
+		preview->setAttribute(Qt::WA_TransparentForMouseEvents);
+		preview->setFocusPolicy(Qt::NoFocus);
 		preview->addTab(resIcon("HubOn"), tr("Example hub tab"));
 		preview->addTab(resIcon("DCPlusPlus"), tr("Selected tab"));
 		preview->addTab(resIcon("DCPlusPlus"), tr("Highlighted tab"));
@@ -330,8 +345,9 @@ options(nullptr)
 
 	{
 		auto group = addGroup(tr("Tab highlight on content change"), nullptr);
-		grid->addWidget(group, 3, 0);
+		grid->addWidget(group, 4, 0);
 		options = new CheckList(this);
+		options->setAccessibleName(tr("Tab highlight on content change"));
 		vbox(group)->addWidget(options);
 	}
 
@@ -460,11 +476,13 @@ doubleClick(nullptr)
 	auto group = addGroup(tr("Window options"), nullptr);
 	grid->addWidget(group, 0, 0);
 	options = new CheckList(this);
+	options->setAccessibleName(tr("Window options"));
 	vbox(group)->addWidget(options);
 
 	group = addGroup(tr("Confirm dialog options"), nullptr);
 	grid->addWidget(group, 1, 0);
 	confirm = new CheckList(this);
+	confirm->setAccessibleName(tr("Confirm dialog options"));
 	vbox(group)->addWidget(confirm);
 
 	// What a double click on a user does (Linux): the list of users and a name in the chat.
@@ -505,7 +523,7 @@ QGridLayout* addSubGrid(QGroupBox* group) {
 QSpinBox* addBox(SettingsPage* page, QGridLayout* grid, int row, const QString& text, const char* helpId) {
 	auto label = new QLabel(text, page);
 	setHelp(label, helpId);
-	grid->addWidget(label, row, 0, Qt::AlignRight | Qt::AlignBottom);
+	grid->addWidget(label, row, 0, Qt::AlignRight | Qt::AlignVCenter);
 
 	auto box = makeSpinBox(0, 32767, page);
 	setHelp(box, helpId);

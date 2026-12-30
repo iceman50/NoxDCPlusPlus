@@ -11,6 +11,8 @@
 
 #include "GeneralPage.h"
 
+#include "DesktopIntegration.h"
+
 #include <dcpp/settings/SettingsManager.h>
 
 #include <QCheckBox>
@@ -41,26 +43,26 @@ connections(nullptr)
 		cur->setSpacing(grid->spacing());
 		cur->setColumnStretch(1, 1);
 
-		cur->addWidget(makeLabel(tr("Nick"), "IDH_SETTINGS_GENERAL_NICK"), 0, 0, Qt::AlignRight | Qt::AlignBottom);
+		cur->addWidget(makeLabel(tr("Nick"), "IDH_SETTINGS_GENERAL_NICK"), 0, 0, Qt::AlignRight | Qt::AlignVCenter);
 		auto nick = new QLineEdit(this);
 		items.push_back({ nick, SettingsManager::NICK, Str });
 		setHelp(nick, "IDH_SETTINGS_GENERAL_NICK");
 		preventSpaces(nick);
 		cur->addWidget(nick, 0, 1);
 
-		cur->addWidget(makeLabel(tr("Description"), "IDH_SETTINGS_GENERAL_DESCRIPTION"), 1, 0, Qt::AlignRight | Qt::AlignBottom);
+		cur->addWidget(makeLabel(tr("Description"), "IDH_SETTINGS_GENERAL_DESCRIPTION"), 1, 0, Qt::AlignRight | Qt::AlignVCenter);
 		auto box = new QLineEdit(this);
 		items.push_back({ box, SettingsManager::DESCRIPTION, Str });
 		setHelp(box, "IDH_SETTINGS_GENERAL_DESCRIPTION");
 		cur->addWidget(box, 1, 1);
 
-		cur->addWidget(makeLabel(tr("Email"), "IDH_SETTINGS_GENERAL_EMAIL"), 2, 0, Qt::AlignRight | Qt::AlignBottom);
+		cur->addWidget(makeLabel(tr("Email"), "IDH_SETTINGS_GENERAL_EMAIL"), 2, 0, Qt::AlignRight | Qt::AlignVCenter);
 		box = new QLineEdit(this);
 		items.push_back({ box, SettingsManager::EMAIL, Str });
 		setHelp(box, "IDH_SETTINGS_GENERAL_EMAIL");
 		cur->addWidget(box, 2, 1);
 
-		cur->addWidget(makeLabel(tr("Line speed (upload)"), "IDH_SETTINGS_GENERAL_CONNECTION"), 3, 0, Qt::AlignRight | Qt::AlignBottom);
+		cur->addWidget(makeLabel(tr("Line speed (upload)"), "IDH_SETTINGS_GENERAL_CONNECTION"), 3, 0, Qt::AlignRight | Qt::AlignVCenter);
 		auto conn = hbox();
 		connections = new QComboBox(this);
 		connections->setSizeAdjustPolicy(QComboBox::AdjustToContents);
@@ -99,6 +101,7 @@ connections(nullptr)
 
 		auto box = new QCheckBox(tr("Enable away mode when NoxDC++ is minimized"), this);
 		setHelp(box, "IDH_SETTINGS_GENERAL_AUTO_AWAY");
+		box->setToolTip(desktop::minimizeNote());
 		items.push_back({ box, SettingsManager::AUTO_AWAY, Bool });
 		cur->addWidget(box, 0, Qt::AlignLeft);
 

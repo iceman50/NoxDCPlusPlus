@@ -17,6 +17,7 @@
 
 #include "TransferView.h"
 
+#include "MenuTitle.h"
 #include "TransferUpdate.h"
 #include "Convert.h"
 #include "Core.h"
@@ -39,6 +40,7 @@
 #include <QPainter>
 #include <QShortcut>
 #include <QSortFilterProxyModel>
+#include <QStyle>
 #include <QStyledItemDelegate>
 #include <QTreeView>
 #include <QVBoxLayout>
@@ -274,6 +276,10 @@ void ConnItem::update(const TransferUpdate& ui) {
 }
 
 void TransferItem::update() {
+	if(http) {
+		// It has no connections to add up: its own updates say all there is.
+		return;
+	}
 	const auto previousSize = size;
 	timeleft = 0;
 	speed = 0;
@@ -426,6 +432,15 @@ void TransferItem::updateHttp(const TransferUpdate& ui) {
 	}
 }
 
+/** The icon of a row: a user, the chat channels, or the file by its type. */
+QIcon rowIcon(TransferRow* item) {
+	if(item->isConnection) {
+		return resIcon("User");
+	}
+	const auto& transfer = item->transfer();
+	return transfer.type == dcpp::CONNECTION_TYPE_PM ? resIcon("UserOn") : fileIcon(transfer.columns[File]);
+}
+
 /** The rows: the transfers, and under one that has several connections a row for each of them. */
 class TransferModel : public QAbstractItemModel {
 public:
@@ -569,18 +584,14 @@ public:
 		const int column = index.column();
 		switch(role) {
 		case Qt::DisplayRole: return item->columns[column];
-		case Qt::DecorationRole: {
-			if(column != File) {
-				return QVariant();
+		case Qt::DecorationRole:
+			if(column == File) {
+				return rowIcon(item);
 			}
-			static const QIcon file = resIcon("File");
-			static const QIcon user = resIcon("User");
-			static const QIcon chat = resIcon("TrayPM");
-			if(item->isConnection) {
-				return user;
+			if(column == Ip && dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::GET_USER_COUNTRY)) {
+				return flagIcon(item->countryCode);
 			}
-			return item->transfer().type == dcpp::CONNECTION_TYPE_PM ? chat : file;
-		}
+			return QVariant();
 		case Qt::TextAlignmentRole: return numericalColumn[column] ? QVariant(static_cast<int>(Qt::AlignRight | Qt::AlignVCenter)) : QVariant();
 		case BarRole: return item->barPos();
 		case TypeRole: return item->transfer().type;
@@ -669,12 +680,19 @@ public:
 		const QColor frame = window.lightness() >= 128 ? window.darker(130) : window.lighter(130);
 		const QColor well = window.lightness() >= 128 ? window.darker(112) : window.lighter(112);
 
+		// (In a language that is written from right to left the bar begins at the right.)
+		const auto placed = [&option](const QRect& where) { return QStyle::visualRect(option.direction, option.rect, where); };
 		painter->save();
 		QRect rect = option.rect.adjusted(0, 1, -1, -1);
 		painter->fillRect(option.rect, window);
 		painter->setPen(frame);
 		painter->setBrush(well);
-		painter->drawRect(rect.adjusted(0, 0, -1, -1));
+		painter->drawRect(placed(rect).adjusted(0, 0, -1, -1));
+		// The arrow of a download or an upload is in front of the bar.
+		const int iconSize = QApplication::style()->pixelMetric(QStyle::PM_SmallIconSize, &option, option.widget);
+		const QRect iconRect(rect.left() + 1, rect.top() + (rect.height() - iconSize) / 2, iconSize, iconSize);
+		resIcon(download ? "Download" : "Upload").paint(painter, placed(iconRect));
+		rect.setLeft(iconRect.right() + 1);
 		const double pos = index.data(BarRole).toDouble();
 		QRect bar = rect.adjusted(1, 1, -1, -1);
 		if(pos > 0) {
@@ -682,7 +700,7 @@ public:
 			QLinearGradient gradient(bar.topLeft(), bar.bottomLeft());
 			gradient.setColorAt(0, base.lighter(130));
 			gradient.setColorAt(1, base.darker(130));
-			painter->fillRect(bar, gradient);
+			painter->fillRect(placed(bar), gradient);
 		} else {
 			bar.setWidth(0);
 		}
@@ -695,12 +713,12 @@ public:
 		const QString shown = metrics.elidedText(text, Qt::ElideRight, textRect.width());
 		painter->setFont(rowFont);
 		// What is over the bar is in the color of the text for the bar, the rest in the one of the window.
-		painter->setClipRect(QRect(rect.left(), rect.top(), bar.right() - rect.left() + 1, rect.height()));
+		painter->setClipRect(placed(QRect(rect.left(), rect.top(), bar.right() - rect.left() + 1, rect.height())));
 		painter->setPen(barText);
-		painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, shown);
-		painter->setClipRect(QRect(bar.right() + 1, rect.top(), rect.right() - bar.right(), rect.height()));
+		painter->drawText(placed(textRect), Qt::AlignVCenter | Qt::AlignLeft, shown);
+		painter->setClipRect(placed(QRect(bar.right() + 1, rect.top(), rect.right() - bar.right(), rect.height())));
 		painter->setPen(option.palette.color(QPalette::Text));
-		painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, shown);
+		painter->drawText(placed(textRect), Qt::AlignVCenter | Qt::AlignLeft, shown);
 		painter->restore();
 	}
 };
@@ -987,6 +1005,7 @@ TransferView::TransferView(QWidget* parent) : QWidget(parent) {
 	proxy = new TransferProxy(this);
 	proxy->setSourceModel(model);
 	list = new QTreeView(this);
+	list->setAccessibleName(tr("Transfers"));
 	list->setObjectName(QStringLiteral("transferList"));
 	list->setModel(proxy);
 	list->setSortingEnabled(true);
@@ -1210,6 +1229,9 @@ void TransferView::refreshCountries() {
 	auto* geo = dcpp::GeoManager::getInstance();
 	const auto format = dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::COUNTRY_FORMAT);
 	for(const auto& transfer : model->transfers()) {
+		if(transfer->http) {
+			continue;
+		}
 		for(auto& conn : transfer->conns) {
 			const auto location = geo->lookup(ss(conn->columns[Ip]));
 			conn->countryCode = qs(location.code);
@@ -1320,12 +1342,14 @@ QMenu* TransferView::makeMenu() {
 	if(items.size() == 1) {
 		auto* item = items.front();
 		QString title = item->transfer().columns[File];
+		auto icon = rowIcon(item);
 		if(item->isConnection || title.isEmpty()) {
 			title = item->columns[User];
+			icon = resIcon("User");
 		}
-		menu->addSection(title);
+		setMenuTitle(menu, icon, title);
 	} else {
-		menu->addSection(tr("%1 items").arg(items.size()));
+		setMenuTitle(menu, resIcon("UpDownload"), tr("%1 items").arg(items.size()));
 	}
 
 	if(!users.isEmpty()) {
@@ -1369,7 +1393,7 @@ QMenu* TransferView::makeMenu() {
 	} else if(!files.empty()) {
 		menu->addSeparator();
 		for(auto* transfer : files) {
-			addHashItems(menu->addMenu(resIcon("File"), transfer->columns[File]), transfer);
+			addHashItems(menu->addMenu(fileIcon(transfer->columns[File]), transfer->columns[File]), transfer);
 		}
 	}
 

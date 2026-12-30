@@ -418,15 +418,16 @@ void StatsFrame::paintInfo(QPainter& painter, const QRect& rect) {
 	}
 	const int sectionHeaderHeight = fontHeight + 10;
 	const int sectionGap = 8;
+	const int cardBottom = 4;
 	int rowHeight = fontHeight + 5;
 	const int available = std::max(0, bottom(rect) - PANEL_PADDING - y);
-	const int fixedHeight = static_cast<int>(infoSections.size()) * (sectionHeaderHeight + sectionGap) - sectionGap;
+	const int fixedHeight = static_cast<int>(infoSections.size()) * (sectionHeaderHeight + cardBottom + sectionGap) - sectionGap;
 	if(totalRows > 0 && fixedHeight + rowHeight * totalRows > available) {
 		rowHeight = std::max(fontHeight + 1, (available - fixedHeight) / totalRows);
 	}
 
 	for(const auto& section: infoSections) {
-		const int sectionHeight = sectionHeaderHeight + rowHeight * static_cast<int>(section.rows.size());
+		const int sectionHeight = sectionHeaderHeight + rowHeight * static_cast<int>(section.rows.size()) + cardBottom;
 		const QRect card(rect.left() + PANEL_PADDING, y, rect.width() - PANEL_PADDING * 2, sectionHeight);
 		if(card.top() >= bottom(rect) - PANEL_PADDING) {
 			break;

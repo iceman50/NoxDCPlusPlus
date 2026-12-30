@@ -48,6 +48,7 @@ commands(nullptr)
 	setHelp(this, "IDH_SETTINGS_UC_LIST");
 
 	commands = new Table({ tr("Name"), tr("Command"), tr("Hub") }, this);
+	commands->setAccessibleName(tr("User commands"));
 	commands->setColumnWidth(0, 100);
 	commands->setColumnWidth(2, 100);
 	commands->header()->setSectionResizeMode(1, QHeaderView::Stretch);

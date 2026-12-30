@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (C) 2026 iceman50 -->
+<!-- The packages of plugins, for the desktop: what a .dcext2 file is, and so which program opens it. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-noxdcpp-plugin">
+    <comment>NoxDC++ plugin</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.dcext2"/>
+  </mime-type>
+</mime-info>

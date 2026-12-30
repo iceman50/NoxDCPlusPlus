@@ -37,6 +37,7 @@ ShareProfileBox::ShareProfileBox(QWidget* parent) : QGroupBox(tr("Shared folders
 	auto* layout = new QVBoxLayout(this);
 	inherit = new QCheckBox(tr("Use the default share on this hub"), this);
 	folders = new QTreeWidget(this);
+	folders->setAccessibleName(tr("Shared folders"));
 	folders->setColumnCount(3);
 	folders->setHeaderLabels({ tr("Virtual folder"), tr("Shared directories"), tr("Hashed size") });
 	folders->setRootIsDecorated(false);

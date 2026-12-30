@@ -97,15 +97,18 @@ public:
 	explicit Listener(HubSession* owner) : owner(owner) { }
 
 	void on(Connecting, Client* c) noexcept override {
-		const auto text = tr("Connecting to %1...").arg(qs(c->getHubUrl()));
+		// The address that is tried: the hub's own, or the one it gave for when it cannot be reached.
+		const auto text = tr("Connecting to %1...").arg(bracketed(c->getConnectionUrl()));
+		line(ChatLine::Status, text);
 		state(Connecting_, text);
 	}
 
 	void on(Connected, Client* c) noexcept override {
-		const auto encrypted = c->isSecure();
-		const auto text = encrypted
-			? tr("Connected (%1)").arg(qs(c->getTlsInfo()))
-			: tr("Connected");
+		const auto text = tr("Connected");
+		line(ChatLine::Status, text);
+		if(c->isUsingFailover()) {
+			line(ChatLine::Status, tr("Connected to failover hub address %1").arg(bracketed(c->getConnectionUrl())));
+		}
 		state(Connected_, text);
 		info(c);
 	}
@@ -185,7 +188,7 @@ public:
 	}
 
 	void on(StatusMessage, Client*, const string& text, int flags) noexcept override {
-		line(ChatLine::Status, qs(text), (flags & ClientListener::FLAG_IS_SPAM) != 0);
+		line(ChatLine::Status, qs(text), (flags & ClientListener::FLAG_IS_SPAM) != 0, (flags & ClientListener::FLAG_IS_PROTOCOL_SPOOF) != 0);
 	}
 
 	void on(HubFull, Client*) noexcept override {
@@ -193,11 +196,11 @@ public:
 	}
 
 	void on(NickTaken, Client*) noexcept override {
-		line(ChatLine::Error, tr("The nick is already taken in this hub."));
+		line(ChatLine::Error, tr("Your nick was already taken, please change to something else!"));
 	}
 
 	void on(SearchFlood, Client*, const string& text) noexcept override {
-		line(ChatLine::Status, tr("Search flood: %1").arg(qs(text)));
+		line(ChatLine::Status, tr("Search spam detected from %1").arg(qs(text)), true);
 	}
 
 	void on(ClientLine, Client*, const string& text, int type) noexcept override {
@@ -234,11 +237,14 @@ private:
 		});
 	}
 
-	void line(ChatLine::Kind kind, const QString& text, bool spam = false) {
+	static QString bracketed(const string& url) { return qs(Util::addBrackets(url)); }
+
+	void line(ChatLine::Kind kind, const QString& text, bool spam = false, bool inert = false) {
 		ChatLine l;
 		l.kind = kind;
 		l.text = text;
 		l.spam = spam;
+		l.inert = inert;
 		l.time = static_cast<qint64>(time(nullptr));
 		post([owner = owner, l] { Q_EMIT owner->chat(l); });
 	}
@@ -332,6 +338,16 @@ void HubSession::sendPassword(const QString& password) {
 	// Kept for the session (a reconnect sends it again), as the Windows window's /password and login box do.
 	client->setPassword(ss(password));
 	client->password(ss(password));
+}
+
+void HubSession::login(const QString& nick, const QString& password) {
+	client->get(HubSettings::Nick) = ss(nick);
+	sendPassword(password);
+}
+
+int HubSession::rank() const {
+	const auto& me = client->getMyIdentity();
+	return !client->isConnected() ? 0 : me.isOp() ? 2 : me.isRegistered() ? 1 : 0;
 }
 
 void HubSession::sendCommand(const UserCommand& command, const QHash<QString, QString>& lineParams) {

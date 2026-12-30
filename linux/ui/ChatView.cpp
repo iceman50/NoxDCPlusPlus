@@ -13,6 +13,7 @@
 #include "ChatMarkup.h"
 #include "Convert.h"
 #include "LinkActions.h"
+#include "settings/Dialogs.h"
 #include "settings/Icons.h"
 #include "theme/Appearance.h"
 #include "theme/EmoticonImages.h"
@@ -20,10 +21,12 @@
 #include <algorithm>
 #include <memory>
 
+#include <QClipboard>
 #include <QContextMenuEvent>
 #include <QDateTime>
 #include <QFile>
 #include <QAbstractTextDocumentLayout>
+#include <QGuiApplication>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QKeyEvent>
@@ -31,6 +34,7 @@
 #include <QScrollBar>
 #include <QShowEvent>
 #include <QTimer>
+#include <QUrl>
 #include <QWheelEvent>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -38,6 +42,7 @@
 
 #include <dcpp/core/io/xml/SimpleXML.h>
 #include <dcpp/message/ChatMessage.h>
+#include <dcpp/plugins/PluginManager.h>
 #include <dcpp/message/Tagger.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/util/Util.h>
@@ -138,8 +143,83 @@ void ChatView::keyPressEvent(QKeyEvent* event) {
 			event->accept();
 			return;
 		}
+		if(event->key() == Qt::Key_F) {
+			askFind();
+			event->accept();
+			return;
+		}
+	}
+	if(event->modifiers() == Qt::NoModifier && event->key() == Qt::Key_F3) {
+		findNext();
+		event->accept();
+		return;
+	}
+	if(event->modifiers() == Qt::NoModifier && event->key() == Qt::Key_Escape) {
+		endFind();
+		// The window goes back to its message box with it.
+		event->ignore();
+		return;
 	}
 	QTextBrowser::keyPressEvent(event);
+}
+
+bool ChatView::findText(const QString& text) {
+	if(text.isEmpty()) {
+		return false;
+	}
+	if(text != needle) {
+		needle = text;
+		moveCursor(QTextCursor::End);
+	}
+	if(!find(needle, QTextDocument::FindBackward)) {
+		// Once more from the end: above the first one comes the last.
+		moveCursor(QTextCursor::End);
+		if(!find(needle, QTextDocument::FindBackward)) {
+			needle.clear();
+			Q_EMIT textNotFound(text);
+			return false;
+		}
+	}
+	setFocus();
+	return true;
+}
+
+void ChatView::askFind() {
+	// (A line ends with a character of its own in a selection: only the first line is a text to look for.)
+	const auto selected = textCursor().selectedText().section(QChar::ParagraphSeparator, 0, 0);
+	ParamDialog dialog(this, tr("Search"), tr("Specify search string"), selected.isEmpty() ? needle : selected);
+	if(dialog.exec() == QDialog::Accepted) {
+		findText(dialog.value());
+	}
+}
+
+void ChatView::findNext() {
+	if(needle.isEmpty()) {
+		askFind();
+	} else {
+		findText(needle);
+	}
+}
+
+void ChatView::endFind() {
+	needle.clear();
+	moveCursor(QTextCursor::End);
+	verticalScrollBar()->setValue(verticalScrollBar()->maximum());
+}
+
+QMenu* ChatView::createBasicMenu() {
+	auto* menu = createStandardContextMenu();
+	// The link under the pointer has a menu of its own (addLinkMenu), as in the Windows program, where Qt has one line for it.
+	for(auto* action: menu->actions()) {
+		if(action->objectName() == QStringLiteral("link-copy")) {
+			menu->removeAction(action);
+		}
+	}
+	const bool some = !document()->isEmpty();
+	menu->addSeparator();
+	menu->addAction(tr("&Find...") + QStringLiteral("\tCtrl+F"), this, &ChatView::askFind)->setEnabled(some);
+	menu->addAction(tr("Find &Next") + QStringLiteral("\tF3"), this, &ChatView::findNext)->setEnabled(some);
+	return menu;
 }
 
 MarkupOptions ChatView::markupOptions() const {
@@ -243,8 +323,9 @@ QMenu* ChatView::createMenu(const QPoint& at) {
 	if(menuBuilder) {
 		menu = menuBuilder(at);
 	} else {
-		menu = createStandardContextMenu();
-		if(menu && menuFiller) {
+		menu = createBasicMenu();
+		addLinkMenu(menu);
+		if(menuFiller) {
 			menuFiller(menu);
 		}
 	}
@@ -254,6 +335,18 @@ QMenu* ChatView::createMenu(const QPoint& at) {
 		menu->addAction(tr("Normal text size (%1%)").arg(100), menu, [] { ChatView::resetZoom(); });
 	}
 	return menu;
+}
+
+void ChatView::addLinkMenu(QMenu* menu) {
+	const auto link = anchorAt(menuPoint);
+	if(link.isEmpty()) {
+		return;
+	}
+	menu->addSeparator();
+	const auto name = menu->fontMetrics().elidedText(link, Qt::ElideMiddle, menu->fontMetrics().averageCharWidth() * 60);
+	auto* links = menu->addMenu(resIcon("Links"), QString(name).replace(QLatin1Char('&'), QStringLiteral("&&")));
+	links->setDefaultAction(links->addAction(resIcon("Right"), tr("&Open"), this, [this, link] { Q_EMIT anchorClicked(QUrl(link)); }));
+	links->addAction(tr("&Copy"), this, [link] { QGuiApplication::clipboard()->setText(link); });
 }
 
 void ChatView::contextMenuEvent(QContextMenuEvent* event) {
@@ -328,6 +421,8 @@ std::string ChatView::markupOf(const ChatLine& line) {
 	const auto text = [&tmp](const QString& value) {
 		dcpp::Tagger tags(ss(value));
 		dcpp::ChatMessage::format(tags, tmp);
+		// Plugins can add to what the program says too.
+		dcpp::PluginManager::getInstance()->decorate(tags, nullptr, true);
 		return tags.merge(tmp);
 	};
 	const auto stamp = [&tmp, &line](const char* id) {
@@ -347,16 +442,22 @@ std::string ChatView::markupOf(const ChatLine& line) {
 	}
 	case ChatLine::Private:
 		return "<span id=\"systemMessage\" style=\"white-space: pre-wrap;\">" + stamp("timestamp") + "<span id=\"text\">" +
-			dcpp::SimpleXML::escape("[" + ss(tr("private message from %1").arg(line.nick)) + "] ", tmp, false) + text(line.text) + "</span></span>";
+			text(tr("Private message from %1: %2").arg(line.nick, line.text)) + "</span></span>";
 	case ChatLine::Status:
 	case ChatLine::Error:
-	default:
+	default: {
+		// What the program says starts with three stars, as in the Windows program.
+		const QString stars = line.text.startsWith(QLatin1String("*** ")) ? QString() : QStringLiteral("*** ");
 		if(!line.link.isEmpty()) {
-			return "<span id=\"systemMessage\" style=\"white-space: pre-wrap;\">" + stamp("timestamp") + "<a href=\"" +
+			return "<span id=\"systemMessage\" style=\"white-space: pre-wrap;\">" + stamp("timestamp") + ss(stars) + "<a href=\"" +
 				dcpp::SimpleXML::escape(ss(line.link), tmp, true) + "\">" + dcpp::SimpleXML::escape(ss(line.text), tmp, false) + "</a></span>";
 		}
+		if(line.inert) {
+			return "<span id=\"systemMessage\" style=\"white-space: pre-wrap;\">" + stamp("timestamp") + dcpp::SimpleXML::escape(ss(stars + line.text), tmp, false) + "</span>";
+		}
 		return "<span id=\"systemMessage\" style=\"white-space: pre-wrap;\">" + stamp("timestamp") + "<span id=\"text\">" +
-			text(line.text) + "</span></span>";
+			text(stars + line.text) + "</span></span>";
+	}
 	}
 }
 

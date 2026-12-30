@@ -11,9 +11,11 @@
 
 #include "Core.h"
 #include "Convert.h"
+#include "DesktopNotifier.h"
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -42,6 +44,7 @@ const Event events[] = {
 
 Balloon showBalloon;
 std::function<bool ()> foreground;
+QPointer<DesktopNotifier> desktopNotifier;
 
 } // namespace
 
@@ -65,6 +68,14 @@ void playSound(const QString& sound) {
 void setBalloon(Balloon balloon, std::function<bool ()> inForeground) {
 	showBalloon = std::move(balloon);
 	foreground = std::move(inForeground);
+}
+
+void setDesktop(DesktopNotifier* notifier) {
+	desktopNotifier = notifier;
+}
+
+DesktopNotifier* desktop() {
+	return desktopNotifier;
 }
 
 QString title(Type type) {

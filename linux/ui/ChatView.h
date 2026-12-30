@@ -62,6 +62,18 @@ public:
 	/** The text as HTML, with the addresses that the program can open made into links (and line breaks made `<br>`). */
 	static QString linked(const QString& text);
 
+	/** Looks for a text upward from the end of the chat, and selects what it finds; the same text again finds the one above that,
+	and after the first one the last again. The chat gets the focus. False when the text is nowhere in the chat (textNotFound()). */
+	bool findText(const QString& text);
+	/** Asks for the text to look for, with the selected one as the suggestion. */
+	void askFind();
+	/** Looks for the last text again; asks for one when there is none. */
+	void findNext();
+	/** The end of a search: nothing is selected any more, and the chat is at its last line again. */
+	void endFind();
+	/** Copy, Select All, Find... and Find Next: what a menu of the right button starts with. The caller deletes it. */
+	QMenu* createBasicMenu();
+
 	/** What a search from the menu of the right button is for: the selected text, or else the address under the point of the
 	click. Empty when there is neither. */
 	QString searchText() const;
@@ -88,12 +100,17 @@ public:
 	/** Whether the chat has its text redrawn for a zoom that is still to come (a chat that is not in view waits until it is). */
 	bool zoomPending() const { return needsRedraw; }
 
+Q_SIGNALS:
+	/** What was looked for is nowhere in the chat. */
+	void textNotFound(const QString& text);
+
 protected:
 	void contextMenuEvent(QContextMenuEvent* event) override;
 	void mouseDoubleClickEvent(QMouseEvent* event) override;
 	/** Ctrl and the wheel zoom the text, as in a browser; the wheel alone scrolls. */
 	void wheelEvent(QWheelEvent* event) override;
-	/** Ctrl and plus or minus zoom the text. (Ctrl+0 is the menu bar's, as in the Windows program.) */
+	/** Ctrl and plus or minus zoom the text (Ctrl+0 is the menu bar's, as in the Windows program); Ctrl+F and F3 look for a text
+	and Esc ends that. */
 	void keyPressEvent(QKeyEvent* event) override;
 	void showEvent(QShowEvent* event) override;
 
@@ -101,6 +118,8 @@ private:
 	MarkupOptions markupOptions() const;
 	/** The zoom changed: the chat draws itself again once the wheel has rested, or when it is shown if it is not now. */
 	void zoomChanged();
+	/** The submenu of the link under the pointer: open it, copy its address. */
+	void addLinkMenu(QMenu* menu);
 	static std::string markupOf(const ChatLine& line);
 	void appendLine(const std::string& markup);
 	void paint(const std::string& markup);
@@ -116,6 +135,8 @@ private:
 	std::function<QMenu* (const QPoint&)> menuBuilder;
 	std::function<bool (const QString&)> nickHandler;
 	QTimer* redrawTimer;
+	/** What is looked for (Find). */
+	QString needle;
 	/** What the wheel turned and did not yet make a step of (a touch pad gives it in small parts). */
 	int wheelRemainder = 0;
 	bool needsRedraw = false;

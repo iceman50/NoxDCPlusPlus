@@ -69,7 +69,7 @@ oldSelection(-1)
 		column->addLayout(cur);
 
 		auto label = makeLabel(tr("Directory"), "IDH_SETTINGS_LOG_DIRECTORY");
-		cur->addWidget(label, 0, 0, Qt::AlignRight | Qt::AlignBottom);
+		cur->addWidget(label, 0, 0, Qt::AlignRight | Qt::AlignVCenter);
 
 		dir = new QLineEdit(this);
 		setHelp(dir, "IDH_SETTINGS_LOG_DIRECTORY");
@@ -82,6 +82,7 @@ oldSelection(-1)
 	}
 
 	options = new CheckList(this);
+	options->setAccessibleName(tr("Logs"));
 	column->addWidget(options, 1);
 
 	{
@@ -89,11 +90,11 @@ oldSelection(-1)
 		cur->setColumnStretch(1, 1);
 		column->addLayout(cur);
 
-		cur->addWidget(makeLabel(tr("Format")), 0, 0, Qt::AlignRight | Qt::AlignBottom);
+		cur->addWidget(makeLabel(tr("Format")), 0, 0, Qt::AlignRight | Qt::AlignVCenter);
 		logFormat = new QLineEdit(this);
 		cur->addWidget(logFormat, 0, 1);
 
-		cur->addWidget(makeLabel(tr("Filename")), 1, 0, Qt::AlignRight | Qt::AlignBottom);
+		cur->addWidget(makeLabel(tr("Filename")), 1, 0, Qt::AlignRight | Qt::AlignVCenter);
 		logFile = new QLineEdit(this);
 		cur->addWidget(logFile, 1, 1);
 	}
@@ -182,13 +183,15 @@ void LogPage::getValues() {
 
 // ---- Advanced ------------------------------------------------------------------------------------------------
 
-// The options of the Windows page that register the program with Windows (the links, the magnet links, the .dcext2 files,
-// the start with the system), that draw the menus and use the system's icons are left out: they have no counterpart
-// here (yet).
+// The options of the Windows page in its order. The ones that register the program with Windows do it here with the desktop
+// (DesktopIntegration.h); the one that has the program draw its menus itself is not here, as Qt always draws them.
 const SettingsPage::ListItem AdvancedPage::listItems[] = {
 	{ SettingsManager::AUTO_FOLLOW, QT_TR_NOOP("Automatically follow redirects"), "IDH_SETTINGS_ADVANCED_AUTO_FOLLOW", nullptr, nullptr },
 	{ SettingsManager::CLEAR_SEARCH, QT_TR_NOOP("Clear search box after each search"), "IDH_SETTINGS_ADVANCED_CLEAR_SEARCH", nullptr, nullptr },
 	{ SettingsManager::LIST_DUPES, QT_TR_NOOP("Keep duplicate files in your file list"), "IDH_SETTINGS_ADVANCED_LIST_DUPES", nullptr, nullptr },
+	{ SettingsManager::URL_HANDLER, QT_TR_NOOP("Open adc://, adcs://, dchub:// and nmdcs:// links with NoxDC++"), "IDH_SETTINGS_ADVANCED_URL_HANDLER", nullptr, nullptr },
+	{ SettingsManager::MAGNET_REGISTER, QT_TR_NOOP("Open magnet: links with NoxDC++"), "IDH_SETTINGS_ADVANCED_MAGNET_REGISTER", nullptr, nullptr },
+	{ SettingsManager::DCEXT_REGISTER, QT_TR_NOOP("Open .dcext2 files with NoxDC++"), "IDH_SETTINGS_ADVANCED_DCEXT_REGISTER", nullptr, nullptr },
 	{ SettingsManager::KEEP_LISTS, QT_TR_NOOP("Don't delete file lists when exiting"), "IDH_SETTINGS_ADVANCED_KEEP_LISTS", nullptr, nullptr },
 	{ SettingsManager::AUTO_KICK, QT_TR_NOOP("Automatically disconnect users who leave the hub"), "IDH_SETTINGS_ADVANCED_AUTO_KICK", nullptr, nullptr },
 	{ SettingsManager::SFV_CHECK, QT_TR_NOOP("Enable automatic SFV checking"), "IDH_SETTINGS_ADVANCED_SFV_CHECK", nullptr, nullptr },
@@ -200,8 +203,10 @@ const SettingsPage::ListItem AdvancedPage::listItems[] = {
 	{ SettingsManager::ADD_FINISHED_INSTANTLY, QT_TR_NOOP("Add finished files to share instantly (if shared)"), "IDH_SETTINGS_ADVANCED_ADD_FINISHED_INSTANTLY", nullptr, nullptr },
 	{ SettingsManager::USE_CTRL_FOR_LINE_HISTORY, QT_TR_NOOP("Use CTRL for line history"), "IDH_SETTINGS_ADVANCED_USE_CTRL_FOR_LINE_HISTORY", nullptr, nullptr },
 	{ SettingsManager::AUTO_KICK_NO_FAVS, QT_TR_NOOP("Don't automatically disconnect favorite users who leave the hub"), "IDH_SETTINGS_ADVANCED_AUTO_KICK_NO_FAVS", nullptr, nullptr },
+	{ SettingsManager::USE_SYSTEM_ICONS, QT_TR_NOOP("Use system icons when browsing files"), "IDH_SETTINGS_ADVANCED_USE_SYSTEM_ICONS", nullptr, nullptr },
 	{ SettingsManager::CLICKABLE_CHAT_LINKS, QT_TR_NOOP("Clickable chat links"), "IDH_SETTINGS_CLICKABLE_CHAT_LINKS", nullptr, nullptr },
 	{ SettingsManager::SEGMENTED_DL, QT_TR_NOOP("Enable segmented downloads"), "IDH_SETTINGS_ADVANCED_SEGMENTED_DL", nullptr, nullptr },
+	{ SettingsManager::REGISTER_SYSTEM_STARTUP, QT_TR_NOOP("Start NoxDC++ when you log in"), "IDH_SETTINGS_ADVANCED_REGISTER_SYSTEM_STARTUP", nullptr, nullptr },
 	{ 0, nullptr, nullptr, nullptr, nullptr }
 };
 
@@ -213,6 +218,7 @@ options(nullptr)
 	grid->setRowStretch(0, 1);
 
 	options = new CheckList(this);
+	options->setAccessibleName(tr("Advanced settings"));
 	grid->addWidget(options, 0, 0);
 	read(listItems, options);
 }
@@ -314,6 +320,7 @@ QGroupBox* ExpertsPage::addPrivateIdItem() {
 			QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes)
 		{
 			box->setText(QString::fromStdString(CID::generate().toBase32()));
+			box->setCursorPosition(0);
 		}
 	});
 	cur->addWidget(generate);
@@ -330,6 +337,7 @@ QGroupBox* ExpertsPage::addWhitelistItem() {
 	setHelp(box, "IDH_SETTINGS_EXPERT_WHITELIST_OPEN_URIS");
 	items.push_back({ box, SettingsManager::WHITELIST_OPEN_URIS, Str });
 	box->setText(QString::fromStdString(SETTING(WHITELIST_OPEN_URIS)));
+	box->setCursorPosition(0);
 	cur->addWidget(box, 1);
 
 	auto modify = makeButton(tr("M&odify"), "IDH_SETTINGS_EXPERT_WHITELIST_OPEN_URIS", this);
@@ -343,6 +351,7 @@ QGroupBox* ExpertsPage::addWhitelistItem() {
 
 		if(dlg.exec() == QDialog::Accepted) {
 			box->setText(dlg.values().join(QLatin1Char(';')));
+			box->setCursorPosition(0);
 		}
 	});
 	cur->addWidget(modify);

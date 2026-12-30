@@ -11,6 +11,7 @@
 
 #include "CommandDialog.h"
 
+#include "FormArea.h"
 #include "HelpViewer.h"
 #include "Icons.h"
 #include "SettingsPage.h"
@@ -70,9 +71,14 @@ helpShown(false)
 {
 	setHelp(this, "IDH_USER_COMMAND");
 	setWindowTitle(tr("Create / Modify User Command"));
-	setMinimumWidth(447);
 
-	auto column = new QVBoxLayout(this);
+	auto outer = new QVBoxLayout(this);
+	outer->setSpacing(3);
+
+	// (the fields scroll when the screen is too low for them)
+	auto form = new QWidget(this);
+	auto column = new QVBoxLayout(form);
+	column->setContentsMargins(0, 0, 0, 0);
 	column->setSpacing(3);
 
 	auto makeGroup = [this, column](const QString& title, const char* helpId) {
@@ -160,7 +166,8 @@ helpShown(false)
 
 	openHelp = new QCheckBox(tr("Always open help file with this dialog"), this);
 	openHelp->setChecked(SETTING(OPEN_USER_CMD_HELP));
-	column->addWidget(openHelp);
+	outer->addWidget(new FormArea(form, this), 1);
+	outer->addWidget(openHelp);
 
 	{
 		auto buttons = new QHBoxLayout();
@@ -180,7 +187,7 @@ helpShown(false)
 		connect(help, &QPushButton::clicked, this, [this] { showHelp(this, QStringLiteral("IDH_USER_COMMAND")); });
 		buttons->addWidget(help);
 
-		column->addLayout(buttons);
+		outer->addLayout(buttons);
 	}
 
 	int newType = None;
@@ -225,6 +232,7 @@ helpShown(false)
 	}
 
 	updateControls();
+	fitToScreen(this, 447);
 }
 
 void CommandDialog::showEvent(QShowEvent* event) {

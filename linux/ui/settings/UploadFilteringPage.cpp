@@ -135,6 +135,7 @@ void UploadFilteringPage::modify(const QString& name, QLineEdit* box) {
 
 	if(dialog.exec() == QDialog::Accepted) {
 		box->setText(dialog.values().join(QLatin1Char(';')));
+		box->setCursorPosition(0);
 	}
 }
 

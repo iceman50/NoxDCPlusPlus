@@ -173,6 +173,7 @@ void EmoticonsTab::build() {
 		grid->setRowStretch(grid->rowCount() - 1, 1);
 		// Filled in once the preview is read; a line high already, so nothing moves then.
 		previewStatus = new QLabel(QStringLiteral(" "), group);
+		previewStatus->setTextFormat(Qt::PlainText);
 		previewStatus->setWordWrap(true);
 		setHelp(previewStatus, emoticonsHelp);
 		grid->addWidget(previewStatus, nextRow(group), 0, 1, 4);

@@ -7,12 +7,15 @@
  * (at your option) any later version.
  */
 
-// The window of one hub: its chat, what you type, and its users.
+// The window of one hub, laid out as the one of the Windows program: what the hub is, in the middle at the top; the chat, and
+// its users with their filter, the size of their icons and the button of the bulletin boards under them; what you type, over
+// the whole width; and the status row, with the last message, the lock of an encrypted connection and the numbers of the users.
 
 #pragma once
 
 #include "HubSession.h"
 
+#include <QIcon>
 #include <QStringList>
 #include <QUrl>
 #include <QWidget>
@@ -21,18 +24,24 @@
 
 class QCheckBox;
 class QComboBox;
-class QLabel;
-class QLineEdit;
 class QMenu;
 class QPushButton;
 class QSortFilterProxyModel;
+class QSplitter;
 class QTableView;
+class QTimer;
 
 namespace nox {
 
+class ChatDrops;
 class ChatInput;
 class ChatView;
 class HubBbs;
+class ListFilter;
+class LoginPanel;
+class PageHeader;
+class StatusCell;
+class StatusRow;
 class UserModel;
 
 class HubWidget : public QWidget {
@@ -51,6 +60,10 @@ public:
 	QString title() const;
 	/** What the tab says: the tab text of the hub's favorite when it has one, else the title. */
 	QString tabTitle() const;
+	/** What the window is called while it is in front: the name and the description of the hub, and its address. */
+	QString windowTitle() const;
+	/** The icon of the tab: the hub, connected or not, with the mark of what the user is in it. */
+	QIcon tabIcon() const;
 	/** What the page says of the hub and the connection, in one line. */
 	QString summary() const;
 	UserModel* users() const { return model; }
@@ -64,8 +77,9 @@ public:
 	void updateRichText();
 	/** What the button does: the editor of rich text, sending what it finishes with. */
 	void openRichEditor();
-	/** The chat (for the self-test). */
+	/** The chat, and what takes the files that are dropped on it (for the self-test). */
 	ChatView* chatView() const { return chat; }
+	ChatDrops* chatDrops() const { return drops; }
 
 	/** The chat as plain text (for the self-test and for copying). */
 	QString chatText() const;
@@ -95,8 +109,13 @@ public:
 	/** Completes the nick before the cursor, as Tab does; `backwards` is Shift+Tab (the whole nick). For the self-test. */
 	void completeNick(bool backwards);
 
-	/** Says something in the chat that is the program's own (a note, an error). */
+	/** Says something that is the program's own (a note, an error): in the status row, and in the chat if the settings want
+	status messages there. */
 	void note(ChatLine::Kind kind, const QString& text);
+	/** Says something in the status row only, and in the log of status messages. */
+	void statusOnly(const QString& text);
+	/** Answers a command (/help, /info): always in the chat. */
+	void tell(const QString& text);
 	/** Shows a private message in the chat, for the ones that get no window of their own. */
 	void showPrivate(const PmEvent& event);
 	/** Writes a text of the program's own that must be seen (what /bbs lists, a post that was read): `markup` is how it looks, `plain`
@@ -114,6 +133,13 @@ public:
 	int userIconSize() const { return iconPixels; }
 	/** The table of users (for the self-test). */
 	QTableView* userTable() const { return table; }
+	/** The filter of the users, the panel that asks for the password, and the status row (for the self-test). */
+	ListFilter* userFilter() const { return filter; }
+	LoginPanel* loginPanel() const { return login; }
+	StatusRow* statusBarRow() const { return statusRow; }
+	PageHeader* pageHeader() const { return header; }
+	/** Brings the numbers in the status row up to date now (they follow a little later by themselves). */
+	void refreshStatus();
 	/** Reads the size from the hub's favorite (and the settings) again; used when a favorite changed. */
 	void readUserIconSize();
 
@@ -173,10 +199,19 @@ private Q_SLOTS:
 
 private:
 	void refreshHeader();
+	/** The lock in the status row: there while the connection is encrypted. */
+	void refreshSecure();
+	/** The answer of the panel, or of /password. */
+	void passwordGiven();
+	/** The button of the bulletin boards is under the list of users, or in the status row while the list is hidden. */
+	void placeBbsButton();
+	/** Says at the message box why what was typed was not sent. */
+	void refuse(const QString& title, const QString& text);
 	/** Keeps the order, widths and sort of the user list in the settings (HUBFRAME_ORDER, HUBFRAME_WIDTHS, HUBFRAME_SORT). */
 	void saveColumns();
 	void command(const QString& line);
-	void sendLine(const QString& text, bool thirdPerson);
+	/** Sends a line to the chat of the hub; false when it was not sent, which is said at the message box. */
+	bool sendLine(const QString& text, bool thirdPerson);
 	/** Sends Markdown as RTF0 (/rtf, /stats rtf), or says why it was not sent; `report` is a report of the program (its
 	messages say what to check in the layouts). */
 	void sendRichLine(const QString& text, bool report);
@@ -193,11 +228,22 @@ private:
 	HubSession* hub;
 	UserModel* model;
 	QSortFilterProxyModel* proxy;
-	QLabel* header;
+	PageHeader* header;
 	ChatView* chat;
 	ChatInput* input;
-	QLineEdit* filter;
+	ChatDrops* drops;
+	ListFilter* filter;
 	QTableView* table;
+	QSplitter* splitter;
+	LoginPanel* login;
+	StatusRow* statusRow;
+	StatusCell* secureCell;
+	StatusCell* usersCell;
+	StatusCell* sharedCell;
+	StatusCell* averageCell;
+	QTimer* statusTimer;
+	/** The hub has asked for the password and has no answer yet. */
+	bool waitingForPassword = false;
 	QPushButton* bbsBox = nullptr;
 	QPushButton* rtfButton = nullptr;
 	QComboBox* iconSizeBox = nullptr;

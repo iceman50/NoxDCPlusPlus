@@ -3,9 +3,10 @@
 
 Every tag of the help pages (help/*.html) that has a cshelp="IDH_..." attribute is one help text; the Windows build
 turns them into RTF (help/gen_cshelp.py), this makes a C++ table of Qt rich text (<b>, <i>, <u>, <br/>) with the
-same ids, so the Qt pages use the ids of the Windows pages unchanged.
+same ids, so the Qt pages use the ids of the Windows pages unchanged. A text of a later folder takes the place of the one
+an earlier folder has under the same id: linux/help has the ones that are not the same on Linux.
 
-    gen-help.py OUTPUT.cpp HELP_FOLDER
+    gen-help.py OUTPUT.cpp HELP_FOLDER...
 """
 
 import html
@@ -77,12 +78,12 @@ def tidy(text):
 
 def main():
     output = Path(sys.argv[1])
-    folder = Path(sys.argv[2])
     found = {}
-    for path in sorted(folder.glob("*.html")):
-        parser = Collector(found)
-        parser.feed(path.read_text(encoding="utf-8"))
-        parser.close()
+    for folder in sys.argv[2:]:
+        for path in sorted(Path(folder).glob("*.html")):
+            parser = Collector(found)
+            parser.feed(path.read_text(encoding="utf-8"))
+            parser.close()
 
     lines = [
         "// Made by linux/tools/gen-help.py from help/*.html: do not edit.",

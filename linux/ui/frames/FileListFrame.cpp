@@ -23,6 +23,8 @@
 #include "Core.h"
 #include "FilePickers.h"
 #include "MagnetDialog.h"
+#include "MenuTitle.h"
+#include "StatusRow.h"
 #include "TableState.h"
 #include "UserCommands.h"
 #include "UserMenu.h"
@@ -399,11 +401,14 @@ FileListFrame::FileListFrame(const QString& cid, const QString& hub, const QStri
 		backAction->setObjectName(QStringLiteral("fileListBack"));
 		forwardAction->setObjectName(QStringLiteral("fileListForward"));
 		upAction->setObjectName(QStringLiteral("fileListUp"));
+		setHelp(backAction, "IDH_FILE_LIST_BACK");
+		setHelp(forwardAction, "IDH_FILE_LIST_FORWARD");
+		setHelp(upAction, "IDH_FILE_LIST_UP");
 		row->addWidget(navigation);
 		path = new QComboBox(content);
+		path->setAccessibleName(tr("Folder"));
 		path->setObjectName(QStringLiteral("fileListPath"));
-		path->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-		path->setMinimumContentsLength(20);
+		limitWidth(path, 20);
 		setHelp(path, "IDH_FILE_LIST");
 		row->addWidget(path, 1);
 		operations = new QToolBar(content);
@@ -424,6 +429,10 @@ FileListFrame::FileListFrame(const QString& cid, const QString& hub, const QStri
 		full->setObjectName(QStringLiteral("fileListFull"));
 		find->setObjectName(QStringLiteral("fileListFind"));
 		find->setCheckable(true);
+		setHelp(subtract, "IDH_FILE_LIST_SUBSTRACT");
+		setHelp(match, "IDH_FILE_LIST_MATCH_QUEUE");
+		setHelp(full, "IDH_FILE_LIST_DOWNLOAD_FULL");
+		setHelp(find, "IDH_FILE_LIST_FIND");
 		row->addWidget(operations);
 		outer->addLayout(row);
 		connect(path, &QComboBox::activated, this, [this](int index) {
@@ -440,7 +449,9 @@ FileListFrame::FileListFrame(const QString& cid, const QString& hub, const QStri
 		auto* row = new QHBoxLayout(findBar);
 		row->setContentsMargins(2, 0, 2, 2);
 		searchBox = new QComboBox(findBar);
+		searchBox->setAccessibleName(tr("Find files"));
 		searchBox->setObjectName(QStringLiteral("fileListSearch"));
+		limitWidth(searchBox, 16);
 		searchBox->setEditable(true);
 		searchBox->setInsertPolicy(QComboBox::NoInsert);
 		searchBox->lineEdit()->setPlaceholderText(tr("Find files"));
@@ -448,6 +459,7 @@ FileListFrame::FileListFrame(const QString& cid, const QString& hub, const QStri
 		setHelp(searchBox, "IDH_FILE_LIST_SEARCH_BOX");
 		row->addWidget(searchBox, 1);
 		searchMethod = new QComboBox(findBar);
+		searchMethod->setAccessibleName(tr("How to match"));
 		searchMethod->setObjectName(QStringLiteral("fileListSearchMethod"));
 		searchMethod->addItems({ tr("Partial match"), tr("Exact match"), tr("Regular Expression") });
 		setHelp(searchMethod, "IDH_FILE_LIST_SEARCH_BOX");
@@ -479,6 +491,7 @@ FileListFrame::FileListFrame(const QString& cid, const QString& hub, const QStri
 	splitter->setChildrenCollapsible(false);
 	dirModel = new FileListDirModel(this);
 	dirs = new QTreeView(splitter);
+	dirs->setAccessibleName(tr("Folders"));
 	dirs->setObjectName(QStringLiteral("fileListDirs"));
 	dirs->setModel(dirModel);
 	dirs->setHeaderHidden(true);
@@ -491,6 +504,7 @@ FileListFrame::FileListFrame(const QString& cid, const QString& hub, const QStri
 	proxy = new FileListFilesProxy(this);
 	proxy->setSourceModel(filesModel);
 	files = new QTreeView(splitter);
+	files->setAccessibleName(tr("Files"));
 	files->setObjectName(QStringLiteral("fileListFiles"));
 	files->setModel(proxy);
 	files->setRootIsDecorated(false);
@@ -518,35 +532,20 @@ FileListFrame::FileListFrame(const QString& cid, const QString& hub, const QStri
 
 	// The status bar of the window.
 	{
-		auto* row = new QHBoxLayout();
+		auto* row = new StatusRow(content);
 		row->setContentsMargins(4, 0, 4, 2);
 		showTree = new QCheckBox(tr("Show tree"), content);
 		showTree->setObjectName(QStringLiteral("showTree"));
 		showTree->setChecked(true);
 		setHelp(showTree, "IDH_FILE_LIST_DIRS");
-		row->addWidget(showTree);
-		messageLabel = new QLabel(content);
-		messageLabel->setObjectName(QStringLiteral("statusMessage"));
-		row->addWidget(messageLabel, 1);
-		auto addLabel = [this, row](const char* name) {
-			// A line before each, as the cells of the status bar of the Windows window are apart.
-			auto* line = new QFrame(content);
-			line->setFrameShape(QFrame::VLine);
-			line->setFrameShadow(QFrame::Sunken);
-			row->addWidget(line);
-			auto* label = new QLabel(content);
-			label->setObjectName(QString::fromLatin1(name));
-			label->setMinimumWidth(90);
-			label->setContentsMargins(4, 0, 4, 0);
-			row->addWidget(label);
-			return label;
-		};
-		speedLabel = addLabel("speed");
-		totalFilesLabel = addLabel("totalFiles");
-		totalSizeLabel = addLabel("totalSize");
-		chosenFilesLabel = addLabel("chosenFiles");
-		chosenSizeLabel = addLabel("chosenSize");
-		outer->addLayout(row);
+		row->addLeadingWidget(showTree);
+		messageLabel = row->message();
+		speedLabel = row->addCell("speed");
+		totalFilesLabel = row->addCell("totalFiles");
+		totalSizeLabel = row->addCell("totalSize");
+		chosenFilesLabel = row->addCell("chosenFiles");
+		chosenSizeLabel = row->addCell("chosenSize");
+		outer->addWidget(row);
 		connect(showTree, &QCheckBox::toggled, this, [this](bool on) { dirs->setVisible(on); });
 	}
 
@@ -758,6 +757,12 @@ void FileListFrame::updateTitle() {
 	}
 	dirModel->setTitle(text);
 	setTitle(loading ? tr("Loading file list: %1").arg(text) : text);
+	// The top folder is in the box of places by the title of the window, which is another one once the list is read.
+	for(int i = 0; i < path->count(); ++i) {
+		if(path->itemData(i).toString().isEmpty()) {
+			path->setItemText(i, title());
+		}
+	}
 }
 
 void FileListFrame::setMessage(const QString& text) {
@@ -1244,11 +1249,11 @@ QMenu* FileListFrame::makeMenu(bool tree) {
 	auto* menu = new QMenu(this);
 	const bool root = chosenDirectory && chosenDirectory == data->dl->getRoot();
 	if(tree) {
-		menu->addSection(root ? title() : display(chosenDirectory->getName()));
+		setMenuTitle(menu, root ? icon() : directoryIcon(chosenDirectory->getComplete()), root ? title() : display(chosenDirectory->getName()));
 	} else if(single) {
-		menu->addSection(single->name());
+		setMenuTitle(menu, single->isDirectory() ? directoryIcon(single->directory->getComplete()) : fileIcon(single->name()), single->name());
 	} else {
-		menu->addSection(tr("%1 items").arg(items.size()));
+		setMenuTitle(menu, icon(), tr("%1 items").arg(items.size()));
 	}
 
 	auto* download = menu->addAction(resIcon("Download"), tr("&Download"), this, [this, tree] { downloadChosen(QString(), tree); });

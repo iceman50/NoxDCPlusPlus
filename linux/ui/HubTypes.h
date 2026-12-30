@@ -72,6 +72,8 @@ struct ChatLine {
 	QString markup;
 	/** A status line the hub sent that is spam (kicks, debug messages): "Filter spam messages" keeps it out of the chat. */
 	bool spam = false;
+	/** A line of the hub that passes itself off as something else (a line of the protocol): shown as it is, without links. */
+	bool inert = false;
 };
 
 /** A private message, with who it is with. */
@@ -95,7 +97,9 @@ struct PeerInfo {
 	QString nick;
 	/** The hub the next message goes through, or empty when the user is in none of the hubs that are open. */
 	QString hub;
+	/** The hubs both are in: their names, and in the same order their addresses. */
 	QStringList hubNames;
+	QStringList hubUrls;
 	bool online = false;
 	/** A direct channel to the user is open, so that a message does not go through a hub. */
 	bool direct = false;

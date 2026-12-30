@@ -40,10 +40,13 @@ public:
 	/** Starts listening for the copies that start later; the caller has the profile (its lock), so what an earlier
 	copy left behind is replaced. False when it cannot (the program works, but does not take links of other copies). */
 	bool listen(const QString& profileFolder);
+	/** The file of the socket, empty while there is none. */
+	QString socketPath() const;
 
 Q_SIGNALS:
-	/** Another copy was started with these links and hubs to open (it may have none: it was started to bring this one up). */
-	void received(const QStringList& links, const QStringList& hubs);
+	/** Another copy was started with these links and hubs to open (it may have none: it was started to bring this one up).
+	`token` is what the desktop gave that copy so that its window may take the front (see desktop::setActivationToken). */
+	void received(const QStringList& links, const QStringList& hubs, const QString& token);
 
 private:
 	void accept();

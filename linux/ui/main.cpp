@@ -14,11 +14,16 @@
 #include "Core.h"
 #include "Convert.h"
 #include "CoreHost.h"
+#include "DesktopIntegration.h"
+#include "DesktopNotifier.h"
 #include "HubSession.h"
+#include "Language.h"
 #include "MainWindow.h"
+#include "Notifications.h"
 #include "frames/ExperimentalFrame.h"
 #include "theme/Appearance.h"
 #include "theme/DataFolder.h"
+#include "PlainText.h"
 #include "ProfileImportUi.h"
 #include "Smoke.h"
 #include "SingleInstance.h"
@@ -37,6 +42,7 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QDBusConnection>
 #include <QDir>
 #include <QEventLoop>
 #include <QFont>
@@ -49,12 +55,15 @@
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QThread>
 #include <QTimer>
 
 #include <dcpp/core/version.h>
 #include <dcpp/message/EmoticonManager.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/util/Util.h>
+
+#include "../common/ProfileLanguage.h"
 
 namespace {
 
@@ -92,6 +101,27 @@ void watchSignals(QApplication& app, nox::MainWindow*& window) {
 			app.quit();
 		}
 	});
+}
+
+/** The main window while there is one, for `onMessage`. */
+nox::MainWindow* const* mainWindow = nullptr;
+QtMessageHandler messagesBefore = nullptr;
+
+/** Some desktops end without a word to the programs, and one that crashes does, too. All there is then is that Qt cannot reach the
+desktop anymore: it says so, and ends the program at once. So this is the moment to save. */
+void onMessage(QtMsgType type, const QMessageLogContext& context, const QString& text) {
+	messagesBefore(type, context, text);
+	const bool wayland = text.startsWith(QStringLiteral("The Wayland connection "));
+	const bool x11 = text.startsWith(QStringLiteral("The X11 connection broke"));
+	if((!wayland && !x11) || !mainWindow || !*mainWindow || QThread::currentThread() != qApp->thread()) {
+		return;
+	}
+	(*mainWindow)->sessionEnds();
+	if(x11) {
+		// Qt would end the program by way of the destructors of everything, under the threads of the core that still run.
+		std::fflush(nullptr);
+		::_exit(1);
+	}
 }
 
 /** Whether the only screen is the one WSLg makes up until its connection to the Windows desktop is there. */
@@ -160,6 +190,7 @@ int main(int argc, char** argv) {
 	QApplication::setApplicationDisplayName(QStringLiteral("NoxDC++"));
 	QApplication::setApplicationVersion(nox::qs(dcpp::versionString));
 	QGuiApplication::setDesktopFileName(QStringLiteral("noxdcpp"));
+	nox::watchTexts();
 
 	QCommandLineParser parser;
 	parser.setApplicationDescription(QApplication::translate("main", "NoxDC++, the desktop interface for Linux."));
@@ -180,7 +211,7 @@ int main(int argc, char** argv) {
 	const QCommandLineOption replaceOption(QStringLiteral("replace"),
 		QApplication::translate("main", "With --import: replace the settings this profile has, without asking."));
 	parser.addPositionalArgument(QStringLiteral("link"),
-		QApplication::translate("main", "A magnet link or the address of a hub (adc://, adcs://, dchub://, nmdcs://) to open."), QStringLiteral("[link...]"));
+		QApplication::translate("main", "A magnet link, the address of a hub (adc://, adcs://, dchub://, nmdcs://) or the package of a plugin (.dcext2) to open."), QStringLiteral("[link...]"));
 	parser.addOption(config);
 	parser.addOption(downloads);
 	parser.addOption(nickOption);
@@ -228,21 +259,23 @@ int main(int argc, char** argv) {
 	// then this one has nothing more to do (it is the Windows program's way, too).
 	QStringList links;
 	for(const auto& argument: parser.positionalArguments()) {
+		const auto package = nox::MainWindow::packageOf(argument);
 		if(nox::MainWindow::isLink(argument)) {
 			links << argument;
+		} else if(!package.isEmpty()) {
+			links << package;
 		} else {
-			std::fprintf(stderr, "nox-qt: %s is not a link to a hub or a magnet link; ignored\n", qPrintable(argument));
+			std::fprintf(stderr, "nox-qt: %s is not a link to a hub, a magnet link or the package of a plugin; ignored\n", qPrintable(argument));
 		}
 	}
 	const bool testing = parser.isSet(smokeHub) || parser.isSet(smokeSettings) || parser.isSet(smokeFrames);
-	if(!testing) {
-		const auto profileFolder = parser.value(config).isEmpty() ? QDir::homePath() + QStringLiteral("/.noxdc++") : parser.value(config);
-		if(nox::SingleInstance::handOver(profileFolder, links, parser.values(connectTo))) {
-			return 0;
-		}
+	const auto profileFolder = parser.value(config).isEmpty() ? QDir::homePath() + QStringLiteral("/.noxdc++") : parser.value(config);
+	if(!testing && nox::SingleInstance::handOver(profileFolder, links, parser.values(connectTo))) {
+		return 0;
 	}
 
 	// Before anything that can open a window (the import's question, an error, the splash).
+	nox::useLanguage(profileFolder);
 	waitForDesktop();
 
 	nox::CoreHost core;
@@ -267,7 +300,12 @@ int main(int argc, char** argv) {
 			prompts.ask = [](const QString&, bool, bool) { return nox::ImportPrompts::Yes; };
 			prompts.retry = [](const QString&) { return false; };
 		}
-		return nox::importProfile(request, config, local, nox::qs(dcpp::Util::getPath(dcpp::Util::PATH_GLOBAL_CONFIG)), prompts);
+		if(!nox::importProfile(request, config, local, nox::qs(dcpp::Util::getPath(dcpp::Util::PATH_GLOBAL_CONFIG)), prompts)) {
+			return false;
+		}
+		// (The settings that were copied can ask for another language.)
+		nox::useLanguage(config);
+		return true;
 	};
 
 	QString error;
@@ -322,9 +360,16 @@ int main(int argc, char** argv) {
 
 	nox::MainWindow* window = nullptr;
 	watchSignals(app, window);
+	mainWindow = &window;
+	messagesBefore = qInstallMessageHandler(onMessage);
 	window = new nox::MainWindow(&core);
 	// With --passive the program does not download the country database on its own either (File > GeoIP database update does).
 	window->setGeoAutoUpdate(!coreOptions.passive);
+	if(!testing) {
+		// (A self-test shows nothing on the desktop of whoever runs it.)
+		nox::notifications::setDesktop(new nox::DesktopNotifier(QDBusConnection::sessionBus(), window));
+		window->watchSessionEnd();
+	}
 	window->show();
 	window->restoreWindows();
 	splash.finish();
@@ -340,10 +385,11 @@ int main(int argc, char** argv) {
 	if(!single->listen(core.configDir())) {
 		std::fprintf(stderr, "nox-qt: links of copies started later cannot be taken (no local socket)\n");
 	}
-	QObject::connect(single.get(), &nox::SingleInstance::received, window, [&window](const QStringList& linkList, const QStringList& hubs) {
+	QObject::connect(single.get(), &nox::SingleInstance::received, window, [&window](const QStringList& linkList, const QStringList& hubs, const QString& token) {
 		if(!window) {
 			return;
 		}
+		nox::desktop::setActivationToken(token);
 		window->openLinks(linkList);
 		for(const auto& address: hubs) {
 			window->openHub(address);
@@ -422,6 +468,7 @@ int main(int argc, char** argv) {
 	core.stop();
 	if(!importFolder.isEmpty()) {
 		const QStringList arguments { QStringLiteral("--config"), profile, QStringLiteral("--import"), importFolder, QStringLiteral("--replace") };
+		nox::setMessageLanguage({});   // (the new settings say which one it is)
 		if(!QProcess::startDetached(QApplication::applicationFilePath(), arguments)) {
 			const auto text = QApplication::translate("main", "NoxDC++ could not be started again. To import the settings, start it with --import \"%1\".").arg(importFolder);
 			std::fprintf(stderr, "nox-qt: %s\n", qPrintable(text));

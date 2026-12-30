@@ -50,15 +50,13 @@
 #include <openssl/opensslv.h>
 #include <zlib.h>
 #include <zstd.h>
-#ifdef DCPP_HAVE_ICU
-#include <unicode/uvernum.h>
-#endif
 
 #include <dcpp/core/io/db/SQLiteDB.h>
 #include <dcpp/core/version.h>
 #include <dcpp/hash/value/MerkleTree.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/util/Util.h>
+#include <dcpp/util/text/Icu.h>
 
 namespace nox {
 
@@ -268,11 +266,8 @@ QString AboutDialog::runtimeInformation() {
 	addLine(info, QStringLiteral("libmaxminddb"), geo && *geo ? QString::fromLatin1(geo) : QStringLiteral("Bundled"));
 	const auto qtRuntime = QString::fromLatin1(qVersion());
 	addLine(info, QStringLiteral("Qt"), qtRuntime == QLatin1String(QT_VERSION_STR) ? qtRuntime : qtRuntime + QStringLiteral(" (headers: " QT_VERSION_STR ")"));
-#ifdef DCPP_HAVE_ICU
-	addLine(info, QStringLiteral("ICU"), QStringLiteral(U_ICU_VERSION));
-#else
-	addLine(info, QStringLiteral("ICU"), QStringLiteral("Not used"));
-#endif
+	const auto icu = qs(dcpp::icu::version());
+	addLine(info, QStringLiteral("ICU"), icu.isEmpty() ? QStringLiteral("Not found") : icu);
 	return info;
 }
 

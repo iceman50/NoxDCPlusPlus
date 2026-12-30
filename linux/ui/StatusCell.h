@@ -7,15 +7,18 @@
  * (at your option) any later version.
  */
 
-// One cell of the status bar, as the Windows status bar has them: a 16 pixel icon and a text, which tell when they are
-// clicked, clicked with the right button, or double clicked.
+// One cell of a status bar, as the status bars of the Windows program have them: a 16 pixel icon and a text, which tell when
+// they are clicked, clicked with the right button, or double clicked. A cell is as wide as the widest text it has had, so
+// that a number that changes does not move the cells next to it all the time.
 
 #pragma once
 
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QWidget>
 
 namespace nox {
@@ -31,26 +34,46 @@ public:
 		iconLabel->setFixedSize(16, 16);
 		iconLabel->hide();
 		layout->addWidget(iconLabel);
+		// What hubs and users say of themselves is in some of the cells.
+		textLabel->setTextFormat(Qt::PlainText);
 		layout->addWidget(textLabel);
 	}
 
-	/** The icon (16 pixels); a null icon hides the place of the icon. */
-	void setIcon(const QIcon& icon) {
-		iconLabel->setPixmap(icon.isNull() ? QPixmap() : icon.pixmap(16, 16));
-		iconLabel->setVisible(!icon.isNull());
+	/** The icon (16 pixels). Without one its place goes too, unless `keepPlace` says it is only not shown (a blinking icon). */
+	void setIcon(const QIcon& icon, bool keepPlace = false) {
+		iconLabel->setPixmap(icon.isNull() ? QPixmap() : icon.pixmap(QSize(16, 16), devicePixelRatioF()));
+		iconLabel->setVisible(!icon.isNull() || keepPlace);
+		update();
+		updateShown();
 	}
 
-	void setText(const QString& text) {
+	/** The text. The cell grows with it, and gets narrower only with `fit`, which gives it the width of this text. */
+	void setText(const QString& text, bool fit = false) {
 		if(textLabel->text() != text) {
 			textLabel->setText(text);
 		}
+		const int needed = text.isEmpty() ? 0 : textLabel->fontMetrics().horizontalAdvance(text) + 1;
+		if(fit || needed > widest) {
+			widest = needed;
+			textLabel->setMinimumWidth(widest);
+		}
+		textLabel->setVisible(widest > 0);
+		updateShown();
 	}
 
 	QString text() const { return textLabel->text(); }
 
-	/** The cell is at least as wide as this text, so a changing number does not move the cells next to it. */
-	void reserve(const QString& sample) {
-		textLabel->setMinimumWidth(textLabel->fontMetrics().horizontalAdvance(sample));
+	/** A line at the left edge, between this cell and the one before it. */
+	void setSeparator(bool on) {
+		separator = on;
+		layout()->setContentsMargins(on ? 6 : 4, 0, 4, 0);
+		update();
+	}
+
+	/** The cell is there only while it has an icon or a text. */
+	void setHiddenWhenEmpty(bool on) {
+		hiddenWhenEmpty = on;
+		updateShown();
 	}
 
 	bool hasIcon() const { return !iconLabel->pixmap().isNull(); }
@@ -64,6 +87,23 @@ Q_SIGNALS:
 	void doubleClicked();
 
 protected:
+	void paintEvent(QPaintEvent* event) override {
+		QWidget::paintEvent(event);
+		if(separator) {
+			QPainter painter(this);
+			painter.setPen(palette().color(QPalette::Mid));
+			const int at = layoutDirection() == Qt::RightToLeft ? width() - 1 : 0;
+			painter.drawLine(at, 2, at, height() - 3);
+		}
+	}
+
+	void changeEvent(QEvent* event) override {
+		QWidget::changeEvent(event);
+		if(event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
+			setText(textLabel->text(), true);
+		}
+	}
+
 	void mouseDoubleClickEvent(QMouseEvent* event) override {
 		if(event->button() == Qt::LeftButton) {
 			Q_EMIT doubleClicked();
@@ -83,8 +123,17 @@ protected:
 	}
 
 private:
+	void updateShown() {
+		if(hiddenWhenEmpty) {
+			setVisible(hasIcon() || !text().isEmpty());
+		}
+	}
+
 	QLabel* iconLabel;
 	QLabel* textLabel;
+	int widest = 0;
+	bool separator = false;
+	bool hiddenWhenEmpty = false;
 };
 
 } // namespace nox

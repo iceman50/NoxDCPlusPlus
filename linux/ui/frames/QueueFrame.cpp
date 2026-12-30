@@ -20,6 +20,8 @@
 #include "Convert.h"
 #include "Core.h"
 #include "MagnetDialog.h"
+#include "MenuTitle.h"
+#include "StatusRow.h"
 #include "TableState.h"
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
@@ -34,7 +36,6 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
 #include <QShortcut>
@@ -326,10 +327,7 @@ public:
 		const int column = index.column();
 		switch(role) {
 		case Qt::DisplayRole: return e->column(column);
-		case Qt::DecorationRole: {
-			static const QIcon file = resIcon("File");
-			return column == Target ? QVariant(file) : QVariant();
-		}
+		case Qt::DecorationRole: return column == Target ? QVariant(fileIcon(e->target)) : QVariant();
 		case Qt::TextAlignmentRole: return numericalColumn[column] ? QVariant(static_cast<int>(Qt::AlignRight | Qt::AlignVCenter)) : QVariant();
 		case SortRole: return e->sortKey(column);
 		case Qt::ToolTipRole: return column == Target || column == Path ? QVariant(e->target) : QVariant();
@@ -556,10 +554,7 @@ public:
 		}
 		switch(role) {
 		case Qt::DisplayRole: return node(index)->text;
-		case Qt::DecorationRole: {
-			static const QIcon directory = resIcon("Directory");
-			return directory;
-		}
+		case Qt::DecorationRole: return directoryIcon();
 		case Qt::ToolTipRole: return node(index)->dir;
 		}
 		return QVariant();
@@ -657,12 +652,18 @@ QueueFrame::QueueFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 	increaseAction->setObjectName(QStringLiteral("queueIncrease"));
 	decreaseAction->setObjectName(QStringLiteral("queueDecrease"));
 	removeAction->setObjectName(QStringLiteral("queueRemove"));
+	setHelp(startAction, "IDH_QUEUE_TOOLBAR_START");
+	setHelp(pauseAction, "IDH_QUEUE_TOOLBAR_PAUSE");
+	setHelp(increaseAction, "IDH_QUEUE_TOOLBAR_INCREASE_PRIO");
+	setHelp(decreaseAction, "IDH_QUEUE_TOOLBAR_DECREASE_PRIO");
+	setHelp(removeAction, "IDH_QUEUE_TOOLBAR_REMOVE_FILE");
 	outer->addWidget(toolbar);
 
 	splitter = new QSplitter(Qt::Horizontal, this);
 	splitter->setChildrenCollapsible(false);
 	dirModel = new QueueDirModel(this);
 	dirs = new QTreeView(splitter);
+	dirs->setAccessibleName(tr("Folders"));
 	dirs->setObjectName(QStringLiteral("queueDirs"));
 	dirs->setModel(dirModel);
 	dirs->setHeaderHidden(true);
@@ -675,6 +676,7 @@ QueueFrame::QueueFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 	proxy = new QueueFilesProxy(this);
 	proxy->setSourceModel(filesModel);
 	files = new QTreeView(splitter);
+	files->setAccessibleName(tr("Files"));
 	files->setObjectName(QStringLiteral("queueFiles"));
 	files->setModel(proxy);
 	files->setRootIsDecorated(false);
@@ -702,29 +704,24 @@ QueueFrame::QueueFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 
 	// The status bar of the window: the tree switch, what is going on, what is shown, what the queue holds.
 	{
-		auto* row = new QHBoxLayout();
+		auto* row = new StatusRow(this);
 		row->setContentsMargins(4, 0, 4, 2);
 		showTree = new QCheckBox(tr("Show tree"), this);
 		showTree->setObjectName(QStringLiteral("showTree"));
 		showTree->setChecked(settings->get(dcpp::SettingsManager::QUEUEFRAME_SHOW_TREE));
 		setHelp(showTree, "IDH_QUEUE_SHOW_TREE");
-		row->addWidget(showTree);
-		messageLabel = new QLabel(this);
-		messageLabel->setObjectName(QStringLiteral("statusMessage"));
-		row->addWidget(messageLabel, 1);
-		auto addLabel = [this, row](const char* name, const char* help) {
-			auto* label = new QLabel(this);
-			label->setObjectName(QString::fromLatin1(name));
-			label->setMinimumWidth(90);
-			setHelp(label, help);
-			row->addWidget(label);
-			return label;
+		row->addLeadingWidget(showTree);
+		messageLabel = row->message();
+		const auto addCell = [row](const char* name, const char* help) {
+			auto* cell = row->addCell(name);
+			setHelp(cell, help);
+			return cell;
 		};
-		partialCount = addLabel("partialCount", "IDH_QUEUE_PARTIAL_COUNT");
-		partialBytes = addLabel("partialBytes", "IDH_QUEUE_PARTIAL_BYTES");
-		totalCount = addLabel("totalCount", "IDH_QUEUE_TOTAL_COUNT");
-		totalBytesLabel = addLabel("totalBytes", "IDH_QUEUE_TOTAL_BYTES");
-		outer->addLayout(row);
+		partialCount = addCell("partialCount", "IDH_QUEUE_PARTIAL_COUNT");
+		partialBytes = addCell("partialBytes", "IDH_QUEUE_PARTIAL_BYTES");
+		totalCount = addCell("totalCount", "IDH_QUEUE_TOTAL_COUNT");
+		totalBytesLabel = addCell("totalBytes", "IDH_QUEUE_TOTAL_BYTES");
+		outer->addWidget(row);
 	}
 	dirs->setVisible(showTree->isChecked());
 
@@ -805,8 +802,8 @@ int QueueFrame::shownCount() const {
 }
 
 QString QueueFrame::statusText(int item) const {
-	QLabel* labels[] = { partialCount, partialBytes, totalCount, totalBytesLabel, messageLabel };
-	return item >= 0 && item < 5 ? labels[item]->text() : QString();
+	const StatusCell* cells[] = { partialCount, partialBytes, totalCount, totalBytesLabel };
+	return item >= 0 && item < 4 ? cells[item]->text() : item == 4 ? messageLabel->text() : QString();
 }
 
 QStringList QueueFrame::dirTexts() const {
@@ -1281,7 +1278,7 @@ QMenu* QueueFrame::makeFilesMenu() {
 	if(chosen.size() == 1) {
 		auto* entry = chosen.front();
 		const auto target = ss(entry->target);
-		menu->addSection(entry->name);
+		setMenuTitle(menu, fileIcon(entry->name), entry->name);
 		if(entry->tth) {
 			const auto hash = qs(entry->tth.toBase32());
 			const auto name = entry->name;
@@ -1349,7 +1346,7 @@ QMenu* QueueFrame::makeFilesMenu() {
 		});
 		menu->addAction(tr("&Remove"), this, [this] { removeChosen(); });
 	} else {
-		menu->addSection(tr("%1 files").arg(chosen.size()));
+		setMenuTitle(menu, icon(), tr("%1 files").arg(chosen.size()));
 		menu->addAction(tr("&Move/Rename"), this, [this] { moveChosen(); });
 		menu->addAction(tr("Re&check integrity"), this, [this] { recheckSelected(); });
 		addPriorityMenu(menu);
@@ -1365,7 +1362,7 @@ QMenu* QueueFrame::makeDirMenu() {
 		return nullptr;
 	}
 	auto* menu = new QMenu(this);
-	menu->addSection(dirModel->textOf(dirs->selectionModel()->selectedRows().front()));
+	setMenuTitle(menu, directoryIcon(), dirModel->textOf(dirs->selectionModel()->selectedRows().front()));
 	addPriorityMenu(menu);
 	menu->addAction(tr("&Move/Rename"), this, [this] { moveChosen(); });
 	menu->addSeparator();

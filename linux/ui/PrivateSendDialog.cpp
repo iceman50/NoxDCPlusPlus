@@ -108,6 +108,7 @@ PrivateSendDialog::PrivateSendDialog(QWidget* parent, const QString& cid, const 
 	}
 
 	readiness = new QLabel(this);
+	readiness->setTextFormat(Qt::PlainText);
 	readiness->setWordWrap(true);
 	readiness->setMinimumHeight(40);
 	readiness->setAlignment(Qt::AlignTop | Qt::AlignLeft);
@@ -115,6 +116,7 @@ PrivateSendDialog::PrivateSendDialog(QWidget* parent, const QString& cid, const 
 
 	pages = new QStackedWidget(this);
 	list = new QTreeWidget(pages);
+	list->setAccessibleName(tr("Private transfers"));
 	list->setColumnCount(3);
 	list->setHeaderLabels({ tr("File"), tr("Status"), tr("Progress") });
 	list->setRootIsDecorated(false);
@@ -137,14 +139,17 @@ PrivateSendDialog::PrivateSendDialog(QWidget* parent, const QString& cid, const 
 		auto* inner = new QVBoxLayout(detailsBox);
 		inner->setContentsMargins(0, 0, 0, 0);
 		statistics = new QLabel(detailsBox);
+		statistics->setTextFormat(Qt::PlainText);
 		statistics->setMinimumHeight(60);
 		statistics->setAlignment(Qt::AlignTop | Qt::AlignLeft);
 		inner->addWidget(statistics);
 		identity = new QLineEdit(detailsBox);
+		identity->setAccessibleName(tr("Your CID"));
 		identity->setReadOnly(true);
 		identity->setText(tr("Your CID: %1").arg(qs(dcpp::ClientManager::getInstance()->getMyCID().toBase32())));
 		inner->addWidget(identity);
 		fingerprint = new QLineEdit(detailsBox);
+		fingerprint->setAccessibleName(tr("Your SHA-256"));
 		fingerprint->setReadOnly(true);
 		fingerprint->setText(tr("Your SHA-256: %1").arg(manager() ? qs(manager()->ownFingerprint()) : QString()));
 		inner->addWidget(fingerprint);
@@ -175,6 +180,7 @@ PrivateSendDialog::PrivateSendDialog(QWidget* parent, const QString& cid, const 
 	}
 
 	location = new QLabel(this);
+	location->setTextFormat(Qt::PlainText);
 	location->setWordWrap(true);
 	layout->addWidget(location);
 
