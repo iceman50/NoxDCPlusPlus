@@ -327,7 +327,9 @@ void FavHubGroupsDlg::handleClose() {
 		}
 		changed = true;
 		ConnectionManager::getInstance()->disconnectUploads(hub->getServer());
-		for(const auto& failover: hub->getFailoverServers()) {
+		// (The hub itself can name others at this moment.)
+		const auto failovers = [fm, hub] { const auto lock = fm->lock(); return hub->getFailoverServers(); }();
+		for(const auto& failover: failovers) {
 			ConnectionManager::getInstance()->disconnectUploads(failover);
 		}
 	}

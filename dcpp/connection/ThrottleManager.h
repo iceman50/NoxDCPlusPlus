@@ -25,6 +25,9 @@
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/transfer/TransferRate.h>
 
+#include <condition_variable>
+#include <mutex>
+
 namespace dcpp
 {
 	/**
@@ -61,10 +64,15 @@ namespace dcpp
 		static constexpr int MAX_LIMIT = TransferRate::MAX_LIMIT_KIB;
 
 	private:
-		// stack up throttled read & write threads
-		CriticalSection stateCS;
-		CriticalSection waitCS[2];
-		long activeWaiter;
+		/* Transfers that have used up what the limits allow wait here for the next refill. The timer refills, and another
+		thread ends the program: they must not hand each other a locked mutex, which only the thread that locked it may
+		unlock. (On Linux nothing happens otherwise, and the transfers wait forever.) */
+		std::mutex refillMutex;
+		std::condition_variable refillCond;
+		/// How often the budgets have been filled up.
+		uint64_t refills;
+		/// From the first refill until shutdown().
+		bool throttling;
 
 		// download limiter
 		CriticalSection	downCS;
@@ -76,15 +84,17 @@ namespace dcpp
 
 		friend class Singleton<ThrottleManager>;
 
-		ThrottleManager() : activeWaiter(-1), downTokens(0), upTokens(0)
+		ThrottleManager() : refills(0), throttling(false), downTokens(0), upTokens(0)
 		{
 			TimerManager::getInstance()->addListener(this);
 		}
 
 		virtual ~ThrottleManager();
 
-		bool getCurThrottling();
-		void waitToken();
+		/// \a seen gets the count of refills for waitToken().
+		bool getCurThrottling(uint64_t& seen);
+		/// Wait for a refill after the ones that have been \a seen, or until nothing is throttled any more.
+		void waitToken(uint64_t seen);
 
 		// TimerManagerListener
 		void on(TimerManagerListener::Second, uint64_t /* aTick */) noexcept;

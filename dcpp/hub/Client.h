@@ -40,8 +40,7 @@ namespace dcpp {
 class Client :
 	public Speaker<ClientListener>,
 	public BufferedSocketListener,
-	protected TimerManagerListener,
-	public HubSettings
+	protected TimerManagerListener
 {
 public:
 	Client(const Client&) = delete;
@@ -94,11 +93,21 @@ public:
 
 	bool isOp() const { return getMyIdentity().isOp(); }
 
-	const string& getPort() const { return port; }
-	const string& getAddress() const { return address; }
+	/* All threads ask for the texts below (and get copies) while the hub connects again on another one. */
+	string getPort() const { Lock l(stateCS); return port; }
+	string getAddress() const { Lock l(stateCS); return address; }
 
-	const string& getIp() const { return ip; }
-	string getIpPort() const { return getIp() + ':' + port; }
+	string getIp() const { Lock l(stateCS); return connection.ip; }
+	string getIpPort() const { Lock l(stateCS); return connection.ip + ':' + port; }
+
+	/** What the settings, the group of the favorite hub and the favorite hub itself say for this hub. They are read again each
+	time our information is sent, on whatever thread that is. (Const, as assigning to a copy would do nothing: see set.) */
+	const string get(HubSettings::HubStrSetting setting) const { Lock l(stateCS); return settings.get(setting); }
+	const tribool get(HubSettings::HubBoolSetting setting) const { Lock l(stateCS); return settings.get(setting); }
+	int get(HubSettings::HubIntSetting setting) const { Lock l(stateCS); return settings.get(setting); }
+	/** Choose something else for this hub: a nick holds until the next connection, whether joins are shown until the settings change. */
+	void set(HubSettings::HubStrSetting setting, const string& value) { Lock l(stateCS); settings.get(setting) = value; }
+	void set(HubSettings::HubBoolSetting setting, tribool value) { Lock l(stateCS); settings.get(setting) = value; }
 
 	/** Send a ClientListener::Updated signal for every connected user. */
 	void updateUsers();
@@ -127,7 +136,7 @@ public:
 
 	// Keep the logical hub identity stable while a failover endpoint is active.
 	const string& getHubUrl() const { return hubUrl; }
-	const string& getConnectionUrl() const { return connectionUrl; }
+	string getConnectionUrl() const { Lock l(stateCS); return connectionUrl; }
 	bool isUsingFailover() const { return usingFailover; }
 	/** Validate a failover URL without changing client state. */
 	static bool isValidFailoverUrl(const string& url, bool adcClient, bool requirePublicNumeric = false);
@@ -154,13 +163,18 @@ public:
 	}
 
 	GETSET(uint32_t, uniqueId, UniqueId);
-	GETSET(string, defpassword, Password);
-	GETSET(uint32_t, reconnDelay, ReconnDelay);
+	string getPassword() const { Lock l(stateCS); return defpassword; }
+	void setPassword(const string& value) { Lock l(stateCS); defpassword = value; }
+	uint32_t getReconnDelay() const noexcept { return reconnDelay; }
+	void setReconnDelay(uint32_t value) noexcept { reconnDelay = value; }
 	uint64_t getLastActivity() const noexcept { return lastActivity.load(std::memory_order_relaxed); }
 	void setLastActivity(uint64_t value) noexcept { lastActivity.store(value, std::memory_order_relaxed); }
-	GETSET(bool, registered, Registered);
-	GETSET(bool, autoReconnect, AutoReconnect);
-	GETSET(string, encoding, Encoding);
+	bool getRegistered() const noexcept { return registered; }
+	void setRegistered(bool value) noexcept { registered = value; }
+	bool getAutoReconnect() const noexcept { return autoReconnect; }
+	void setAutoReconnect(bool value) noexcept { autoReconnect = value; }
+	string getEncoding() const { Lock l(stateCS); return encoding; }
+	void setEncoding(const string& value) { Lock l(stateCS); encoding = value; }
 
 protected:
 	friend class ClientManager;
@@ -186,8 +200,40 @@ protected:
 	};
 	std::atomic<State> state;
 
+	/** The connection, or the last one. Callbacks of the socket, on its own thread, use it as it is: it only changes once they have
+	ended (see releaseSocket). All others need withSocket. */
 	BufferedSocket *sock;
 
+	/** For sock and for what other threads ask for while the hub connects again: the settings and the texts.
+	Nothing that waits, and no callback, runs with this lock held. */
+	mutable CriticalSection stateCS;
+
+	/** Use the connection on any thread; f does not run when there is none. Keep it to what the socket does on its own thread later. */
+	template<typename F>
+	void withSocket(F&& f) const {
+		Lock l(stateCS);
+		if(sock) {
+			f(*sock);
+		}
+	}
+	bool hasSocket() const { Lock l(stateCS); return sock; }
+
+	/** What is known of the connection once it is made. The socket itself is not to be asked by other threads: its own can end
+	the connection, and with it all that TLS knows, at any moment. */
+	struct ConnectionInfo {
+		string ip;
+		string localIp;
+		uint16_t localPort = 0;
+		bool v6 = false;
+		bool secure = false;
+		bool trusted = false;
+		string cipherName;
+		string tlsInfo;
+		ByteVector keyprint;
+	};
+	ConnectionInfo getConnection() const { Lock l(stateCS); return connection; }
+	/** Take these from the socket: on its thread, when it is connected. */
+	void noteConnection();
 	/** Update hub counts. Thread-safe. */
 	void updateCounts(bool aRemove);
 	void updateActivity() noexcept { setLastActivity(GET_TICK()); }
@@ -195,11 +241,16 @@ protected:
 	void updated(OnlineUser& user);
 	void updated(OnlineUserList& users);
 
+	/** A hub can list users without end, and each one takes some memory here. No hub has as many as this. */
+	static constexpr size_t MAX_USERS = 100000;
+	/** To call with the number of users after one was added: a hub that lists more than that is left, and not connected again by itself. */
+	void checkCrowd(size_t count) noexcept;
+
 	/** Reload details from favmanager or settings */
 	void reloadSettings(bool updateNick);
 	/// Get the external IP the user has defined for this hub, if any.
-	const string& getUserIp4() const;
-	const string& getUserIp6() const;
+	string getUserIp4() const;
+	string getUserIp6() const;
 
 	virtual void checkNick(string& nick) = 0;
 
@@ -217,6 +268,11 @@ protected:
 private:
 	std::atomic<uint64_t> lastActivity;
 	std::atomic<bool> keyprintMismatch { false };
+	/** Connecting (the user, the timer, the socket when it goes on to the next address) and closing: one at a time. The user waits for
+	it; the callbacks of the timer and of the socket don't, as the one who has it may be waiting for them to end. */
+	CriticalSection connectCS;
+	/** Give the connection back; needs connectCS. */
+	void releaseSocket();
 	bool setConnectionUrl(const string& hubURL, bool validateProtocol = true);
 	void setFailoverUrls(const StringList& urls);
 	bool advanceFailoverUrl();
@@ -227,12 +283,18 @@ private:
 	virtual OnlineUserList getUsers() const = 0;
 	virtual void infoImpl() = 0;
 
-	string hubUrl;
+	const string hubUrl;
 	string connectionUrl;
 	string address;
-	string ip;
 	string keyprint;
 	string port;
+	ConnectionInfo connection;
+	HubSettings settings;
+	string defpassword;
+	string encoding;
+	std::atomic<uint32_t> reconnDelay;
+	std::atomic<bool> registered;
+	std::atomic<bool> autoReconnect;
 	char separator;
 	bool secure;
 	StringList failoverUrls;
@@ -240,7 +302,7 @@ private:
 	StringList hubFailoverUrls;
 	StringSet attemptedHubUrls;
 	size_t failoverIndex;
-	bool usingFailover;
+	std::atomic<bool> usingFailover;
 	CountType countType;
 	/** What the settings said of these two when they were last read; the window of the hub can choose otherwise (/showjoins). */
 	tribool settingsShowJoins { indeterminate };

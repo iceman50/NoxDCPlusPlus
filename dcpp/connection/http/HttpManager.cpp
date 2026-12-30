@@ -133,7 +133,7 @@ HttpConnection* HttpManager::makeConn(string&& url, OutputStream* stream, HttpMa
 		conns.push_back(move(conn));
 	}
 	c->addListener(this);
-	c->setUrl(move(url));
+	c->setUrl(url);
 	fire(HttpManagerListener::Added(), c.get());
 	return c.get();
 }

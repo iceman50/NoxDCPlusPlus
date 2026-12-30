@@ -754,13 +754,13 @@ bool HubService::applySettings(uint32_t id, const SettingsUpdate& update) {
 	}
 
 	if(update.nick) {
-		c->get(HubSettings::Nick) = *update.nick;
+		c->set(HubSettings::Nick, *update.nick);
 	}
 	if(update.showJoins) {
-		c->get(HubSettings::ShowJoins) = *update.showJoins;
+		c->set(HubSettings::ShowJoins, *update.showJoins);
 	}
 	if(update.favShowJoins) {
-		c->get(HubSettings::FavShowJoins) = *update.favShowJoins;
+		c->set(HubSettings::FavShowJoins, *update.favShowJoins);
 	}
 	if(update.mainChatNotify) {
 		std::lock_guard<std::mutex> l(hub->mutex);

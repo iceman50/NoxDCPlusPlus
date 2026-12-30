@@ -424,6 +424,9 @@ private:
 	virtual ~ShareManager();
 
 	struct SearchQuery {
+		/** What a search can have: words, and kinds of files. Each is compared with every name in the share, and people don't write half as many. */
+		static constexpr size_t MAX_WORDS = 100, MAX_TYPES = 1000;
+
 		SearchQuery();
 		SearchQuery(const StringList& adcParams);
 		SearchQuery(const string& nmdcString, int searchType, int64_t size, int fileType);
@@ -443,6 +446,11 @@ private:
 		optional<TTHValue> root;
 
 		bool isDirectory;
+		/** Whether there was more than that, so that it finds nothing. */
+		bool tooLong = false;
+
+	private:
+		bool checkLength();
 	};
 
 	/** A generated file list: the full list (key "") or one per share profile. */

@@ -92,6 +92,30 @@ TEST_F(DirectoryListingTest, rejects_invalid_or_out_of_range_extended_values) {
 	EXPECT_EQ(0, file->getRemoteDate());
 }
 
+TEST_F(DirectoryListingTest, refuses_a_base_with_folders_without_end) {
+	// The other side names the folder that its partial list is of. Each part of the path becomes a folder in the one before, and what goes
+	// through the folders calls itself for each: tens of thousands of them, which the 64 KiB of one value have room for, fill the stack.
+	const auto list = [](size_t folders) {
+		string base = "/";
+		for(size_t i = 0; i < folders; ++i) {
+			base += "a/";
+		}
+		return "<FileListing Version=\"1\" CID=\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" Base=\"" + base + "\"><File Name=\"ok.bin\" Size=\"7\" TTH=\"" +
+			TEST_TTH + "\"/></FileListing>";
+	};
+	{
+		DirectoryListing listing(hintedUser());
+		EXPECT_THROW(listing.updateXML(list(30000)), Exception);
+		EXPECT_TRUE(listing.getRoot()->directories.empty());
+		EXPECT_EQ(0, listing.getTotalSize());
+	}
+	{
+		DirectoryListing listing(hintedUser());
+		EXPECT_NO_THROW(listing.updateXML(list(300)));
+		EXPECT_EQ(7, listing.getTotalSize());
+	}
+}
+
 TEST_F(DirectoryListingTest, partial_updates_and_adl_copies_preserve_dates) {
 	DirectoryListing listing(hintedUser());
 	listing.updateXML(

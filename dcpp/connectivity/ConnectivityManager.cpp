@@ -65,7 +65,7 @@ int ConnectivityManager::get(SettingsManager::IntSetting setting) const {
 	return SettingsManager::getInstance()->get(setting);
 }
 
-const string& ConnectivityManager::get(SettingsManager::StrSetting setting) const {
+string ConnectivityManager::get(SettingsManager::StrSetting setting) const {
 	if(SETTING(AUTO_DETECT_CONNECTION)) {
 		Lock l(cs);
 		auto i = autoSettings.find(setting);
@@ -127,9 +127,9 @@ void ConnectivityManager::clearAutoSettings(bool v6, bool resetDefaults) {
 }
 
 void ConnectivityManager::detectConnection() {
-	if(running)
+	Lock l(setupCS);
+	if(running.exchange(true))
 		return;
-	running = true;
 
 	MappingManager::getInstance()->close();
 	disconnect();
@@ -149,7 +149,10 @@ void ConnectivityManager::detectConnection() {
 }
 
 bool ConnectivityManager::detectConnection(bool v6) {
-	(v6 ? statusV6 : statusV4).clear();
+	{
+		Lock l(cs);
+		(v6 ? statusV6 : statusV4).clear();
+	}
 
 	// restore auto settings to their default value.
 	clearAutoSettings(v6, true);
@@ -208,6 +211,7 @@ bool ConnectivityManager::detectConnection(bool v6) {
 }
 
 void ConnectivityManager::setup(bool v4SettingsChanged, bool v6SettingsChanged) {
+	Lock l(setupCS);
 	if(SETTING(AUTO_DETECT_CONNECTION)) {
 		if(!autoDetected) {
 			detectConnection();
@@ -236,10 +240,15 @@ void ConnectivityManager::setup(bool v4SettingsChanged, bool v6SettingsChanged) 
 }
 
 void ConnectivityManager::editAutoSettings() {
-	SettingsManager::getInstance()->set(SettingsManager::AUTO_DETECT_CONNECTION, false);
+	Lock l(setupCS);
+	decltype(autoSettings) detected;
+	{
+		Lock l(cs);
+		detected = autoSettings;
+	}
 
 	auto sm = SettingsManager::getInstance();
-	for(auto& i: autoSettings) {
+	for(auto& i: detected) {
 		if(i.first >= SettingsManager::STR_FIRST && i.first < SettingsManager::STR_LAST) {
 			sm->set(static_cast<SettingsManager::StrSetting>(i.first), std::get<string>(i.second));
 		} else if(i.first >= SettingsManager::INT_FIRST && i.first < SettingsManager::INT_LAST) {
@@ -250,7 +259,13 @@ void ConnectivityManager::editAutoSettings() {
 			dcassert(0);
 		}
 	}
-	autoSettings.clear();
+
+	// (Last: until here everybody has the detected ones.)
+	sm->set(SettingsManager::AUTO_DETECT_CONNECTION, false);
+	{
+		Lock l(cs);
+		autoSettings.clear();
+	}
 
 	fire(ConnectivityManagerListener::SettingChanged());
 }
@@ -328,20 +343,23 @@ void ConnectivityManager::mappingFinished(const string& mapperName, bool v6) {
 
 void ConnectivityManager::log(string&& message, tribool v6, LogMessage::Severity severity) {
 	if(SETTING(AUTO_DETECT_CONNECTION) && !indeterminate(v6)) {
-		auto& status = v6 ? statusV6 : statusV4;
-		status = move(message);
+		{
+			Lock l(cs);
+			(v6 ? statusV6 : statusV4) = message;
+		}
 		string proto = v6 ? "IPv6" : "IPv4";
 
-		LogManager::getInstance()->message(str(F_("Connectivity (%1%): %2%") % proto % status), severity, _("Connectivity"));
-		fire(ConnectivityManagerListener::Message(), str(F_("%1%: %2%") % proto % status));
+		LogManager::getInstance()->message(str(F_("Connectivity (%1%): %2%") % proto % message), severity, _("Connectivity"));
+		fire(ConnectivityManagerListener::Message(), str(F_("%1%: %2%") % proto % message));
 
 	} else {
 		LogManager::getInstance()->message(message, severity, _("Connectivity"));
 	}
 }
 
-const string& ConnectivityManager::getStatus(bool v6) const { 
-	return v6 ? statusV6 : statusV4; 
+string ConnectivityManager::getStatus(bool v6) const {
+	Lock l(cs);
+	return v6 ? statusV6 : statusV4;
 }
 
 void ConnectivityManager::startSocket() {

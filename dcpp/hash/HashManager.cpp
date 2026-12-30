@@ -624,10 +624,16 @@ bool HashManager::HashStore::loadLegacyTree(File& f, const TreeInfo& ti, const T
 		return true;
 	}
 	try {
+		const auto datalen = TigerTree::calcBlocks(ti.getSize(), ti.getBlockSize()) * TTHValue::BYTES;
+		// The index may be damaged: the leaves have to be in the file.
+		const auto stored = f.getSize();
+		if(ti.getIndex() > stored || datalen > static_cast<uint64_t>(stored - ti.getIndex()))
+			return false;
 		f.setPos(ti.getIndex());
-		size_t datalen = TigerTree::calcBlocks(ti.getSize(), ti.getBlockSize()) * TTHValue::BYTES;
 		std::unique_ptr<uint8_t[]> buf(new uint8_t[datalen]);
-		f.read(&buf[0], datalen);
+		size_t bytes = datalen;
+		if(f.read(&buf[0], bytes) != datalen)
+			return false;
 		tt = TigerTree(ti.getSize(), ti.getBlockSize(), &buf[0]);
 		if (!(tt.getRoot() == root))
 			return false;
@@ -1575,7 +1581,7 @@ void HashLoader::startTag(const string& name, StringPairList& attribs, bool simp
 			int64_t blockSize = Util::toInt64(getAttrib(attribs, sBlockSize, 2));
 			int64_t size = Util::toInt64(getAttrib(attribs, sSize, 3));
 			const string& root = getAttrib(attribs, sRoot, 4);
-			if (!root.empty() && type == sTTH && (index >= 8 || index == HashManager::SMALL_TREE) && blockSize >= 1024) {
+			if (!root.empty() && type == sTTH && (index >= 8 || index == HashManager::SMALL_TREE) && blockSize >= 1024 && size >= 0) {
 				store.treeIndex[TTHValue(root)] = HashManager::HashStore::TreeInfo(size, index, blockSize);
 			}
 		} else if (inFiles && name == sFile) {

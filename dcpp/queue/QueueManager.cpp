@@ -55,13 +55,13 @@ QueueManager::FileQueue::~FileQueue() {
 QueueItem* QueueManager::FileQueue::add(const string& aTarget, int64_t aSize, int aFlags, QueueItem::Priority p, const string& aTempTarget, time_t aAdded, const TTHValue& root) {
 	if(p == QueueItem::DEFAULT) {
 		p = QueueItem::NORMAL;
-		if(aSize <= SETTING(PRIO_HIGHEST_SIZE)*1024) {
+		if(aSize <= SETTING(PRIO_HIGHEST_SIZE) * int64_t(1024)) {
 			p = QueueItem::HIGHEST;
-		} else if(aSize <= SETTING(PRIO_HIGH_SIZE)*1024) {
+		} else if(aSize <= SETTING(PRIO_HIGH_SIZE) * int64_t(1024)) {
 			p = QueueItem::HIGH;
-		} else if(aSize <= SETTING(PRIO_NORMAL_SIZE)*1024) {
+		} else if(aSize <= SETTING(PRIO_NORMAL_SIZE) * int64_t(1024)) {
 			p = QueueItem::NORMAL;
-		} else if(aSize <= SETTING(PRIO_LOW_SIZE)*1024) {
+		} else if(aSize <= SETTING(PRIO_LOW_SIZE) * int64_t(1024)) {
 			p = QueueItem::LOW;
 		} else if(SETTING(PRIO_LOWEST)) {
 			p = QueueItem::LOWEST;
@@ -313,7 +313,7 @@ pair<size_t, int64_t> QueueManager::UserQueue::getQueued(const UserPtr& aUser) c
 		for(auto& qi: iulm->second) {
 			++ret.first;
 			if(qi->getSize() != -1) {
-				ret.second += qi->getSize() - qi->getDownloadedBytes();
+				ret.second = Util::addSizes(ret.second, std::max<int64_t>(qi->getSize() - qi->getDownloadedBytes(), 0));
 			}
 		}
 	}
@@ -494,10 +494,10 @@ int QueueManager::Rechecker::run() {
 }
 
 QueueManager::QueueManager() :
-lastSave(0),
 queueFile(Util::getPath(Util::PATH_USER_CONFIG) + "Queue.xml"),
 rechecker(this),
 dirty(true),
+lastSave(0),
 nextSearch(0)
 {
 	TimerManager::getInstance()->addListener(this);
@@ -559,7 +559,7 @@ void QueueManager::on(TimerManagerListener::Minute, uint64_t aTick) noexcept {
 				// This difference was 180 seconds (online = 120, offline = 300).
 				uint64_t intervalDiff = 180;
 
-				uint64_t onlineInterval = (SETTING(AUTO_SEARCH_INTERVAL) * 1000);
+				uint64_t onlineInterval = (SETTING(AUTO_SEARCH_INTERVAL) * uint64_t(1000));
 				uint64_t offlineInterval = ((SETTING(AUTO_SEARCH_INTERVAL) + intervalDiff)  * 1000);
 
 				nextSearch = aTick + (online ? onlineInterval : offlineInterval );
@@ -685,6 +685,10 @@ void QueueManager::addFile(const string& aTarget, int64_t aSize, const TTHValue&
 	int aFlags, bool addBad)
 {
 	bool wantConnection = true;
+
+	if(aSize > QueueItem::MAX_SIZE) {
+		throw QueueException(_("Invalid size"));
+	}
 
 	// Check that we're not downloading from ourselves...
 	if(aUser.user && aUser == ClientManager::getInstance()->getMe()) {
@@ -826,7 +830,8 @@ string QueueManager::checkTarget(const string& aTarget, bool checkExistence) {
 #ifdef _WIN32
 	// Extended-length Win32 paths may contain up to 32,767 UTF-16 code units,
 	// including the native prefix and terminating null character.
-	if(File::toNativePath(aTarget).size() >= 32767) {
+	// (In UTF-8 that can be more than Queue.xml can hold.)
+	if(File::toNativePath(aTarget).size() >= 32767 || aTarget.size() > SimpleXMLReader::MAX_SAFE_VALUE_SIZE) {
 #else
 	if(aTarget.length() > PATH_MAX) {
 #endif
@@ -1845,9 +1850,10 @@ void QueueManager::saveQueue(bool force) noexcept {
 
 					f.write(LIT("\t\t<Source CID=\""));
 					f.write(cid.toBase32());
-					if(!hint.empty()) {
+					// (A hub can redirect to an address with any characters in it, and of any length.)
+					if(!hint.empty() && hint.size() <= SimpleXMLReader::MAX_SAFE_VALUE_SIZE) {
 						f.write(LIT("\" Hub=\""));
-						f.write(hint);
+						f.write(SimpleXML::escape(hint, tmp, true));
 					}
 					f.write(LIT("\"/>\r\n"));
 
@@ -1861,12 +1867,11 @@ void QueueManager::saveQueue(bool force) noexcept {
 		f.write(LIT("</Downloads>\r\n"));
 		f.flush();
 		ff.close();
-		File::deleteFile(getQueueFile());
-		File::renameFile(getQueueFile() + ".tmp", getQueueFile());
+		File::replaceFile(getQueueFile() + ".tmp", getQueueFile());
 
 		dirty = false;
-	} catch(const FileException&) {
-		// ...
+	} catch(const FileException& e) {
+		Util::reportUnsaved(getQueueFile(), e.getError());
 	}
 	// Put this here to avoid very many saves tries when disk is full...
 	lastSave = GET_TICK();
@@ -1910,10 +1915,10 @@ void QueueManager::loadQueue(function<void (float)> progressF) noexcept {
 		File f(getQueueFile(), File::READ, File::OPEN);
 		CountedInputStream<false> countedStream(&f);
 		QueueLoader l(countedStream, f.getSize(), progressF, deferredSharedCheck);
-		SimpleXMLReader(&l).parse(countedStream);
+		SimpleXMLReader(&l, SimpleXMLReader::FLAG_REPLACE_INVALID_UTF8).parse(countedStream);
 		dirty = false;
-	} catch(const Exception&) {
-		// ...
+	} catch(const Exception& e) {
+		Util::keepUnreadable(getQueueFile(), e.getError());
 	}
 
 	// If the share's full scan finished while the queue was loading, its own pass may have
@@ -1953,7 +1958,7 @@ void QueueLoader::startTag(const string& name, StringPairList& attribs, bool sim
 	} else if(inDownloads) {
 		if(cur == nullptr && name == sDownload) {
 			int64_t size = Util::toInt64(getAttrib(attribs, sSize, 1));
-			if(size == 0)
+			if(size <= 0 || size > QueueItem::MAX_SIZE)
 				return;
 			try {
 				const string& tgt = getAttrib(attribs, sTarget, 0);
@@ -1964,7 +1969,9 @@ void QueueLoader::startTag(const string& name, StringPairList& attribs, bool sim
 			} catch(const Exception&) {
 				return;
 			}
-			QueueItem::Priority p = (QueueItem::Priority)Util::toInt(getAttrib(attribs, sPriority, 3));
+			// The priority is an index later on.
+			const auto priority = Util::toInt(getAttrib(attribs, sPriority, 3));
+			const auto p = priority >= QueueItem::PAUSED && priority < QueueItem::LAST ? static_cast<QueueItem::Priority>(priority) : QueueItem::DEFAULT;
 			time_t added = static_cast<time_t>(Util::toInt(getAttrib(attribs, sAdded, 4)));
 			const string& tthRoot = getAttrib(attribs, sTTH, 5);
 			if(tthRoot.empty())
@@ -2005,7 +2012,7 @@ void QueueLoader::startTag(const string& name, StringPairList& attribs, bool sim
 			int64_t start = Util::toInt64(getAttrib(attribs, sStart, 0));
 			int64_t size = Util::toInt64(getAttrib(attribs, sSize, 1));
 
-			if(size > 0 && start >= 0 && (start + size) <= cur->getSize()) {
+			if(size > 0 && start >= 0 && size <= cur->getSize() && start <= cur->getSize() - size) {
 				cur->addSegment(Segment(start, size));
 			}
 		} else if(cur && name == sSource) {

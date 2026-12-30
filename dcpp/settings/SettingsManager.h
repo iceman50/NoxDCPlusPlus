@@ -26,6 +26,8 @@
 #include <dcpp/settings/HubSettings.h>
 
 #include <algorithm>
+#include <atomic>
+#include <unordered_set>
 
 namespace dcpp {
 
@@ -267,8 +269,10 @@ public:
 
 	enum { THEME_SYSTEM, THEME_LIGHT, THEME_DARK };
 
+	/* All threads read the settings when they need them, while the settings dialog or the web interface changes them. So a text that was
+	once a setting is never changed or freed: the reference stays good, and has the old text when there is a new one. */
 	const string& get(StrSetting key, bool useDefault = true) const {
-		return (isSet[key] || !useDefault) ? strSettings[key - STR_FIRST] : strDefaults[key - STR_FIRST];
+		return (isSet[key] || !useDefault) ? *strSettings[key - STR_FIRST].load() : *strDefaults[key - STR_FIRST].load();
 	}
 
 	int get(IntSetting key, bool useDefault = true) const {
@@ -285,8 +289,13 @@ public:
 	}
 
 	void set(StrSetting key, string const& value) {
-		strSettings[key - STR_FIRST] = value;
-		isSet[key] = !value.empty();
+		if(value.empty()) {
+			isSet[key] = false;
+			strSettings[key - STR_FIRST] = keep(value);
+		} else {
+			strSettings[key - STR_FIRST] = keep(value);
+			isSet[key] = true;
+		}
 	}
 
 	void set(IntSetting key, int value) {
@@ -307,8 +316,8 @@ public:
 
 	void set(IntSetting key, const string& value) {
 		if(value.empty()) {
-			intSettings[key - INT_FIRST] = 0;
 			isSet[key] = false;
+			intSettings[key - INT_FIRST] = 0;
 		} else {
 			set(key, parseIntSetting(key, value));
 		}
@@ -321,8 +330,8 @@ public:
 
 	void set(Int64Setting key, const string& value) {
 		if(value.empty()) {
-			int64Settings[key - INT64_FIRST] = 0;
 			isSet[key] = false;
+			int64Settings[key - INT64_FIRST] = 0;
 		} else {
 			int64Settings[key - INT64_FIRST] = Util::toInt64(value);
 			isSet[key] = true;
@@ -340,7 +349,7 @@ public:
 	}
 
 	const string& getDefault(StrSetting key) const {
-		return strDefaults[key - STR_FIRST];
+		return *strDefaults[key - STR_FIRST].load();
 	}
 
 	int getDefault(IntSetting key) const {
@@ -360,7 +369,7 @@ public:
 	}
 
 	void setDefault(StrSetting key, string const& value) {
-		strDefaults[key - STR_FIRST] = value;
+		strDefaults[key - STR_FIRST] = keep(value);
 	}
 
 	void setDefault(IntSetting key, int value) {
@@ -413,10 +422,12 @@ public:
 	void renameSearchType(const string& oldName, const string& newName);
 	void modSearchType(const string& name, const StringList& extensions);
 
-	const SearchTypes& getSearchTypes() const {
+	/// (Copies: the web interface can change them while a window shows them.)
+	SearchTypes getSearchTypes() const {
+		Lock l(searchTypesCS);
 		return searchTypes;
 	}
-	const StringList& getExtensions(const string& name);
+	StringList getExtensions(const string& name);
 
 private:
 	static int getSpeedSettingMax(IntSetting key);
@@ -428,25 +439,34 @@ private:
 
 	static const string settingTags[SETTINGS_LAST+1];
 
-	string strSettings[STR_LAST - STR_FIRST];
-	int    intSettings[INT_LAST - INT_FIRST];
-	bool boolSettings[BOOL_LAST - BOOL_FIRST];
-	int64_t int64Settings[INT64_LAST - INT64_FIRST];
-	float floatSettings[FLOAT_LAST - FLOAT_FIRST];
+	/// The place where this text stays until the end.
+	const string* keep(const string& value);
 
-	string strDefaults[STR_LAST - STR_FIRST];
-	int    intDefaults[INT_LAST - INT_FIRST];
-	bool boolDefaults[BOOL_LAST - BOOL_FIRST];
-	int64_t int64Defaults[INT64_LAST - INT64_FIRST];
-	float floatDefaults[FLOAT_LAST - FLOAT_FIRST];
+	std::atomic<const string*> strSettings[STR_LAST - STR_FIRST];
+	std::atomic<int> intSettings[INT_LAST - INT_FIRST];
+	std::atomic<bool> boolSettings[BOOL_LAST - BOOL_FIRST];
+	std::atomic<int64_t> int64Settings[INT64_LAST - INT64_FIRST];
+	std::atomic<float> floatSettings[FLOAT_LAST - FLOAT_FIRST];
 
-	bool isSet[SETTINGS_LAST];
+	std::atomic<const string*> strDefaults[STR_LAST - STR_FIRST];
+	std::atomic<int> intDefaults[INT_LAST - INT_FIRST];
+	std::atomic<bool> boolDefaults[BOOL_LAST - BOOL_FIRST];
+	std::atomic<int64_t> int64Defaults[INT64_LAST - INT64_FIRST];
+	std::atomic<float> floatDefaults[FLOAT_LAST - FLOAT_FIRST];
+
+	std::atomic<bool> isSet[SETTINGS_LAST];
+
+	/// All texts that a setting has or had, each one once.
+	std::unordered_set<string> texts;
+	CriticalSection textCS;
 
 	static string getConfigFile() { return Util::getPath(Util::PATH_USER_CONFIG) + "NoxDCPlusPlus.xml"; }
 
 	// Search types
 	SearchTypes searchTypes; // name, extlist
+	mutable CriticalSection searchTypesCS;
 
+	/// Needs searchTypesCS.
 	SearchTypes::iterator getSearchType(const string& name);
 };
 

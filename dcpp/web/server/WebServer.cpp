@@ -240,6 +240,7 @@ private:
 	bool tlsHandshake();
 	void writeAll(const string& data);
 	void respondError(int status, const string& message, const string& path);
+	void discardRest();
 	void sendResponse(HttpResponse& response);
 	ConnectionInfo info() const {
 		ConnectionInfo i;
@@ -322,6 +323,32 @@ void WebServer::Connection::respondError(int status, const string& message, cons
 	}
 }
 
+/** The peer may still be sending what was turned down. To close with bytes that nobody has read resets the
+connection, and the peer can lose the answer, so they are read and dropped until it closes or falls silent. */
+void WebServer::Connection::discardRest() {
+	std::vector<char> buf(16 * 1024);
+	const auto start = nowMs();
+	auto lastProgress = start;
+	while(!stopping() && nowMs() - start <= server.limits.discardTimeoutMs &&
+		nowMs() - lastProgress <= server.limits.discardIdleTimeoutMs)
+	{
+		auto w = sock->wait(pollMs, true, false, wakeup);
+		if(w.wakeup) {
+			wakeup.clear();
+		}
+		if(!w.read) {
+			continue;
+		}
+		const int n = sock->read(buf.data(), static_cast<int>(buf.size()));
+		if(n == 0) {
+			return;
+		}
+		if(n > 0) {
+			lastProgress = nowMs();
+		}
+	}
+}
+
 void WebServer::Connection::serveHttp(string& pending) {
 	const auto& limits = server.limits;
 	HttpParser parser(HttpParser::Limits(), [this](const HttpRequest& r) { return server.handler.maxBodySize(r, info()); });
@@ -392,6 +419,7 @@ void WebServer::Connection::serveHttp(string& pending) {
 
 		if(parser.failed()) {
 			respondError(parser.errorStatus(), parser.errorText(), parser.request().path);
+			discardRest();
 			return;
 		}
 

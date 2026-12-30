@@ -50,10 +50,12 @@ public:
 	Identity& operator=(const Identity& rhs) {
 		FastLock l(cs);
 		*static_cast<Flags*>(this) = rhs;
-		user = rhs.user;
+		if(user != rhs.user) // (others may be reading our own, which stays the same)
+			user = rhs.user;
 		sid = rhs.sid;
 		style = rhs.style;
 		info = rhs.info;
+		infoSize = rhs.infoSize;
 		return *this;
 	}
 
@@ -132,6 +134,13 @@ private:
 	typedef std::unordered_map<short, string> InfMap;
 	typedef InfMap::iterator InfIter;
 	InfMap info;
+
+	/** A hub can say as much about a user as it likes, in fields that nobody knows, too. What goes far beyond any use is not kept: the
+	end of a value that is longer than this, and whatever does not fit into the size of all. */
+	static constexpr size_t MAX_VALUE = 4 * 1024, MAX_INFO = 16 * 1024;
+	/** What a field takes beside its value, about. */
+	static constexpr size_t FIELD_SIZE = 64;
+	size_t infoSize = 0;
 
 	Style style;
 

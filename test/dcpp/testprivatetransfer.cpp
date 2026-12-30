@@ -227,8 +227,9 @@ protected:
 		if(manager)
 			manager->shutdown();
 		ConnectionManager::getInstance()->shutdown();
-		endpoints.clear();
+		// The threads of the sockets call the endpoints, which listen to them.
 		BufferedSocket::waitShutdown();
+		endpoints.clear();
 		EXPECT_EQ(0u, privateHookLeaks.load());
 		probe.stop();
 		if(manager)
@@ -751,6 +752,38 @@ TEST_P(PrivateTransferTest, clear_finished_is_contact_scoped_and_keeps_pending_o
 	ASSERT_EQ(1u, manager->snapshot(peer).size());
 }
 
+TEST_P(PrivateTransferTest, offers_of_one_peer_leave_room_for_everybody_else) {
+	auto& control = connect();
+	trust(control);
+	auto m = incoming("offered and taken back");
+	for(int i = 0; i < 128; ++i) {
+		m.id = pft::randomHex(16);
+		command(control, m.record().encode());
+		command(control, pft::Record { pft::Op::Cancel, { m.id, m.digest() } }.encode());
+	}
+	ASSERT_FALSE(control.failed);
+	ASSERT_EQ(128u, manager->snapshot(peer).size());
+	// All of them are still kept, so there is no room for another one of this peer.
+	m.id = pft::randomHex(16);
+	write(control, m.record().encode());
+	waitDisconnected(control);
+	EXPECT_EQ(128u, manager->snapshot(peer).size());
+
+	uint8_t cid[CID::SIZE] {}; cid[0] = 125;
+	peer = HintedUser(ClientManager::getInstance()->getUser(CID(cid)), peer.hint);
+	auto& other = connect();
+	trust(other);
+	for(int i = 0; i < 3; ++i) {
+		const auto theirs = incoming("offered by somebody else");
+		write(other, theirs.record().encode());
+		waitState(theirs.id, DirectTransferManager::State::Offered);
+	}
+	// Three are open: that is all for this peer, but it does not count for what the user offers to them.
+	const auto mine = manager->offer(peer, source);
+	waitState(mine, DirectTransferManager::State::Offered);
+	EXPECT_EQ(pft::Op::Offer, pft::Record::decode(read(other)).op);
+}
+
 TEST_P(PrivateTransferTest, adding_contact_requires_matching_identity_on_the_original_secure_hub) {
 	auto& channel = connect();
 	EXPECT_THROW(manager->approvePeerFromHub(peer), Exception);
@@ -758,7 +791,7 @@ TEST_P(PrivateTransferTest, adding_contact_requires_matching_identity_on_the_ori
 	// hub. No external hub or network identity lookup is used in this test.
 	class IdentityHub : public NmdcHub {
 	public:
-		IdentityHub(const string& url, BufferedSocket* transport) : NmdcHub(url) { sock = transport; state = STATE_NORMAL; }
+		IdentityHub(const string& url, BufferedSocket* transport) : NmdcHub(url) { sock = transport; noteConnection(); state = STATE_NORMAL; }
 		~IdentityHub() { sock = nullptr; }
 	} hub(peer.hint, channel.local->socket);
 	OnlineUser presence(peer.user, hub, 1);

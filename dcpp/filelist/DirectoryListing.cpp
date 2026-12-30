@@ -157,6 +157,10 @@ public:
 	const string& getBase() const { return base; }
 
 private:
+	/** The folders that the base of a list may be inside of. (The other side names it, and what goes through the folders calls itself for each:
+	the tens of thousands that one attribute has room for would fill the stack. The reader itself keeps the tags inside of the list to a few.) */
+	static constexpr size_t MAX_BASE_DEPTH = 1000;
+
 	DirectoryListing* list;
 	DirectoryListing::Directory* cur;
 
@@ -253,7 +257,8 @@ void ListLoader::startTag(const string& name, StringPairList& attribs, bool simp
 			const string& s = getAttrib(attribs, sSize, 1);
 			if(s.empty())
 				return;
-			auto size = Util::toInt64(s);
+			// (Less than nothing is no size.)
+			const auto size = std::max<int64_t>(Util::toInt64(s), 0);
 
 			const string& h = getAttrib(attribs, sTTH, 2);
 			if(h.empty())
@@ -361,6 +366,9 @@ void ListLoader::startTag(const string& name, StringPairList& attribs, bool simp
 		}
 
 		StringList sl = StringTokenizer<string>(base.substr(1), '/').getTokens();
+		if(sl.size() > MAX_BASE_DEPTH) {
+			throw Exception(_("Too many folders inside each other in the file list"));
+		}
 		for(auto& i: sl) {
 			DirectoryListing::Directory* d = nullptr;
 			for(auto j: cur->directories) {
@@ -701,7 +709,7 @@ int64_t DirectoryListing::Directory::getTotalSize(bool adl) {
 	int64_t x = getSize();
 	for(auto i: directories) {
 		if(!(adl && i->getAdls()))
-			x += i->getTotalSize(adls);
+			x = Util::addSizes(x, i->getTotalSize(adls));
 	}
 	return x;
 }

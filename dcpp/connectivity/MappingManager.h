@@ -62,12 +62,14 @@ public:
 private:
 	friend class Singleton<MappingManager>;
 
-	vector<pair<string, function<Mapper* (string&&)>>> mappers4, mappers6;
+	vector<pair<string, function<Mapper* (string&&)>>> mappers4, mappers6; /// (never changed after the start)
 
 	static std::atomic_flag busy;
 	std::atomic_bool needsV4PortMap, needsV6PortMap;
 	unique_ptr<Mapper> working4, working6; /// currently working implementations.
-	uint64_t renewal; /// when the next renewal should happen, if requested by the mapper.
+	string status4, status6; /// what getStatus says about them.
+	mutable CriticalSection cs; /// for the four above: other threads ask while the mapping thread or the settings change them.
+	std::atomic<uint64_t> renewal; /// when the next renewal should happen, if requested by the IPv4 mapper.
 	bool renewalFailing; /// whether the last renewal failed (it is then tried again every minute).
 
 	MappingManager();

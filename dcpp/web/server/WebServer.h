@@ -161,6 +161,9 @@ public:
 		uint32_t firstRequestTimeoutMs = 20000;
 		/** With no progress writing a response. */
 		uint32_t writeTimeoutMs = 30000;
+		/** How long the rest of a request that was turned down is read, in all and with no new bytes of it. */
+		uint32_t discardTimeoutMs = 10000;
+		uint32_t discardIdleTimeoutMs = 1000;
 
 		uint32_t pingIntervalMs = 30000;
 		uint32_t pongTimeoutMs = 10000;

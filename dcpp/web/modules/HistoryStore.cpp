@@ -287,8 +287,9 @@ void HistoryStore::save() {
 		{
 			File f(temp, File::WRITE, File::CREATE | File::TRUNCATE);
 			f.write(dumpJson(data, 2));
+			f.flush();
 		}
-		File::renameFile(temp, path);
+		File::replaceFile(temp, path);
 	} catch(const std::exception& e) {
 		dirty = true;
 		if(logF) {

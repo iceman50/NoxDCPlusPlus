@@ -307,7 +307,7 @@ void PluginObserverQueue::removeSubscription(uint64_t subscriptionId, bool wait)
 		s.dropSub = 0;
 	}
 	// Not from the callback of that very subscription (a plugin may unsubscribe inside a callback).
-	if(wait && std::this_thread::get_id() != s.worker.load()) s.idle.wait_for(lock, std::chrono::seconds(5), [&] { return s.running != subscriptionId; });
+	if(wait && currentThreadId() != s.worker.load()) s.idle.wait_for(lock, std::chrono::seconds(5), [&] { return s.running != subscriptionId; });
 }
 
 void PluginObserverQueue::close() {
@@ -342,7 +342,7 @@ bool PluginObserverQueue::join(std::chrono::milliseconds timeout) {
 	std::unique_lock<std::mutex> lock(shared->m);
 	auto& s = *shared;
 	if(!s.started) return true;
-	if(std::this_thread::get_id() == s.worker.load()) { // called from a callback: the thread ends by itself
+	if(currentThreadId() == s.worker.load()) { // called from a callback: the thread ends by itself
 		if(thread.joinable()) thread.detach();
 		return false;
 	}
@@ -360,7 +360,7 @@ bool PluginObserverQueue::join(std::chrono::milliseconds timeout) {
 }
 
 bool PluginObserverQueue::onDispatcherThread() const noexcept {
-	return std::this_thread::get_id() == shared->worker.load();
+	return currentThreadId() == shared->worker.load();
 }
 
 uint64_t PluginObserverQueue::totalDropped() const noexcept {
@@ -381,7 +381,7 @@ size_t PluginObserverQueue::pending() const noexcept {
 void PluginObserverQueue::run(std::shared_ptr<Shared> shared, dcapi2_session* owner) {
 	auto& s = *shared;
 	std::unique_lock<std::mutex> lock(s.m);
-	s.worker.store(std::this_thread::get_id());
+	s.worker.store(currentThreadId());
 	for(;;) {
 		s.cv.wait(lock, [&] { return s.closed || !s.items.empty() || s.dropped; });
 		if(s.closed) break;
@@ -426,7 +426,7 @@ void PluginObserverQueue::run(std::shared_ptr<Shared> shared, dcapi2_session* ow
 		s.idle.notify_all();
 	}
 	s.done = true;
-	s.worker.store(std::thread::id());
+	s.worker.store(ThreadId());
 	s.exited.notify_all();
 }
 

@@ -25,50 +25,68 @@ namespace dcpp {
 const string SimpleXML::utf8Header = "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>\r\n";
 
 string& SimpleXML::escape(string& aString, bool aAttrib, bool aLoading /* = false */, const string &encoding /* = "UTF-8" */) {
-	string::size_type i = 0;
+	// (A new text is made: changing this one in place moves all that follows each time.)
+	string ret;
+	string::size_type i = 0, from = 0;
 	const char* chars = aAttrib ? "<&>'\"" : "<&>";
 
 	if(aLoading) {
 		while((i = aString.find('&', i)) != string::npos) {
+			char c = 0;
+			string::size_type length = 0;
 			if(aString.compare(i+1, 3, "lt;") == 0) {
-				aString.replace(i, 4, 1, '<');
+				c = '<'; length = 4;
 			} else if(aString.compare(i+1, 4, "amp;") == 0) {
-				aString.replace(i, 5, 1, '&');
+				c = '&'; length = 5;
 			} else if(aString.compare(i+1, 3, "gt;") == 0) {
-				aString.replace(i, 4, 1, '>');
+				c = '>'; length = 4;
 			} else if(aAttrib) {
 				if(aString.compare(i+1, 5, "apos;") == 0) {
-					aString.replace(i, 6, 1, '\'');
+					c = '\''; length = 6;
 				} else if(aString.compare(i+1, 5, "quot;") == 0) {
-					aString.replace(i, 6, 1, '"');
+					c = '"'; length = 6;
 				}
 			}
-			i++;
+			if(length) {
+				ret.append(aString, from, i - from) += c;
+				from = i += length;
+			} else {
+				i++;
+			}
 		}
-		i = 0;
+		if(from) {
+			aString = std::move(ret.append(aString, from));
+		}
 		if( (i = aString.find('\n')) != string::npos) {
 			if(i > 0 && aString[i-1] != '\r') {
 				// This is a unix \n thing...convert it...
-				i = 0;
-				while( (i = aString.find('\n', i) ) != string::npos) {
-					if(aString[i-1] != '\r')
-						aString.insert(i, 1, '\r');
-
-					i+=2;
+				ret.clear();
+				ret.reserve(aString.size() + 64);
+				for(const auto c: aString) {
+					if(c == '\n' && ret.back() != '\r') {
+						ret += '\r';
+					}
+					ret += c;
 				}
+				aString = std::move(ret);
 			}
 		}
 		aString = Text::toUtf8(aString, encoding);
 	} else {
-		while( (i = aString.find_first_of(chars, i)) != string::npos) {
+		while( (i = aString.find_first_of(chars, from)) != string::npos) {
+			ret.append(aString, from, i - from);
 			switch(aString[i]) {
-			case '<': aString.replace(i, 1, "&lt;"); i+=4; break;
-			case '&': aString.replace(i, 1, "&amp;"); i+=5; break;
-			case '>': aString.replace(i, 1, "&gt;"); i+=4; break;
-			case '\'': aString.replace(i, 1, "&apos;"); i+=6; break;
-			case '"': aString.replace(i, 1, "&quot;"); i+=6; break;
+			case '<': ret += "&lt;"; break;
+			case '&': ret += "&amp;"; break;
+			case '>': ret += "&gt;"; break;
+			case '\'': ret += "&apos;"; break;
+			case '"': ret += "&quot;"; break;
 			default: dcassert(0);
 			}
+			from = i + 1;
+		}
+		if(from) {
+			aString = std::move(ret.append(aString, from));
 		}
 		// No need to convert back to acp since our utf8Header denotes we
 		// should store it as utf8.
@@ -192,14 +210,15 @@ void SimpleXML::addChildAttrib(const string& aName, const string& aData) {
 	(*currentChild)->attribs.emplace_back(aName, checkData(aData));
 }
 
-void SimpleXML::fromXML(const string& aXML, int aFlags) {
+bool SimpleXML::fromXML(const string& aXML, int aFlags) {
 	if(!root.children.empty()) {
 		delete root.children[0];
 		root.children.clear();
 	}
 
 	TagReader t(&root);
-	SimpleXMLReader(&t, aFlags).parse(aXML);
+	SimpleXMLReader reader(&t, aFlags);
+	reader.parse(aXML);
 
 	if(root.children.size() != 1) {
 		throw SimpleXMLException("Invalid XML file, missing or multiple root tags");
@@ -207,6 +226,7 @@ void SimpleXML::fromXML(const string& aXML, int aFlags) {
 
 	current = &root;
 	resetCurrentChild();
+	return reader.isWhole();
 }
 
 string SimpleXML::toXML() {

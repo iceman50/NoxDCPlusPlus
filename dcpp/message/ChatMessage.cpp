@@ -108,17 +108,19 @@ messageTimestamp(messageTimestamp)
 	// Mark lines in plain messages that start like a timestamp, nick, action or status line, as
 	// they're either pastes or attempts to show text as coming from someone else. RTF0 text
 	// reaches the CommonMark parser unmarked; RichText marks such lines itself.
-	if(!richText) {
-		size_t i = 0;
-		while((i = tmp.find('\n', i)) != string::npos) {
-			++i;
-			auto start = tmp.find_first_not_of(" \t", i);
-			if(start != string::npos && tmp.find('\n', i) >= start &&
-				(tmp[start] == '[' || tmp[start] == '<' || tmp[start] == '*')) {
-				tmp.insert(start, "- ");
-				i = start + 2;
+	if(!richText && tmp.find('\n') != string::npos) {
+		string marked;
+		marked.reserve(tmp.size() + 64);
+		// (The first line comes after the nick; "blank" is whether nothing but blanks came before in a line.)
+		bool blank = false;
+		for(const auto c: tmp) {
+			if(blank && (c == '[' || c == '<' || c == '*')) {
+				marked += "- ";
 			}
+			blank = c == '\n' || (blank && (c == ' ' || c == '\t'));
+			marked += c;
 		}
+		tmp = std::move(marked);
 	}
 
 	message += tmp;
@@ -178,7 +180,11 @@ void ChatMessage::format(Tagger& tags, string& tmp, const string& mentionNick) {
 
 	static const string delimiters = " \t\r\n<>\"";
 
-	size_t i = 0, begin, end, n = text.size();
+	// The magnet links of a message that get a name and a size: enough for people, and not all that a hub can put into one.
+	size_t named = 0;
+	constexpr size_t maxNamed = 500;
+
+	size_t i = 0, begin, end = 0, n = text.size();
 	while((i = text.find(':', i)) != string::npos) {
 
 		// get the left bound; make sure it's a valid scheme according to RFC 3986, section 3.1
@@ -187,8 +193,8 @@ void ChatMessage::format(Tagger& tags, string& tmp, const string& mentionNick) {
 		while(begin < i && !validSchemeChar(text[begin], true)) { ++begin; }
 		if(begin == i) { ++i; continue; }
 
-		// get the right bound
-		if((end = text.find_first_of(delimiters, i + 1)) == string::npos) end = n;
+		// get the right bound (which is that of the last colon as long as it has not been reached)
+		if(end <= i && (end = text.find_first_of(delimiters, i + 1)) == string::npos) end = n;
 
 		if(i > 0 && (
 			(i + 4 < n && text[i + 1] == '/' && text[i + 2] == '/') || // "http://", etc
@@ -205,7 +211,9 @@ void ChatMessage::format(Tagger& tags, string& tmp, const string& mentionNick) {
 			} else if(Magnet::parseUri(link, hash, name, key)) {
 				string display = link;
 				RichText::Attachment attachment;
-				if(RichText::parseMagnetUri(link, maxLinkLength, attachment)) {
+				if(++named > maxNamed) {
+					// only a link
+				} else if(RichText::parseMagnetUri(link, maxLinkLength, attachment)) {
 					display += " [";
 					if(!attachment.name.empty()) display += attachment.name + " — ";
 					display += Util::formatBytes(attachment.size) + "]";

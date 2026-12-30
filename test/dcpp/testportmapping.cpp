@@ -110,6 +110,28 @@ TEST_F(MappingManagerTest, renewals_follow_the_mapper_and_retry_a_failure_in_a_m
 	EXPECT_EQ(0U, manager->renewal);
 }
 
+TEST_F(MappingManagerTest, ending_the_ipv6_mapping_leaves_the_renewal_of_the_ipv4_one) {
+	manager->working4.reset(new FakeMapper(4));
+	manager->status4 = "The IPv4 mapping works";
+	manager->working6.reset(new FakeMapper(0));
+	manager->status6 = "The IPv6 mapping works";
+	manager->renewLater(*manager->working4);
+	const uint64_t renewal = manager->renewal;
+	ASSERT_NE(0U, renewal);
+
+	manager->close(true);
+	EXPECT_EQ(renewal, manager->renewal);
+	EXPECT_TRUE(manager->getOpened(false));
+	EXPECT_EQ("The IPv4 mapping works", manager->getStatus(false));
+	EXPECT_FALSE(manager->getOpened(true));
+	EXPECT_EQ("Failed to create port mappings", manager->getStatus(true));
+
+	manager->close(false);
+	EXPECT_EQ(0U, manager->renewal);
+	EXPECT_FALSE(manager->getOpened(false));
+	EXPECT_EQ("Failed to create port mappings", manager->getStatus(false));
+}
+
 TEST_F(MappingManagerTest, failed_renewals_are_logged_once_and_so_is_the_next_success) {
 	FakeMapper mapper(29);
 	const string failed = "Failed to renew the port mappings on the \"Router\" device with the Fake interface";

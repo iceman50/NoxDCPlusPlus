@@ -19,6 +19,7 @@
 #ifndef DCPLUSPLUS_DCPP_TRANSFER_H_
 #define DCPLUSPLUS_DCPP_TRANSFER_H_
 
+#include <atomic>
 #include <deque>
 
 #include <dcpp/forward.h>
@@ -67,8 +68,11 @@ public:
 
 	int64_t getActual() const { return actual; }
 
-	int64_t getSize() const { return getSegment().getSize(); }
-	void setSize(int64_t size) { segment.setSize(size); }
+	int64_t getSize() const { return size; }
+	void setSize(int64_t aSize) { segment.setSize(aSize); size = aSize; }
+
+	const Segment& getSegment() const { return segment; }
+	void setSegment(const Segment& aSegment) { segment = aSegment; size = aSegment.getSize(); }
 
 	double getAverageSpeed() const;
 
@@ -94,9 +98,10 @@ public:
 	UserConnection& getUserConnection() { return userConnection; }
 	const UserConnection& getUserConnection() const { return userConnection; }
 
-	GETSET(Segment, segment, Segment);
+	uint64_t getStart() const { return start; }
+	void setStart(uint64_t tick) { start = tick; }
+
 	GETSET(Type, type, Type);
-	GETSET(uint64_t, start, Start);
 private:
 
 	typedef std::pair<uint64_t, int64_t> Sample;
@@ -109,10 +114,17 @@ private:
 	string path;
 	/** TTH of the file being transferred */
 	TTHValue tth;
+	Segment segment;
+
+	// The thread of the connection changes these while the lists of transfers read them, once a second.
+	/** The size of the segment */
+	std::atomic<int64_t> size;
+	/** When the data began to come or go */
+	std::atomic<uint64_t> start;
 	/** Bytes transferred over socket */
-	int64_t actual;
+	std::atomic<int64_t> actual;
 	/** Bytes transferred to/from file */
-	int64_t pos;
+	std::atomic<int64_t> pos;
 
 	UserConnection& userConnection;
 };

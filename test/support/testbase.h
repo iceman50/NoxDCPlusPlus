@@ -10,5 +10,6 @@
 #include <dcpp/core/header/typedefs.h>
 
 #include "gtest.h"
+#include "TestFolder.h"
 
 #define _(x)

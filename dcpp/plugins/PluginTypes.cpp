@@ -239,6 +239,7 @@ void pluginWriteFileAtomically(const string& path, const string& content) {
 	{
 		File output(temporary, File::WRITE, File::CREATE | File::TRUNCATE);
 		output.write(content);
+		output.flush();
 		output.close();
 	}
 	try {
@@ -255,11 +256,7 @@ string pluginMoveAside(const string& path) noexcept {
 		char stamp[32];
 		const auto now = time(nullptr);
 		tm local {};
-#ifdef _WIN32
-		localtime_s(&local, &now);
-#else
-		localtime_r(&now, &local);
-#endif
+		Util::localTime(now, local);
 		strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &local);
 		auto target = path + ".bad-" + stamp;
 		for(int n = 2; File::getSize(target) >= 0 && n < 100; ++n) target = path + ".bad-" + stamp + "-" + std::to_string(n);

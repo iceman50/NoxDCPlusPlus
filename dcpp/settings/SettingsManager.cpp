@@ -30,6 +30,9 @@
 #include <dcpp/util/text/StringTokenizer.h>
 #include <dcpp/transfer/TransferRate.h>
 
+#include <algorithm>
+#include <climits>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 
@@ -218,6 +221,10 @@ SettingsManager::SettingsManager() {
 	for(int i=0; i<SETTINGS_LAST; i++)
 		isSet[i] = false;
 
+	for(int i=0; i<STR_LAST-STR_FIRST; i++) {
+		strDefaults[i] = keep(Util::emptyString);
+		strSettings[i] = keep(Util::emptyString);
+	}
 	for(int i=0; i<INT_LAST-INT_FIRST; i++) {
 		intDefaults[i] = 0;
 		intSettings[i] = 0;
@@ -586,7 +593,8 @@ void SettingsManager::load(string const& aFileName)
 	try {
 		SimpleXML xml;
 
-		xml.fromXML(File(aFileName, File::READ, File::OPEN).read());
+		if(!xml.fromXML(File(aFileName, File::READ, File::OPEN).read(), SimpleXMLReader::FLAG_REPLACE_INVALID_UTF8) && aFileName == getConfigFile())
+			Util::keepUnreadable(aFileName, _("it ends too early"));
 
 		xml.resetCurrentChild();
 
@@ -653,6 +661,7 @@ void SettingsManager::load(string const& aFileName)
 
 		xml.resetCurrentChild();
 		if(xml.findChild("SearchTypes")) {
+			Lock l(searchTypesCS);
 			searchTypes.clear();
 			xml.stepIn();
 			while(xml.findChild("SearchType")) {
@@ -818,7 +827,9 @@ void SettingsManager::load(string const& aFileName)
 
 		xml.stepOut();
 
-	} catch(const Exception&) {
+	} catch(const Exception& e) {
+		if(aFileName == getConfigFile())
+			Util::keepUnreadable(aFileName, e.getError());
 		if(!CID(SETTING(PRIVATE_ID)))
 			set(PRIVATE_ID, CID::generate().toBase32());
 	}
@@ -864,7 +875,8 @@ void SettingsManager::save(string const& aFileName) {
 	for(i=FLOAT_FIRST; i<FLOAT_LAST; i++)
 	{
 		if(isSet[i]) {
-			xml.addTag(settingTags[i], static_cast<int>(get(FloatSetting(i), false) * 1000.));
+			const auto thousandths = get(FloatSetting(i), false) * 1000.;
+			xml.addTag(settingTags[i], std::isnan(thousandths) ? 0 : static_cast<int>(std::clamp<double>(thousandths, INT_MIN, INT_MAX)));
 			xml.addChildAttrib(type, curType);
 		}
 	}
@@ -881,7 +893,7 @@ void SettingsManager::save(string const& aFileName) {
 	
 	xml.addTag("SearchTypes");
 	xml.stepIn();
-	for(auto& i: searchTypes) {
+	for(auto& i: getSearchTypes()) {
 		xml.addTag("SearchType", Util::toString(";", i.second));
 		xml.addChildAttrib("Id", i.first);
 	}
@@ -896,10 +908,9 @@ void SettingsManager::save(string const& aFileName) {
 		xml.toXML(&f);
 		f.flush();
 		out.close();
-		File::deleteFile(aFileName);
-		File::renameFile(aFileName + ".tmp", aFileName);
-	} catch(const FileException&) {
-		// ...
+		File::replaceFile(aFileName + ".tmp", aFileName);
+	} catch(const FileException& e) {
+		Util::reportUnsaved(aFileName, e.getError());
 	}
 }
 
@@ -932,12 +943,15 @@ void SettingsManager::validateSearchTypeName(const string& name) const {
 }
 
 void SettingsManager::setSearchTypeDefaults() {
-	searchTypes.clear();
+	{
+		Lock l(searchTypesCS);
+		searchTypes.clear();
 
-	// for conveniency, the default search exts will be the same as the ones defined by SEGA.
-	const auto& searchExts = AdcHub::getSearchExts();
-	for(size_t i = 0, n = searchExts.size(); i < n; ++i)
-		searchTypes[string(1, '1' + i)] = searchExts[i];
+		// for conveniency, the default search exts will be the same as the ones defined by SEGA.
+		const auto& searchExts = AdcHub::getSearchExts();
+		for(size_t i = 0, n = searchExts.size(); i < n; ++i)
+			searchTypes[string(1, '1' + i)] = searchExts[i];
+	}
 
 	fire(SettingsManagerListener::SearchTypesChanged());
 }
@@ -947,33 +961,53 @@ void SettingsManager::addSearchType(const string& name, const StringList& extens
 		validateSearchTypeName(name);
 	}
 
-	if(searchTypes.find(name) != searchTypes.end()) {
-		throw SearchTypeException(_("This search type already exists"));
+	{
+		Lock l(searchTypesCS);
+		if(!searchTypes.emplace(name, extensions).second) {
+			throw SearchTypeException(_("This search type already exists"));
+		}
 	}
-
-	searchTypes[name] = extensions;
 	fire(SettingsManagerListener::SearchTypesChanged());
 }
 
 void SettingsManager::delSearchType(const string& name) {
 	validateSearchTypeName(name);
-	searchTypes.erase(name);
+	{
+		Lock l(searchTypesCS);
+		searchTypes.erase(name);
+	}
 	fire(SettingsManagerListener::SearchTypesChanged());
 }
 
 void SettingsManager::renameSearchType(const string& oldName, const string& newName) {
 	validateSearchTypeName(newName);
-	StringList exts = getSearchType(oldName)->second;
-	addSearchType(newName, exts, true);
-	searchTypes.erase(oldName);
-}
-
-void SettingsManager::modSearchType(const string& name, const StringList& extensions) {
-	getSearchType(name)->second = extensions;
+	{
+		Lock l(searchTypesCS);
+		const auto extensions = getSearchType(oldName)->second;
+		if(!searchTypes.emplace(newName, extensions).second) {
+			throw SearchTypeException(_("This search type already exists"));
+		}
+		searchTypes.erase(oldName);
+	}
+	// (Only now: the search windows take the list as it is at this moment.)
 	fire(SettingsManagerListener::SearchTypesChanged());
 }
 
-const StringList& SettingsManager::getExtensions(const string& name) {
+void SettingsManager::modSearchType(const string& name, const StringList& extensions) {
+	{
+		Lock l(searchTypesCS);
+		getSearchType(name)->second = extensions;
+	}
+	fire(SettingsManagerListener::SearchTypesChanged());
+}
+
+const string* SettingsManager::keep(const string& value) {
+	Lock l(textCS);
+	return &*texts.insert(value).first;
+}
+
+StringList SettingsManager::getExtensions(const string& name) {
+	Lock l(searchTypesCS);
 	return getSearchType(name)->second;
 }
 

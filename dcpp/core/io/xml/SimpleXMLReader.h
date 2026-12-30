@@ -69,6 +69,9 @@ public:
 	bool parse(const char* data, size_t len);
 	bool parse(const string& str);
 
+	/** Whether everything that has begun in what was parsed so far has ended, too. */
+	bool isWhole() const noexcept { return state == STATE_CONTENT && elements.empty(); }
+
 private:
 
 	static const size_t MAX_NAME_SIZE = 256;

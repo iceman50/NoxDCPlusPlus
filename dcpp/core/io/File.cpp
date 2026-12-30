@@ -198,6 +198,22 @@ void File::renameFile(const string& source, const string& target) {
 	}
 }
 
+void File::replaceFile(const string& source, const string& target) {
+	const auto from = toNativePath(source), to = toNativePath(target);
+	for(DWORD wait = 10; !::MoveFileEx(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH); wait *= 2) {
+		const auto error = ::GetLastError();
+		const auto attributes = ::GetFileAttributes(to.c_str());
+		const bool never = attributes != INVALID_FILE_ATTRIBUTES && (attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY));
+		if(never || wait > 320 || (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION)) {
+			// The last resort writes over the old file.
+			renameFile(source, target);
+			return;
+		}
+		// Somebody else (a virus scanner, a backup) has the old file open, which is over in a moment.
+		::Sleep(wait);
+	}
+}
+
 void File::copyFile(const string& src, const string& target) {
 	if(!::CopyFile(toNativePath(src).c_str(), toNativePath(target).c_str(), FALSE)) {
 		throw FileException(Util::translateError(GetLastError()));
@@ -394,6 +410,10 @@ void File::renameFile(const string& source, const string& target) {
 		deleteFile(source);
 	} else if(ret != 0)
 		throw FileException(source + Util::translateError(errno));
+}
+
+void File::replaceFile(const string& source, const string& target) {
+	renameFile(source, target);
 }
 
 // This doesn't assume all bytes are written in one write call, it is a bit safer

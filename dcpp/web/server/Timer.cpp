@@ -142,7 +142,7 @@ void Timer::stop(bool permanent) {
 		// Only a callback that has begun is waited for: one that is merely queued may be waiting for the very
 		// worker that makes this call, and run() skips it from now on.
 		service.idleCv.wait(l, [this] {
-			return executingThread == std::thread::id() || executingThread == std::this_thread::get_id();
+			return executingThread == ThreadId() || executingThread == currentThreadId();
 		});
 	}
 }
@@ -160,7 +160,7 @@ void Timer::run() {
 			executing = false;
 			return;
 		}
-		executingThread = std::this_thread::get_id();
+		executingThread = currentThreadId();
 	}
 
 	try {
@@ -173,7 +173,7 @@ void Timer::run() {
 	{
 		std::lock_guard<std::mutex> l(service.mutex);
 		executing = false;
-		executingThread = std::thread::id();
+		executingThread = ThreadId();
 		if(running) {
 			due = TimerService::clock::now() + interval;
 		}

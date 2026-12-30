@@ -20,6 +20,8 @@
 #define DCPLUSPLUS_DCPP_MERKLE_TREE_H
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 
 #include <dcpp/core/header/debug.h>
 #include <dcpp/core/header/typedefs.h>
@@ -79,16 +81,21 @@ public:
 	~MerkleTree() {
 	}
 
+	/* The size of a file may be what somebody else claims, so these get by without sums and products that would not fit into 64 bits. */
 	static int64_t calcBlockSize(int64_t aFileSize, int maxLevels) {
+		return calcBlockSizeFor(aFileSize, ((int64_t)1) << (maxLevels - 1));
+	}
+
+	/** The smallest size of the blocks with which this many leaves are enough for the file. */
+	static int64_t calcBlockSizeFor(int64_t aFileSize, int64_t aLeaves) {
 		int64_t tmp = baseBlockSize;
-		int64_t maxHashes = ((int64_t)1) << (maxLevels - 1);
-		while((maxHashes * tmp) < aFileSize)
+		while(calcBlocks(aFileSize, tmp) > (uint64_t)max(aLeaves, (int64_t)1) && tmp <= std::numeric_limits<int64_t>::max() / 2)
 			tmp *= 2;
 		return tmp;
 	}
 
 	static size_t calcBlocks(int64_t aFileSize, int64_t aBlockSize) {
-		return max((size_t)((aFileSize + aBlockSize - 1) / aBlockSize), (size_t)1);
+		return aFileSize <= 0 ? 1 : (size_t)(1 + (aFileSize - 1) / aBlockSize);
 	}
 
 	/**
@@ -189,7 +196,7 @@ private:
 			return leaves[(uint32_t)(start / blockSize)];
 		} else {
 			int64_t l = blockSize;
-			while(l * 2 < length)
+			while(l < length - l)
 				l *= 2;
 			return combine(getHash(start, l), getHash(start+l, length - l));
 		}

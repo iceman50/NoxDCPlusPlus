@@ -15,6 +15,7 @@
 #include <dcpp/queue/QueueItem.h>
 #include <dcpp/core/io/File.h>
 #include <filesystem>
+#include <limits>
 #define private public
 #include <dcpp/connection/UserConnection.h>
 #undef private
@@ -150,9 +151,18 @@ TEST(ZstdStreams, tree_downloads_are_limited_to_one_leaf_per_kibibyte) {
 	EXPECT_FALSE(Download::isValidTreeSize(1024 * 1024, 1025 * 24));
 	// A 1 MiB file cannot justify the gigabytes a compressed stream of repeated leaves expands to.
 	EXPECT_FALSE(Download::isValidTreeSize(1024 * 1024, int64_t(1) << 30));
-	EXPECT_TRUE(Download::isValidTreeSize(int64_t(1) << 40, (int64_t(1) << 30) * 24));
 	EXPECT_FALSE(Download::isValidTreeSize(1024 * 1024, 0));
 	EXPECT_FALSE(Download::isValidTreeSize(1024 * 1024, 25));
 	EXPECT_FALSE(Download::isValidTreeSize(1024 * 1024, -24));
 	EXPECT_FALSE(Download::isValidTreeSize(0, 24));
+	EXPECT_FALSE(Download::isValidTreeSize(-1, 24));
+}
+
+TEST(ZstdStreams, tree_downloads_have_a_limit_for_any_claimed_file_size) {
+	// A file of any size can be claimed, but its tree doesn't get that much memory.
+	for(auto size: { int64_t(1) << 40, std::numeric_limits<int64_t>::max() }) {
+		EXPECT_TRUE(Download::isValidTreeSize(size, Download::MAX_TREE_LEAVES * 24));
+		EXPECT_FALSE(Download::isValidTreeSize(size, (Download::MAX_TREE_LEAVES + 1) * 24));
+		EXPECT_FALSE(Download::isValidTreeSize(size, (int64_t(1) << 30) * 24));
+	}
 }

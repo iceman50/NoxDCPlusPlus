@@ -161,7 +161,8 @@ public:
 		return (!tmp.empty()) && tmp[0] == '1';
 	}
 
-	void fromXML(const string& aXML, int aFlags = 0);
+	/** Returns whether the text goes to its end. (What there is of one that breaks off is taken all the same.) */
+	bool fromXML(const string& aXML, int aFlags = 0);
 	string toXML();
 	void toXML(OutputStream* f) { if(!root.children.empty()) root.children[0]->toXML(0, f); }
 

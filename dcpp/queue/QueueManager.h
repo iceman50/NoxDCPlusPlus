@@ -165,7 +165,6 @@ public:
 		return !userQueue.isEmpty();
 	};
 
-	GETSET(uint64_t, lastSave, LastSave);
 	GETSET(string, queueFile, QueueFile);
 
 private:
@@ -312,7 +311,9 @@ private:
 	/** Recent searches list, to avoid searching for the same thing too often */
 	StringList recent;
 	/** The queue needs to be saved */
-	bool dirty;
+	std::atomic<bool> dirty;
+	/** When it was saved, or when the first change after that came */
+	std::atomic<uint64_t> lastSave;
 	/** Next search */
 	uint64_t nextSearch;
 	/** File lists not to delete */

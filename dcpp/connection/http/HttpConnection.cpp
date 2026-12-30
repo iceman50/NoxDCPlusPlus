@@ -270,7 +270,7 @@ void HttpConnection::start(string body, bool post) {
 	options.proxy = SETTING(HTTP_PROXY);
 	options.bindAddress4 = CONNSETTING(BIND_ADDRESS);
 	options.bindAddress6 = CONNSETTING(BIND_ADDRESS6);
-	const auto source = url;
+	const auto source = getUrl();
 	try {
 		worker = std::thread([this, source, options, body, post] {
 			// An HTTPS request leaves OpenSSL state on the thread.
@@ -297,7 +297,7 @@ void HttpConnection::start(string body, bool post) {
 void HttpConnection::downloadBlocking(const string& source, const Options& options, const DataCallback& sink) {
 	abort();
 	stopped = false;
-	url = source;
+	setUrl(source);
 	perform(source, options, sink, {}, false, false);
 }
 
@@ -372,7 +372,7 @@ void HttpConnection::perform(string source, const Options& options, const DataCa
 			source = std::move(next);
 			if(reportRedirects) {
 				fire(HttpConnectionListener::Redirected(), this, source);
-				url = source;
+				setUrl(source);
 			}
 			continue;
 		}

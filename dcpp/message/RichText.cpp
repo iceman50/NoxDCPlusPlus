@@ -168,21 +168,6 @@ namespace {
 			value.insert(start, "- ");
 	}
 
-	/* Whether the next text starts a display line: only markup and blanks follow the last
-	line break in the HTML so far. */
-	bool atLineStart(const string& html) {
-		const auto br = html.rfind("<br/>");
-		if(br == string::npos) return false;
-		bool inTag = false;
-		for(auto i = br + 5; i < html.size(); ++i) {
-			const auto ch = html[i];
-			if(ch == '<') inTag = true;
-			else if(ch == '>') inTag = false;
-			else if(!inTag && ch != ' ' && ch != '\t') return false;
-		}
-		return true;
-	}
-
 	void appendXmlTextWithBreaks(string& target, const string& value) {
 		size_t begin = 0;
 		while(begin < value.size()) {
@@ -235,6 +220,28 @@ namespace {
 		vector<ListState> lists;
 		vector<LinkState> links;
 		vector<ImageState> images;
+		/** How far atLineStart() has looked, and what it found up to there. */
+		size_t looked = 0;
+		bool inTag = false, lineStart = false;
+
+		/* Whether the next text starts a display line: only markup and blanks follow the last
+		line break in the HTML so far. (It goes on from where it stopped the last time: a message
+		can have ten thousand pieces of text.) */
+		bool atLineStart() {
+			const auto& html = result.html;
+			for(; looked < html.size(); ++looked) {
+				const auto ch = html[looked];
+				if(ch == '<') {
+					inTag = true;
+					if(html.compare(looked, 5, "<br/>") == 0) lineStart = true;
+				} else if(ch == '>') {
+					inTag = false;
+				} else if(!inTag && ch != ' ' && ch != '\t') {
+					lineStart = false;
+				}
+			}
+			return lineStart;
+		}
 
 		void appendAttachmentMetadata(const RichText::Attachment& attachment, bool uriAlreadyVisible) {
 			result.html += " <span id=\"rtfAttachmentMeta\">[";
@@ -484,7 +491,7 @@ namespace {
 				decoded.assign(value, size);
 				break;
 			}
-			if(type != MD_TEXT_BR && type != MD_TEXT_SOFTBR && atLineStart(result.html))
+			if(type != MD_TEXT_BR && type != MD_TEXT_SOFTBR && atLineStart())
 				markChatLookalike(decoded);
 
 			if(!images.empty()) {

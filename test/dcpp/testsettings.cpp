@@ -21,6 +21,11 @@
 #include <dcpp/user/UserMatchManager.h>
 #include <dcpp/util/Util.h>
 
+#include <atomic>
+#include <limits>
+#include <thread>
+#include <vector>
+
 using namespace dcpp;
 
 class SettingsMigrationTest : public testing::Test {
@@ -39,6 +44,122 @@ protected:
 TEST_F(SettingsMigrationTest, uses_readable_emoticon_size_by_default)
 {
 	EXPECT_EQ(24, SettingsManager::getInstance()->get(SettingsManager::EMOTICON_SIZE));
+}
+
+// The format is a text of the user's, and the time may be one that a hub or a user has sent.
+TEST_F(SettingsMigrationTest, time_stamps_take_any_format_and_any_time)
+{
+	auto settings = SettingsManager::getInstance();
+	const time_t june = 1781524800; // 2026-06-15 12:00 UTC
+	settings->set(SettingsManager::TIME_STAMPS_FORMAT, "%Y \xC3\xBC \xE2\x82\xAC");
+	EXPECT_EQ("2026 \xC3\xBC \xE2\x82\xAC", Util::getShortTimeString(june));
+	settings->set(SettingsManager::TIME_STAMPS_FORMAT, string(400, 'x') + "%Y");
+	EXPECT_EQ("", Util::getShortTimeString(june));
+
+	settings->set(SettingsManager::TIME_STAMPS_FORMAT, "%Y");
+	EXPECT_EQ("2026", Util::getShortTimeString(june));
+	for(auto time : { std::numeric_limits<time_t>::min(), std::numeric_limits<time_t>::max() }) {
+		EXPECT_EQ("xx:xx", Util::getShortTimeString(time));
+		EXPECT_EQ("xx:xx:xx", Util::getTimeString(time));
+		EXPECT_EQ("", Util::formatTime("%Y", time));
+	}
+	// The years that not every system knows: a time or none, but no end of the program.
+	for(auto time : { static_cast<time_t>(-1), static_cast<time_t>(32535215999LL), static_cast<time_t>(32535216000LL),
+			static_cast<time_t>(253402300800LL) }) {
+		Util::getShortTimeString(time);
+		Util::getTimeString(time);
+		Util::formatTime("%Y", time);
+	}
+}
+
+// All threads read the settings when they need them, while the settings dialog or the web interface changes them.
+TEST_F(SettingsMigrationTest, a_text_that_somebody_reads_outlives_its_setting)
+{
+	auto settings = SettingsManager::getInstance();
+	const auto text = [](int i) { return string(100 + i % 50, static_cast<char>('a' + i % 26)); };
+	settings->set(SettingsManager::DESCRIPTION, text(0));
+	const auto& held = settings->get(SettingsManager::DESCRIPTION);
+
+	std::atomic<bool> stop { false };
+	std::atomic<int> read { 0 }, wrong { 0 };
+	std::vector<std::thread> readers;
+	for(int i = 0; i < 4; ++i) {
+		readers.emplace_back([&] {
+			while(!stop) {
+				const string now = settings->get(SettingsManager::DESCRIPTION);
+				if(!now.empty() && (now.size() < 100 || now.find_first_not_of(now[0]) != string::npos)) {
+					++wrong;
+				}
+				++read;
+			}
+		});
+	}
+	for(int i = 1; i <= 20000 || read < 1000; ++i) {
+		settings->set(SettingsManager::DESCRIPTION, i % 100 ? text(i) : string());
+	}
+	stop = true;
+	for(auto& reader: readers) {
+		reader.join();
+	}
+	EXPECT_EQ(0, wrong);
+	EXPECT_EQ(text(0), held);
+
+	settings->set(SettingsManager::DESCRIPTION, "now");
+	EXPECT_EQ("now", settings->get(SettingsManager::DESCRIPTION));
+	settings->set(SettingsManager::DESCRIPTION, "");
+	EXPECT_TRUE(settings->isDefault(SettingsManager::DESCRIPTION));
+	EXPECT_EQ(settings->getDefault(SettingsManager::DESCRIPTION), settings->get(SettingsManager::DESCRIPTION));
+}
+
+TEST_F(SettingsMigrationTest, search_types_can_change_while_they_are_listed)
+{
+	auto settings = SettingsManager::getInstance();
+	settings->setSearchTypeDefaults();
+	const auto before = settings->getSearchTypes().size();
+	std::atomic<bool> stop { false };
+	std::thread reader([&] {
+		while(!stop) {
+			for(const auto& type: settings->getSearchTypes()) {
+				for(const auto& extension: type.second) {
+					EXPECT_FALSE(extension.empty());
+				}
+			}
+		}
+	});
+	for(int i = 0; i < 300; ++i) {
+		const auto name = "type " + std::to_string(i);
+		settings->addSearchType(name, StringList { "one", "two" });
+		settings->modSearchType(name, StringList { "three" });
+		settings->renameSearchType(name, "new " + name);
+		if(i % 2) {
+			settings->delSearchType("new " + name);
+		}
+	}
+	stop = true;
+	reader.join();
+	EXPECT_EQ(before + 150, settings->getSearchTypes().size());
+	EXPECT_EQ(StringList { "three" }, settings->getExtensions("new type 298"));
+	EXPECT_THROW(settings->getExtensions("type 298"), SearchTypeException);
+	EXPECT_THROW(settings->addSearchType("new type 298", StringList()), SearchTypeException);
+
+	// Whoever hears of a new name does not find the old one any more.
+	class : public SettingsManagerListener {
+	public:
+		void on(SearchTypesChanged) noexcept override {
+			++heard;
+			const auto types = SettingsManager::getInstance()->getSearchTypes();
+			old += types.count("new type 298");
+			current += types.count("other name");
+		}
+		size_t heard = 0, old = 0, current = 0;
+	} listener;
+	settings->addListener(&listener);
+	settings->renameSearchType("new type 298", "other name");
+	settings->removeListener(&listener);
+	EXPECT_EQ(1u, listener.heard);
+	EXPECT_EQ(0u, listener.old);
+	EXPECT_EQ(1u, listener.current);
+	EXPECT_EQ(StringList { "three" }, settings->getExtensions("other name"));
 }
 
 TEST_F(SettingsMigrationTest, persists_optional_themed_dialog_borders)

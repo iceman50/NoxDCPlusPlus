@@ -3904,7 +3904,15 @@ ShareManager::SearchQuery::SearchQuery(const StringList& adcParams) :
 		} else if(toCode('T', 'Y') == cmd) {
 			isDirectory = p[2] == '2';
 		}
+
+		if(!checkLength())
+			return;
 	}
+}
+
+bool ShareManager::SearchQuery::checkLength() {
+	tooLong = includeInit.size() + exclude.size() > MAX_WORDS || ext.size() + noExt.size() > MAX_TYPES;
+	return !tooLong;
 }
 
 ShareManager::SearchQuery::SearchQuery(const string& nmdcString, int searchType, int64_t size, int fileType) :
@@ -3918,6 +3926,8 @@ ShareManager::SearchQuery::SearchQuery(const string& nmdcString, int searchType,
 		for(auto& term: tok.getTokens()) {
 			if(!term.empty()) {
 				includeInit.emplace_back(term);
+				if(!checkLength())
+					return;
 			}
 		}
 
@@ -4036,6 +4046,9 @@ void ShareManager::Directory::search(SearchResultList& results, SearchQuery& que
 
 SearchResultList ShareManager::search(SearchQuery&& query, size_t maxResults) noexcept {
 	SearchResultList results;
+	if(query.tooLong) {
+		return results;
+	}
 
 	RLock l(cs);
 
@@ -4124,6 +4137,9 @@ SearchResultList ShareManager::search(SearchQuery&& query, size_t maxResults,
 	const ShareAccess& access, const string& hubUrl) noexcept
 {
 	SearchResultList results;
+	if(query.tooLong) {
+		return results;
+	}
 	{
 		RLock l(cs);
 

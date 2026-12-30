@@ -588,8 +588,7 @@ bool BBSManager::cacheRawDocument(const string& raw, BBSDocument& document, stri
 			file.write(raw);
 			file.flush();
 		}
-		File::deleteFile(document.path);
-		File::renameFile(temp, document.path);
+		File::replaceFile(temp, document.path);
 		return true;
 	} catch(const Exception& e) {
 		error = e.getError();

@@ -279,7 +279,10 @@ bool PluginManager::loadRegistry() {
 	try {
 		if(File::getSize(file) < 0) return true;
 		SimpleXML xml;
-		xml.fromXML(File(file, File::READ, File::OPEN).read());
+		if(!xml.fromXML(File(file, File::READ, File::OPEN).read())) {
+			whole = false;
+			Util::keepUnreadable(file, _("it ends too early"));
+		}
 		if(!xml.findChild("Plugins2")) throw Exception("Plugins2.xml has no Plugins2 element");
 		xml.stepIn();
 		while(xml.findChild("Plugin")) {

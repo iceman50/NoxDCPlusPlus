@@ -296,6 +296,43 @@ TEST_F(testchatformat, rich_text_parses_the_complete_safe_dialect)
 		"<a href=\"https://example.org/download\">release (<b>candidate</b>)</a>"));
 }
 
+TEST_F(testchatformat, rich_text_that_is_nested_deeply_can_still_be_shown)
+{
+	const string attachment = "magnet:?xt=urn:tree:tiger:VN6PLQ7ZQGKD3NDBK6ZTZG5PYQXSNMFYVJH4TXA&xl=204800&dn=cat.jpg";
+	size_t shown = 0;
+	for(size_t quotes = 0; quotes <= 40; ++quotes) {
+		for(size_t styles = 0; styles <= 40; styles += 5) {
+			SCOPED_TRACE(std::to_string(quotes) + " quotes, " + std::to_string(styles) + " styles");
+			string text(quotes, '>');
+			text += "# ";
+			for(size_t i = 0; i < styles; ++i) {
+				text += (i % 2) ? "_" : "**";
+			}
+			text += "![cat](" + attachment + ")";
+			for(size_t i = styles; i > 0; --i) {
+				text += ((i - 1) % 2) ? "_" : "**";
+			}
+
+			const auto parsed = RichText::parse(text, 512);
+			if(!parsed.valid) {
+				// (Shown as plain text then.)
+				continue;
+			}
+			++shown;
+
+			// What ChatMessage puts around the text, and one more for a window's own.
+			RichTextXmlCollector collector;
+			SimpleXMLReader reader(&collector);
+			EXPECT_NO_THROW(reader.parse("<span><span id=\"message\"><span id=\"text\">" + parsed.html + "</span></span></span>"));
+			EXPECT_NE(string::npos, collector.text.find("cat.jpg")) << collector.text;
+		}
+	}
+	EXPECT_LT(20U, shown);
+
+	EXPECT_TRUE(RichText::parse(string(20, '>') + " text", 512).valid);
+	EXPECT_FALSE(RichText::parse(string(30, '>') + " text", 512).valid);
+}
+
 TEST_F(testchatformat, rich_text_editor_constructs_are_complete_xml_documents)
 {
 	const string attachment = "magnet:?xt=urn:tree:tiger:VN6PLQ7ZQGKD3NDBK6ZTZG5PYQXSNMFYVJH4TXA&xl=204800&dn=cat.jpg";

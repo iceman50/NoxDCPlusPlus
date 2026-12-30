@@ -37,18 +37,6 @@ namespace dcpp {
 
 namespace {
 
-void logUnsafeEndpoint(const string& ip, const string& port, const string& hubUrl) {
-	// A LAN hub reached at a public address sends LAN addresses: say where to allow them.
-	if(Util::isPrivateIp(ip, ip.find(':') != string::npos)) {
-		LogManager::getInstance()->message(str(F_("Blocked a connection to the LAN address '%1%:%2%' requested by '%3%'; "
-			"to allow LAN addresses from this hub, set \"Allow peers at private LAN addresses\" in its favorite hub properties") %
-			ip % port % hubUrl), LogMessage::SEV_WARNING, _("Security"));
-		return;
-	}
-	LogManager::getInstance()->message(str(F_("Blocked an unsafe client endpoint '%1%:%2%' requested by '%3%'") % ip % port % hubUrl),
-		LogMessage::SEV_WARNING, _("Security"));
-}
-
 /** The same keyprint string with its letter case and any base32 padding removed, to tell a different
 spelling of the same hash from a different hash. */
 string normalizedKeyprint(string kp) {
@@ -66,6 +54,27 @@ string logSafe(const string& text, size_t maxLength = 96) {
 		ret += (c >= 0x20 && c < 0x7f) ? static_cast<char>(c) : '?';
 	}
 	return ret;
+}
+
+/** An address of IPv6 can be written in many ways, and one of IPv4 as one of IPv6: this is the same for all of them. */
+string oneSpelling(const string& ip) {
+	in6_addr address = {};
+	if(::inet_pton(AF_INET6, ip.c_str(), &address) != 1) {
+		return ip;
+	}
+	char text[INET6_ADDRSTRLEN] = {};
+	const bool v4 = IN6_IS_ADDR_V4MAPPED(&address);
+	return ::inet_ntop(v4 ? AF_INET : AF_INET6, v4 ? address.s6_addr + 12 : address.s6_addr, text, sizeof(text)) ? string(text) : ip;
+}
+
+string unsafeEndpoint(const string& ip, const string& port, const string& hubUrl) {
+	// A LAN hub reached at a public address sends LAN addresses: say where to allow them.
+	if(Util::isPrivateIp(ip, ip.find(':') != string::npos)) {
+		return str(F_("Blocked a connection to the LAN address '%1%:%2%' requested by '%3%'; "
+			"to allow LAN addresses from this hub, set \"Allow peers at private LAN addresses\" in its favorite hub properties") %
+			ip % logSafe(port) % hubUrl);
+	}
+	return str(F_("Blocked an unsafe client endpoint '%1%:%2%' requested by '%3%'") % logSafe(ip) % logSafe(port) % hubUrl);
 }
 
 /** Say why a peer's keyprint check failed. The certificate verification log line only names the certificate
@@ -285,8 +294,17 @@ void ConnectionManager::eraseToken(const string& token, const CID& cid) {
 	}
 }
 
+void ConnectionManager::replaceServer(unique_ptr<Server>& server, unique_ptr<Server> next) {
+	{
+		Lock l(serverCS);
+		server.swap(next);
+	}
+	// (The old one, now in next, ends its thread here: without the lock, as the thread may be asking for a port.)
+}
+
 void ConnectionManager::listen() {
-	server.reset(new Server(false, Util::toString(CONNSETTING(TCP_PORT)), CONNSETTING(BIND_ADDRESS), CONNSETTING(BIND_ADDRESS6)));
+	replaceServer(server, std::make_unique<Server>(false, Util::toString(CONNSETTING(TCP_PORT)),
+		CONNSETTING(BIND_ADDRESS), CONNSETTING(BIND_ADDRESS6)));
 
 	if(!CryptoManager::getInstance()->TLSOk()) {
 		dcdebug("Skipping secure port: %d\n", CONNSETTING(TLS_PORT));
@@ -298,7 +316,8 @@ void ConnectionManager::listen() {
 			LogMessage::SEV_ERROR, _("Connectivity"));
 		return;
 	}
-	secureServer.reset(new Server(true, Util::toString(CONNSETTING(TLS_PORT)), CONNSETTING(BIND_ADDRESS), CONNSETTING(BIND_ADDRESS6)));
+	replaceServer(secureServer, std::make_unique<Server>(true, Util::toString(CONNSETTING(TLS_PORT)),
+		CONNSETTING(BIND_ADDRESS), CONNSETTING(BIND_ADDRESS6)));
 }
 
 ConnectionQueueItem::ConnectionQueueItem(const HintedUser& user, ConnectionType type, const string& token_) :
@@ -583,6 +602,9 @@ void ConnectionManager::on(TimerManagerListener::Second, uint64_t aTick) noexcep
 			if(i->second.type == CONNECTION_TYPE_PM && aTick >= i->second.created + PM_CONNECT_TIMEOUT) {
 				expiredPM.emplace_back(i->first, i->second);
 				i = tokens.erase(i);
+			} else if(i->second.type == CONNECTION_TYPE_LAST && aTick >= i->second.created + REQUEST_TIMEOUT) {
+				// Somebody asked to be connected with, and never came.
+				i = tokens.erase(i);
 			} else ++i;
 		}
 	}
@@ -755,6 +777,9 @@ void ConnectionManager::on(TimerManagerListener::Minute, uint64_t aTick) noexcep
 	expectedConnections.expire(aTick);
 	channelRequests.expire(aTick);
 	connectLimiter.expire(aTick);
+	requestLimiter.expire(aTick);
+	logLimiter.expire(aTick);
+	answerLimiter.expire(aTick);
 	pendingLimitLogged = false;
 	logRefusedCounts(aTick);
 
@@ -811,12 +836,19 @@ void ConnectionManager::on(TimerManagerListener::Minute, uint64_t aTick) noexcep
 	}
 }
 
-const string& ConnectionManager::getPort() const {
-	return server.get() ? server->getPort() : Util::emptyString;
+string ConnectionManager::getPort() const {
+	Lock l(serverCS);
+	return server ? server->getPort() : Util::emptyString;
 }
 
-const string& ConnectionManager::getSecurePort() const {
-	return secureServer.get() ? secureServer->getPort() : Util::emptyString;
+string ConnectionManager::getSecurePort() const {
+	Lock l(serverCS);
+	return secureServer ? secureServer->getPort() : Util::emptyString;
+}
+
+string ConnectionManager::Server::getPort() const {
+	Lock l(portCS);
+	return port;
 }
 
 ConnectionManager::Server::Server(bool secure, const string& port_, const string& ipv4, const string& ipv6) :
@@ -849,7 +881,11 @@ int ConnectionManager::Server::run() noexcept {
 		while(!die) {
 			try {
 				sock.disconnect();
-				port = sock.listen(port);
+				auto listening = sock.listen(port);
+				{
+					Lock l(portCS);
+					port = move(listening);
+				}
 
 				if(failed) {
 					LogManager::getInstance()->message(_("Connectivity restored"), LogMessage::SEV_INFO, _("Connectivity"));
@@ -930,6 +966,68 @@ bool ConnectionManager::allowIncomingConnection(const string& remoteIp, uint64_t
 	return ++state.attempts <= maxAttempts;
 }
 
+size_t ConnectionManager::perUser() {
+	return std::max<size_t>(ConnectLimiter::PER_ENDPOINT * 2, std::clamp(SETTING(MAX_MCN_UPLOADS), 1, 1000) * 2 + 8);
+}
+
+bool ConnectionManager::mayConnect(const string& ip, const string& port, bool nat, const string& hubUrl, bool nmdc) {
+	{
+		Lock l(cs);
+		const auto pending = std::count_if(userConnections.begin(), userConnections.end(), [nmdc](const UserConnection* c) {
+			return c->isSet(UserConnection::FLAG_NMDC) == nmdc && !c->isSet(UserConnection::FLAG_INCOMING) && !c->isSet(UserConnection::FLAG_ASSOCIATED);
+		});
+		if(static_cast<size_t>(pending) >= MAX_PENDING) {
+			if(!pendingLimitLogged.exchange(true)) {
+				LogManager::getInstance()->message(str(F_("Not connecting to %1%:%2% as the hub %3% asks: too many connections are still being set up") %
+					ip % port % hubUrl), LogMessage::SEV_WARNING, _("Security"));
+			}
+			return false;
+		}
+	}
+
+	// What a hub has for all addresses together. (It counts last, so that one user who asks all the time doesn't use it up, but it is
+	// looked at first: otherwise each address would be noted that a hub makes up.)
+	return !requestLimiter.isFull(hubUrl, GET_TICK(), MAX_REQUESTS) &&
+		hasShare(ip, port, nat, hubUrl, nmdc ? ConnectLimiter::PER_ENDPOINT : perUser()) &&
+		requestLimiter.add(hubUrl, Util::emptyString, false, GET_TICK(), MAX_REQUESTS, MAX_REQUESTS) == ConnectLimiter::ALLOWED;
+}
+
+bool ConnectionManager::mayAnswer(const string& ip, const string& hubUrl) {
+	return !answerLimiter.isFull(hubUrl, GET_TICK(), MAX_HUB_ANSWERS) &&
+		answerLimiter.add(oneSpelling(ip), Util::emptyString, false, GET_TICK(), MAX_ANSWERS, MAX_ANSWERS) == ConnectLimiter::ALLOWED &&
+		answerLimiter.add(hubUrl, Util::emptyString, false, GET_TICK(), MAX_HUB_ANSWERS, MAX_HUB_ANSWERS) == ConnectLimiter::ALLOWED;
+}
+
+void ConnectionManager::logBlocked(const string& hubUrl, const string& text) {
+	const auto result = logLimiter.add(hubUrl, Util::emptyString, false, GET_TICK());
+	if(result != ConnectLimiter::REFUSED) {
+		LogManager::getInstance()->message(result == ConnectLimiter::ALLOWED ? text :
+			str(F_("The hub %1% asks for yet more connections that are blocked; they are not listed for a minute") % hubUrl),
+			LogMessage::SEV_WARNING, _("Security"));
+	}
+}
+
+bool ConnectionManager::hasShare(const string& ip, const string& port, bool nat, const string& hubUrl, size_t perEndpoint) {
+	// (More than one user can have an address.)
+	const auto result = connectLimiter.add(oneSpelling(ip), port, nat, GET_TICK(), perEndpoint, std::max(ConnectLimiter::PER_ADDRESS, perEndpoint * 2));
+	if(result == ConnectLimiter::REFUSED_FIRST) {
+		LogManager::getInstance()->message(str(F_("Not connecting to %1%:%2% as the hub %3% asks: too many connections to that address in a minute") %
+			ip % port % hubUrl), LogMessage::SEV_WARNING, _("Security"));
+	}
+	return result == ConnectLimiter::ALLOWED;
+}
+
+bool ConnectionManager::mayAsk(const OnlineUser& aUser, const string& aToken) {
+	return aToken.size() <= MAX_TOKEN && requestLimiter.add(aUser.getClient().getHubUrl(), aUser.getUser()->getCID().toBase32(), false,
+		GET_TICK(), perUser(), MAX_REQUESTS) == ConnectLimiter::ALLOWED;
+}
+
+bool ConnectionManager::mayValidate(const string& ip, const string& port, const string& hubUrl) {
+	// (A hub asks once for each login, and again when that failed.)
+	return connectLimiter.add(hubUrl, Util::emptyString, false, GET_TICK()) == ConnectLimiter::ALLOWED &&
+		hasShare(ip, port, false, hubUrl, ConnectLimiter::PER_ENDPOINT);
+}
+
 bool ConnectionManager::nmdcConnect(const string& aServer, const string& aPort, const string& aNick, const string& hubUrl, const string& encoding,
 	const NmdcConnectOptions& options)
 {
@@ -952,36 +1050,15 @@ bool ConnectionManager::nmdcConnect(const string& aServer, const string& aPort, 
 		}
 	}
 	if(!Util::isSafePeerEndpoint(aServer, aPort, hubIp, allowPrivatePeers)) {
-		logUnsafeEndpoint(aServer, aPort, hubUrl);
+		logBlocked(hubUrl, unsafeEndpoint(aServer, aPort, hubUrl));
 		return false;
 	}
 	if(options.secure && !CryptoManager::getInstance()->TLSOk()) {
 		return false;
 	}
 
-	switch(connectLimiter.add(aServer, aPort, options.natRole != BufferedSocket::NAT_NONE, GET_TICK())) {
-		case NmdcConnectLimiter::ALLOWED:
-			break;
-		case NmdcConnectLimiter::REFUSED_FIRST:
-			LogManager::getInstance()->message(str(F_("Not connecting to %1%:%2% as the hub %3% asks: too many connections to that address in a minute") %
-				aServer % aPort % hubUrl), LogMessage::SEV_WARNING, _("Security"));
-			return false;
-		case NmdcConnectLimiter::REFUSED:
-			return false;
-	}
-
-	{
-		Lock l(cs);
-		const auto pending = std::count_if(userConnections.begin(), userConnections.end(), [](const UserConnection* c) {
-			return c->isSet(UserConnection::FLAG_NMDC) && !c->isSet(UserConnection::FLAG_INCOMING) && !c->isSet(UserConnection::FLAG_ASSOCIATED);
-		});
-		if(static_cast<size_t>(pending) >= MAX_PENDING_NMDC) {
-			if(!pendingLimitLogged.exchange(true)) {
-				LogManager::getInstance()->message(str(F_("Not connecting to %1%:%2% as the hub %3% asks: too many connections are still being set up") %
-					aServer % aPort % hubUrl), LogMessage::SEV_WARNING, _("Security"));
-			}
-			return false;
-		}
+	if(!mayConnect(aServer, aPort, options.natRole != BufferedSocket::NAT_NONE, hubUrl, true)) {
+		return false;
 	}
 
 	UserConnection* uc = getConnection(true, options.secure);
@@ -1043,13 +1120,27 @@ void ConnectionManager::adcConnect(const OnlineUser& aUser, const string& aPort,
 }
 
 void ConnectionManager::adcConnect(const OnlineUser& aUser, const string& aPort, const string& localPort, BufferedSocket::NatRoles natRole, const string& aToken, bool secure) {
-	if(shuttingDown)
+	if(shuttingDown || aToken.size() > MAX_TOKEN)
 		return;
 
 	const auto remoteIp = CONNSTATE(INCOMING_CONNECTIONS6) ? aUser.getIdentity().getIp() : aUser.getIdentity().getIp4();
 	const auto& client = aUser.getClient();
 	if(!Util::isSafePeerEndpoint(remoteIp, aPort, client.getIp(), static_cast<bool>(client.get(HubSettings::AllowPrivatePeers)))) {
-		logUnsafeEndpoint(remoteIp, aPort, client.getHubUrl());
+		logBlocked(client.getHubUrl(), unsafeEndpoint(remoteIp, aPort, client.getHubUrl()));
+		return;
+	}
+
+	// What we asked for has the token that we made for it.
+	auto type = CONNECTION_TYPE_LAST;
+	{
+		Lock l(cs);
+		auto t = findToken(aToken, aUser.getUser()->getCID());
+		if(t != tokens.end()) {
+			type = t->second.type;
+			tokens.erase(t);
+		}
+	}
+	if(type == CONNECTION_TYPE_LAST && !mayConnect(remoteIp, aPort, natRole != BufferedSocket::NAT_NONE, client.getHubUrl(), false)) {
 		return;
 	}
 
@@ -1061,18 +1152,11 @@ void ConnectionManager::adcConnect(const OnlineUser& aUser, const string& aPort,
 	if(aUser.getIdentity().isOp()) {
 		uc->setFlag(UserConnection::FLAG_OP);
 	}
-
-	{
-		Lock l(cs);
-		auto t = findToken(aToken, aUser.getUser()->getCID());
-		if(t != tokens.end()) {
-			if(t->second.type == CONNECTION_TYPE_PM) {
-				uc->setFlag(UserConnection::FLAG_PM);
-			}
-			if(t->second.type == CONNECTION_TYPE_PRIVATE)
-				uc->setFlag(UserConnection::FLAG_PRIVATE_TRANSFER);
-			tokens.erase(t);
-		}
+	if(type == CONNECTION_TYPE_PM) {
+		uc->setFlag(UserConnection::FLAG_PM);
+	}
+	if(type == CONNECTION_TYPE_PRIVATE) {
+		uc->setFlag(UserConnection::FLAG_PRIVATE_TRANSFER);
 	}
 
 	try {
@@ -1084,8 +1168,8 @@ void ConnectionManager::adcConnect(const OnlineUser& aUser, const string& aPort,
 }
 
 void ConnectionManager::disconnect() noexcept {
-	server.reset();
-	secureServer.reset();
+	replaceServer(server, nullptr);
+	replaceServer(secureServer, nullptr);
 }
 
 void ConnectionManager::on(AdcCommand::SUP, UserConnection* aSource, const AdcCommand& cmd) noexcept {
@@ -1903,8 +1987,7 @@ bool ConnectionManager::checkHubCCBlock(const string& aServer, const string& aPo
 
     if(cc_blocked)
 	{
-		LogManager::getInstance()->message(str(F_("Blocked a C-C connection to a hub ('%1%:%2%'; request from '%3%')") % aServer % aPort % aHubUrl),
-			LogMessage::SEV_WARNING, _("Security"));
+		logBlocked(aHubUrl, str(F_("Blocked a C-C connection to a hub ('%1%:%2%'; request from '%3%')") % aServer % logSafe(aPort) % aHubUrl));
 		return true;
 	}
 

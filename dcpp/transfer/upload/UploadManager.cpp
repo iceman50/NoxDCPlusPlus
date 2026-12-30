@@ -128,7 +128,7 @@ bool UploadManager::prepareFile(UserConnection& aSource, const string& aType, co
 					requestedRoot = ShareManager::getInstance()->getTTH(aFile, aSource.getHubUrl(), requester);
 				}
 				type = Transfer::TYPE_FILE;
-				miniSlot = info.size <= static_cast<int64_t>(SETTING(SET_MINISLOT_SIZE) * 1024);
+				miniSlot = info.size <= SETTING(SET_MINISLOT_SIZE) * int64_t(1024);
 			}
 
 		} else if(aType == Transfer::names[Transfer::TYPE_TREE]) {

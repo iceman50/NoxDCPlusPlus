@@ -424,7 +424,7 @@ TEST_F(webserver, http_errors_and_handler_exceptions) {
 		c.write("GARBAGE\r\n\r\n");
 		ASSERT_TRUE(c.readResponse(head, body));
 		EXPECT_EQ(0u, head.find("HTTP/1.1 400"));
-		c.waitFor([] { return false; }, 1000);
+		c.waitFor([] { return false; }, 5000);
 		EXPECT_TRUE(c.eof);
 	}
 	{
@@ -473,6 +473,49 @@ TEST_F(webserver, http_errors_and_handler_exceptions) {
 		ASSERT_TRUE(c.readResponse(head, body));
 		EXPECT_EQ("hello /x body=4 plain", body);
 	}
+}
+
+// The answer comes at the headers, while the peer goes on sending: it must not lose it to a reset connection.
+TEST_F(webserver, a_refusal_arrives_while_the_request_is_still_sent) {
+	for(const bool tls: { false, true }) {
+		WebServer::Limits limits;
+		limits.discardIdleTimeoutMs = 300;
+		WebServer server(handler, limits);
+		const auto port = tls ? listenTls(server) : listenPlain(server);
+		WebClient c;
+		ASSERT_TRUE(c.open(port, tls));
+		c.write("POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 1000000\r\n\r\n");
+		for(int i = 0; i < 20; ++i) {
+			ASSERT_NO_THROW(c.write(string(50000, 'a'))) << tls << i;
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+		string head, body;
+		ASSERT_TRUE(c.readResponse(head, body)) << tls;
+		EXPECT_EQ(0u, head.find("HTTP/1.1 413")) << tls;
+
+		// Not for ever: a peer that falls silent is dropped, and so is one that goes on and on.
+		EXPECT_FALSE(c.waitFor([] { return false; }, 5000));
+		EXPECT_TRUE(c.eof) << tls;
+	}
+
+	WebServer::Limits limits;
+	limits.discardTimeoutMs = 300;
+	WebServer server(handler, limits);
+	const auto port = listenPlain(server);
+	WebClient c;
+	ASSERT_TRUE(c.open(port, false));
+	c.write("POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 1000000000\r\n\r\n");
+	const auto start = clock_type::now();
+	bool dropped = false;
+	while(!dropped && clock_type::now() - start < std::chrono::seconds(8)) {
+		try {
+			c.write(string(1000, 'a'));
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		} catch(const SocketException&) {
+			dropped = true;
+		}
+	}
+	EXPECT_TRUE(dropped);
 }
 
 TEST_F(webserver, stalled_peers_are_dropped) {

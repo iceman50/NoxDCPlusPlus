@@ -94,16 +94,16 @@ public:
 
 	json getAutoValue() const override {
 		// The ports are those the client listens on.
-		const std::string* port = nullptr;
+		std::string port;
 		if(key == SM::TCP_PORT && ConnectionManager::getInstance()) {
-			port = &ConnectionManager::getInstance()->getPort();
+			port = ConnectionManager::getInstance()->getPort();
 		} else if(key == SM::TLS_PORT && ConnectionManager::getInstance()) {
-			port = &ConnectionManager::getInstance()->getSecurePort();
+			port = ConnectionManager::getInstance()->getSecurePort();
 		} else if(key == SM::UDP_PORT && SearchManager::getInstance()) {
-			port = &SearchManager::getInstance()->getPort();
+			port = SearchManager::getInstance()->getPort();
 		}
-		if(port && !port->empty()) {
-			return Util::toInt(*port);
+		if(!port.empty()) {
+			return Util::toInt(port);
 		}
 
 		auto* cm = ConnectivityManager::getInstance();

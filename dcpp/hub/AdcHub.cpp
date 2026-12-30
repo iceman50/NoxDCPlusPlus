@@ -122,13 +122,16 @@ OnlineUser& AdcHub::getUser(const uint32_t aSID, const CID& aCID) {
 
 	UserPtr p = ClientManager::getInstance()->getUser(aCID);
 
+	size_t count;
 	{
 		Lock l(cs);
 		ou = users.emplace(aSID, new OnlineUser(p, *this, aSID)).first->second;
+		count = users.size();
 	}
 
 	if(aSID != AdcCommand::HUB_SID)
 		ClientManager::getInstance()->putOnline(ou);
+	checkCrowd(count);
 	return *ou;
 }
 
@@ -249,9 +252,9 @@ void AdcHub::handle(AdcCommand::INF, AdcCommand& c) noexcept {
 		// Persist failovers only from the hub's own IINF. CT/HU are ordinary INF
 		// fields that hubs may relay from users, and a saved failover receives the
 		// favorite's password on the next automatic reconnect.
-		auto fav = c.getType() == AdcCommand::TYPE_INFO && c.getFrom() == AdcCommand::HUB_SID ?
-			FavoriteManager::getInstance()->getFavoriteHubEntry(getHubUrl()) : FavoriteHubEntryPtr();
-		if(fav) {
+		if(c.getType() == AdcCommand::TYPE_INFO && c.getFrom() == AdcCommand::HUB_SID &&
+			FavoriteManager::getInstance()->readFavoriteHub(getHubUrl(), [](const FavoriteHubEntry&) { }))
+		{
 			string fo = u->getIdentity().get("FO");
 			if(!fo.empty()) {
 				StringList urls;
@@ -503,14 +506,20 @@ void AdcHub::handle(AdcCommand::GPA, AdcCommand& c) noexcept {
 	if(c.getParam(0).size() < minimum) {
 		// A short salt lets the hub (or whoever answers for it) precompute password
 		// hashes. Refuse instead of leaving the login waiting for a response.
-		salt.clear();
+		{
+			Lock l(cs);
+			salt.clear();
+		}
 		setAutoReconnect(false);
 		fire(ClientListener::StatusMessage(), this, str(F_("The hub sent a %1%-character password challenge; at least %2% are required, so the password was not sent. "
 			"The minimum can be changed in Settings > Experimental > Protocol limits.") % c.getParam(0).size() % minimum));
 		disconnect(false);
 		return;
 	}
-	salt = c.getParam(0);
+	{
+		Lock l(cs);
+		salt = c.getParam(0);
+	}
 
 	fire(ClientListener::GetPassword(), this);
 }
@@ -610,6 +619,9 @@ void AdcHub::handle(AdcCommand::RCM, AdcCommand& c) noexcept {
 		return;
 	}
 
+	if(!ConnectionManager::getInstance()->mayAsk(*u, token))
+		return;
+
 	if(ClientManager::getInstance()->isActive()) {
 		connect(*u, token, CONNECTION_TYPE_LAST, secure);
 		return;
@@ -622,7 +634,7 @@ void AdcHub::handle(AdcCommand::RCM, AdcCommand& c) noexcept {
 	// If they respond with their own, symmetric, RNT command, both
 	// clients call ConnectionManager::adcConnect.
 	send(AdcCommand(AdcCommand::CMD_NAT, u->getIdentity().getSID(), AdcCommand::TYPE_DIRECT).
-		addParam(protocol).addParam(std::to_string(sock->getLocalPort())).addParam(token));
+		addParam(protocol).addParam(std::to_string(getConnection().localPort)).addParam(token));
 }
 
 void AdcHub::handle(AdcCommand::CMD, AdcCommand& c) noexcept {
@@ -710,8 +722,12 @@ void AdcHub::handle(AdcCommand::STA, AdcCommand& c) noexcept {
 		{
 			if(c.getType() == AdcCommand::TYPE_INFO) {
 				string tmp;
-				if(c.getParam("FC", 1, tmp) && tmp.size() == 4)
-					forbiddenCommands.insert(AdcCommand::toFourCC(tmp.c_str()));
+				if(c.getParam("FC", 1, tmp) && tmp.size() == 4) {
+					Lock l(cs);
+					// (There are not half as many commands.)
+					if(forbiddenCommands.size() < 256)
+						forbiddenCommands.insert(AdcCommand::toFourCC(tmp.c_str()));
+				}
 			}
 			break;
 		}
@@ -858,8 +874,8 @@ void AdcHub::handle(AdcCommand::NAT, AdcCommand& c) noexcept {
 	}
 
 	// Trigger connection attempt sequence locally ...
-	auto localPort = std::to_string(sock->getLocalPort());
-	dcdebug("triggering connecting attempt in NAT: remote port = %s, local port = %d\n", port.c_str(), sock->getLocalPort());
+	auto localPort = std::to_string(getConnection().localPort);
+	dcdebug("triggering connecting attempt in NAT: remote port = %s, local port = %s\n", port.c_str(), localPort.c_str());
 	ConnectionManager::getInstance()->adcConnect(*u, port, localPort, BufferedSocket::NAT_CLIENT, token, secure);
 
 	// ... and signal other client to do likewise.
@@ -888,8 +904,9 @@ void AdcHub::handle(AdcCommand::RNT, AdcCommand& c) noexcept {
 	}
 
 	// Trigger connection attempt sequence locally
-	dcdebug("triggering connecting attempt in RNT: remote port = %s, local port = %d\n", port.c_str(), sock->getLocalPort());
-	ConnectionManager::getInstance()->adcConnect(*u, port, std::to_string(sock->getLocalPort()), BufferedSocket::NAT_SERVER, token, secure);
+	auto localPort = std::to_string(getConnection().localPort);
+	dcdebug("triggering connecting attempt in RNT: remote port = %s, local port = %s\n", port.c_str(), localPort.c_str());
+	ConnectionManager::getInstance()->adcConnect(*u, port, localPort, BufferedSocket::NAT_SERVER, token, secure);
 }
 
 void AdcHub::resetHBRI() noexcept {
@@ -906,7 +923,7 @@ void AdcHub::handle(AdcCommand::TCP, AdcCommand& c) noexcept {
 		return;
 	}
 
-	const bool v6 = !sock->isV6Valid();
+	const bool v6 = !getConnection().v6;
 	HBRIValidator::ConnectInfo connectInfo(v6, isSecure());
 	connectInfo.bindAddress = v6 ? CONNSETTING(BIND_ADDRESS6) : CONNSETTING(BIND_ADDRESS);
 	string token;
@@ -923,6 +940,9 @@ void AdcHub::handle(AdcCommand::TCP, AdcCommand& c) noexcept {
 		fire(ClientListener::StatusMessage(), this, _("The hub returned an invalid HBRI endpoint"));
 		return;
 	}
+
+	if(!ConnectionManager::getInstance()->mayValidate(connectInfo.ip, connectInfo.port, getHubUrl()))
+		return;
 
 	resetHBRI();
 	fire(ClientListener::StatusMessage(), this,
@@ -967,7 +987,7 @@ AdcCommand AdcHub::getHBRIRequest(bool v6, const string& token) {
 void AdcHub::handle(AdcCommand::ZON, AdcCommand& c) noexcept {
 	if(c.getType() == AdcCommand::TYPE_INFO && c.getFrom() == AdcCommand::HUB_SID) {
 		try {
-			sock->setMode(BufferedSocket::MODE_ZPIPE);
+			withSocket([](BufferedSocket& socket) { socket.setMode(BufferedSocket::MODE_ZPIPE); });
 		} catch (const Exception& e) {
 			dcdebug("AdcHub::handleZON failed with error: %s\n", e.getError().c_str());
 		}
@@ -977,7 +997,7 @@ void AdcHub::handle(AdcCommand::ZON, AdcCommand& c) noexcept {
 void AdcHub::handle(AdcCommand::ZOF, AdcCommand& c) noexcept {
 	if(c.getType() == AdcCommand::TYPE_INFO && c.getFrom() == AdcCommand::HUB_SID) {
 		try {
-			sock->setMode(BufferedSocket::MODE_LINE);
+			withSocket([](BufferedSocket& socket) { socket.setMode(BufferedSocket::MODE_LINE); });
 		} catch (const Exception& e) {
 			dcdebug("AdcHub::handleZOF failed with error: %s\n", e.getError().c_str());
 		}
@@ -1010,7 +1030,7 @@ void AdcHub::connect(const OnlineUser& user, const string& token, ConnectionType
 	ConnectionManager::getInstance()->addToken(token, user, type);
 
 	if(ClientManager::getInstance()->isActive()) {
-		const string& port = secure ? ConnectionManager::getInstance()->getSecurePort() : ConnectionManager::getInstance()->getPort();
+		const auto port = secure ? ConnectionManager::getInstance()->getSecurePort() : ConnectionManager::getInstance()->getPort();
 		if(port.empty()) {
 			// Oops?
 			LogManager::getInstance()->message(str(F_("Not listening for connections - please restart %1%") % APPNAME),
@@ -1365,13 +1385,19 @@ void AdcHub::sendSearch(AdcCommand& c) {
 void AdcHub::password(const string& pwd) {
 	if(state != STATE_VERIFY)
 		return;
-	if(salt.size() >= getMinimumSaltLength()) {
-		const size_t saltBytes = salt.size() * 5 / 8;
+	string challenge;
+	{
+		// One answer for each question.
+		Lock l(cs);
+		challenge.swap(salt);
+	}
+	if(challenge.size() >= getMinimumSaltLength()) {
+		const size_t saltBytes = challenge.size() * 5 / 8;
 		if(saltBytes == 0) {
 			return;
 		}
 		ByteVector buf(saltBytes);
-		Encoder::fromBase32(salt.c_str(), buf.data(), saltBytes);
+		Encoder::fromBase32(challenge.c_str(), buf.data(), saltBytes);
 		TigerHash th;
 		if(oldPassword) {
 			CID cid = getMyIdentity().getUser()->getCID();
@@ -1381,7 +1407,6 @@ void AdcHub::password(const string& pwd) {
 		th.update(buf.data(), saltBytes);
 		send(AdcCommand(AdcCommand::CMD_PAS, AdcCommand::TYPE_HUB).addParam(Encoder::toBase32(th.finalize(), TigerHash::BYTES)));
 		passwordResponseSent = true;
-		salt.clear();
 	}
 }
 
@@ -1494,13 +1519,13 @@ void AdcHub::infoImpl() {
 
 	addParam(lastInfoMap, c, "ID", ClientManager::getInstance()->getMyCID().toBase32());
 	addParam(lastInfoMap, c, "PD", ClientManager::getInstance()->getMyPID().toBase32());
-	addParam(lastInfoMap, c, "NI", get(Nick));
-	addParam(lastInfoMap, c, "DE", get(Description));
+	addParam(lastInfoMap, c, "NI", get(HubSettings::Nick));
+	addParam(lastInfoMap, c, "DE", get(HubSettings::Description));
 	addParam(lastInfoMap, c, "SL", Util::toString(SETTING(SLOTS)));
 	addParam(lastInfoMap, c, "FS", Util::toString(UploadManager::getInstance()->getFreeSlots()));
 	addParam(lastInfoMap, c, "SS", std::to_string(ShareManager::getInstance()->getShareSizeForHub(getHubUrl())));
 	addParam(lastInfoMap, c, "SF", std::to_string(ShareManager::getInstance()->getSharedFiles(getHubUrl())));
-	addParam(lastInfoMap, c, "EM", get(Email));
+	addParam(lastInfoMap, c, "EM", get(HubSettings::Email));
 	addParam(lastInfoMap, c, "HN", std::to_string(counts[COUNT_NORMAL]));
 	addParam(lastInfoMap, c, "HR", std::to_string(counts[COUNT_REGISTERED]));
 	addParam(lastInfoMap, c, "HO", std::to_string(counts[COUNT_OP]));
@@ -1529,7 +1554,7 @@ void AdcHub::infoImpl() {
 		addParam(lastInfoMap, c, "KP", CryptoManager::getInstance()->keyprintToString(kp));
 	}
 
-	const auto connectivity = getAdvertisedConnectivity(sock->isV6Valid(),
+	const auto connectivity = getAdvertisedConnectivity(getConnection().v6,
 		get(HubSettings::Connection) != SettingsManager::INCOMING_DISABLED,
 		get(HubSettings::Connection6) != SettingsManager::INCOMING_DISABLED);
 	const auto addV4 = connectivity.first;
@@ -1552,7 +1577,7 @@ int64_t AdcHub::getAvailable() const {
 	Lock l(cs);
 	int64_t x = 0;
 	for(auto& i: users) {
-		x += i.second->getIdentity().getBytesShared();
+		x = Util::addSizes(x, std::max<int64_t>(i.second->getIdentity().getBytesShared(), 0));
 	}
 	return x;
 }
@@ -1675,8 +1700,11 @@ void AdcHub::send(const AdcCommand& cmd) {
 		return;
 	}
 
-	if(forbiddenCommands.find(AdcCommand::toFourCC(cmd.getFourCC().c_str())) != forbiddenCommands.end()) {
-		return;
+	{
+		Lock l(cs);
+		if(forbiddenCommands.find(AdcCommand::toFourCC(cmd.getFourCC().c_str())) != forbiddenCommands.end()) {
+			return;
+		}
 	}
 	if(cmd.getType() == AdcCommand::TYPE_UDP) {
 		sendUDP(cmd);
@@ -1729,8 +1757,11 @@ void AdcHub::on(Connected c) noexcept {
 	oldPassword = false;
 	protocolNegotiated = false;
 	passwordResponseSent = false;
-	salt.clear();
-	forbiddenCommands.clear();
+	{
+		Lock l(cs);
+		salt.clear();
+		forbiddenCommands.clear();
+	}
 	supportsHBRI = false;
 	supportsRTF0 = false;
 	supportsTIGR = false;

@@ -26,6 +26,7 @@
 #include <dcpp/core/timer/TimerManager.h>
 #include <dcpp/transfer/upload/UploadManager.h>
 #include <dcpp/hub/ClientManager.h>
+#include <dcpp/util/Util.h>
 
 namespace dcpp {
 /**
@@ -43,7 +44,8 @@ int ThrottleManager::read(Socket* sock, void* buffer, size_t len, bool privateTr
 	if(privateTransfer)
 		downs = std::max<size_t>(1, downs);
 	auto downLimit = getDownLimitBytes(); // avoid even intra-function races
-	if(!getCurThrottling() || downLimit == 0 || downs == 0)
+	uint64_t seen = 0;
+	if(!getCurThrottling(seen) || downLimit == 0 || downs == 0)
 		return sock->read(buffer, len);
 
 	{
@@ -68,7 +70,7 @@ int ThrottleManager::read(Socket* sock, void* buffer, size_t len, bool privateTr
 		return readSize;
 	}
 
-	waitToken();
+	waitToken(seen);
 	return -1;	// from BufferedSocket: -1 = retry, 0 = connection close
 }
 
@@ -83,7 +85,8 @@ int ThrottleManager::write(Socket* sock, void* buffer, size_t& len, bool private
 	if(privateTransfer)
 		ups = std::max<size_t>(1, ups);
 	auto upLimit = getUpLimitBytes(); // avoid even intra-function races
-	if(!getCurThrottling() || upLimit == 0 || ups == 0)
+	uint64_t seen = 0;
+	if(!getCurThrottling(seen) || upLimit == 0 || ups == 0)
 		return sock->write(buffer, len);
 
 	{
@@ -108,7 +111,7 @@ int ThrottleManager::write(Socket* sock, void* buffer, size_t& len, bool private
 		return sent;
 	}
 
-	waitToken();
+	waitToken(seen);
 	return 0;	// from BufferedSocket: -1 = failed, 0 = retry
 }
 
@@ -118,9 +121,9 @@ SettingsManager::IntSetting ThrottleManager::getCurSetting(SettingsManager::IntS
 	SettingsManager::IntSetting slots     = SettingsManager::SLOTS_PRIMARY;
 
 	if(SETTING(TIME_DEPENDENT_THROTTLE)) {
-		time_t currentTime;
-		time(&currentTime);
-		int currentHour = localtime(&currentTime)->tm_hour;
+		tm local {};
+		Util::localTime(time(nullptr), local);
+		int currentHour = local.tm_hour;
 		if((SETTING(BANDWIDTH_LIMIT_START) < SETTING(BANDWIDTH_LIMIT_END) &&
 			currentHour >= SETTING(BANDWIDTH_LIMIT_START) && currentHour < SETTING(BANDWIDTH_LIMIT_END)) ||
 			(SETTING(BANDWIDTH_LIMIT_START) > SETTING(BANDWIDTH_LIMIT_END) &&
@@ -157,39 +160,30 @@ void ThrottleManager::setSetting(SettingsManager::IntSetting setting, int value)
 	ClientManager::getInstance()->infoUpdated();
 }
 
-bool ThrottleManager::getCurThrottling() {
-	Lock l(stateCS);
-	return activeWaiter != -1;
+bool ThrottleManager::getCurThrottling(uint64_t& seen) {
+	std::lock_guard<std::mutex> l(refillMutex);
+	seen = refills;
+	return throttling;
 }
 
-void ThrottleManager::waitToken() {
-	// no tokens, wait for them, so long as throttling still active
-	// avoid keeping stateCS lock on whole function
-	CriticalSection *curCS = 0;
-	{
-		Lock l(stateCS);
-		if (activeWaiter != -1)
-			curCS = &waitCS[activeWaiter];
-	}
-	// possible post-CS aW shifts: 0->1/1->0: lock lands in wrong place, will
-	// either fall through immediately or wait depending on whether in
-	// stateCS-protected transition elsewhere; 0/1-> -1: falls through. Both harmless.
-	if (curCS)
-		Lock l(*curCS);
+void ThrottleManager::waitToken(uint64_t seen) {
+	// The budgets may have been filled up since the caller looked at them: then it tries again at once.
+	std::unique_lock<std::mutex> l(refillMutex);
+	refillCond.wait(l, [&] { return !throttling || refills != seen; });
 }
 
 ThrottleManager::~ThrottleManager(void)
 {
-	shutdown();
 	TimerManager::getInstance()->removeListener(this);
+	shutdown();
 }
 
 void ThrottleManager::shutdown() {
-	Lock l(stateCS);
-	if (activeWaiter != -1) {
-		waitCS[activeWaiter].unlock();
-		activeWaiter = -1;
+	{
+		std::lock_guard<std::mutex> l(refillMutex);
+		throttling = false;
 	}
+	refillCond.notify_all();
 }
 
 // TimerManagerListener
@@ -198,14 +192,6 @@ void ThrottleManager::on(TimerManagerListener::Second, uint64_t /* aTick */) noe
 	int newSlots = SettingsManager::getInstance()->get(getCurSetting(SettingsManager::SLOTS));
 	if(newSlots != SETTING(SLOTS)) {
 		setSetting(SettingsManager::SLOTS, newSlots);
-	}
-
-	{
-		Lock l(stateCS);
-		if (activeWaiter == -1)
-			// This will create slight weirdness for the read/write calls between
-			// here and the first activeWaiter-toggle below.
-			waitCS[activeWaiter = 0].lock();
 	}
 
 	// readd tokens
@@ -219,17 +205,12 @@ void ThrottleManager::on(TimerManagerListener::Second, uint64_t /* aTick */) noe
 		upTokens = getUpLimitBytes();
 	}
 
-	// let existing events drain out (fairness).
-	// www.cse.wustl.edu/~schmidt/win32-cv-1.html documents various
-	// fairer strategies, but when only broadcasting, irrelevant
 	{
-		Lock l(stateCS);
-
-		dcassert(activeWaiter == 0 || activeWaiter == 1);
-		waitCS[1-activeWaiter].lock();
-		activeWaiter = 1-activeWaiter;
-		waitCS[1-activeWaiter].unlock();
+		std::lock_guard<std::mutex> l(refillMutex);
+		++refills;
+		throttling = true;
 	}
+	refillCond.notify_all();
 }
 
 }	// namespace dcpp

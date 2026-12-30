@@ -30,6 +30,8 @@
 #include <dcpp/util/Util.h>
 #include <dcpp/core/version.h>
 
+#include <algorithm>
+
 namespace dcpp {
 
 std::atomic_flag MappingManager::busy = ATOMIC_FLAG_INIT;
@@ -72,44 +74,61 @@ bool MappingManager::open(bool v4, bool v6) {
 	needsV6PortMap = v6;
 
 	// all good! launch the port mapping thread.
-	start();
+	try {
+		start();
+	} catch(const ThreadException& e) {
+		busy.clear();
+		log(e.getError());
+		return false;
+	}
 	return true;
 }
 
 void MappingManager::close(tribool v6) {
+	const bool close4 = !v6 || indeterminate(v6), close6 = v6 || indeterminate(v6);
+
+	// No renewal starts from here on. The thread itself may still ask for one, until it has ended.
+	TimerManager::getInstance()->removeListener(this);
 	join();
+	TimerManager::getInstance()->removeListener(this);
 
 	needsV4PortMap = false;
 	needsV6PortMap = false;
 
-	if(renewal) {
+	if(close4) {
 		renewal = 0;
-		TimerManager::getInstance()->removeListener(this);
+		renewalFailing = false;
 	}
-	renewalFailing = false;
 
-	auto closeWorkingMapper = [this](unique_ptr<Mapper>& pMapper) {
-		if(pMapper.get()) {
+	auto closeWorkingMapper = [this](unique_ptr<Mapper>& working, string& status) {
+		unique_ptr<Mapper> pMapper;
+		{
+			Lock l(cs);
+			pMapper = move(working);
+			status.clear();
+		}
+		if(pMapper) {
 			close(*pMapper);
-			pMapper.reset();
 		}
 	};
-	if(!v6 || indeterminate(v6)) { closeWorkingMapper(working4); }
-	if(v6 || indeterminate(v6)) { closeWorkingMapper(working6); }
+	if(close4) { closeWorkingMapper(working4, status4); }
+	if(close6) { closeWorkingMapper(working6, status6); }
+
+	if(renewal) {
+		// Only the IPv6 mapping has ended: the IPv4 one still has to be renewed.
+		TimerManager::getInstance()->addListener(this);
+	}
 }
 
 bool MappingManager::getOpened(bool v6) const {
+	Lock l(cs);
 	return (v6 ? working6 : working4).get();
 }
 
 string MappingManager::getStatus(bool v6) const {
-	auto& pMapper = v6 ? working6 : working4;
-	if(pMapper.get()) {
-		auto& mapper = *pMapper;
-		return str(F_("Successfully created port mappings on the %1% device with the %2% interface") %
-			deviceString(mapper) % mapper.getName());
-	}
-	return _("Failed to create port mappings");
+	Lock l(cs);
+	const auto& status = v6 ? status6 : status4;
+	return status.empty() ? _("Failed to create port mappings") : status;
 }
 
 int MappingManager::run() {
@@ -164,20 +183,10 @@ int MappingManager::run() {
 void MappingManager::runPortMapping(
 	bool v6, const string& conn_port, const string& secure_port, const string& search_port
 ) {
-	auto& mappers = v6 ? mappers6 : mappers4;
-
-	// move the preferred mapper to the top of the stack.
+	// move the preferred mapper to the top of the stack (of a copy: the settings dialog may be listing them).
+	auto mappers = v6 ? mappers6 : mappers4;
 	const auto& prefMapper = v6 ? SETTING(MAPPER6) : SETTING(MAPPER);
-	for(auto i = mappers.begin(); i != mappers.end(); ++i) {
-		if(i->first == prefMapper) {
-			if(i != mappers.begin()) {
-				auto mapper = *i;
-				mappers.erase(i);
-				mappers.insert(mappers.begin(), mapper);
-			}
-			break;
-		}
-	}
+	std::stable_partition(mappers.begin(), mappers.end(), [&prefMapper](const auto& i) { return i.first == prefMapper; });
 
 	// go through available port mappers, until one works.
 	for(auto& i: mappers) {
@@ -213,7 +222,13 @@ void MappingManager::runPortMapping(
 		log(str(F_("Successfully created port mappings (Transfers: %1%, Encrypted transfers: %2%, Search: %3%) on the %4% device with the %5% interface") %
 			conn_port % secure_port % search_port % deviceString(mapper) % mapper.getName()), v6);
 
-		(v6 ? working6 : working4) = move(pMapper);
+		{
+			auto status = str(F_("Successfully created port mappings on the %1% device with the %2% interface") %
+				deviceString(mapper) % mapper.getName());
+			Lock l(cs);
+			(v6 ? working6 : working4) = move(pMapper);
+			(v6 ? status6 : status4) = move(status);
+		}
 
 		if((!v6 && !CONNSETTING(NO_IP_OVERRIDE)) || (v6 && !CONNSETTING(NO_IP_OVERRIDE6))) {
 			auto setting = v6 ? SettingsManager::EXTERNAL_IP6 : SettingsManager::EXTERNAL_IP;
@@ -228,7 +243,10 @@ void MappingManager::runPortMapping(
 
 		ConnectivityManager::getInstance()->mappingFinished(mapper.getName(), v6);
 
-		renewLater(mapper);
+		// (Only IPv4 mappings are renewed; an IPv6 one that needs no renewal must not end theirs.)
+		if(!v6) {
+			renewLater(mapper);
+		}
 		break;
 	}
 

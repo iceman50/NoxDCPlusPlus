@@ -162,7 +162,7 @@ void UserConnection::onLine(const string& aLine) noexcept {
 	} else if(cmd == "$Get") {
 		x = param.find('$');
 		if(x != string::npos) {
-			fire(UserConnectionListener::Get(), this, Text::nmdcToUtf8(param.substr(0, x), encoding), Util::toInt64(param.substr(x+1)) - (int64_t)1);
+			fire(UserConnectionListener::Get(), this, Text::nmdcToUtf8(param.substr(0, x), encoding), std::max<int64_t>(Util::toInt64(param.substr(x+1)), 0) - 1);
 		}
 	} else if(cmd == "$Key") {
 		if(!param.empty())

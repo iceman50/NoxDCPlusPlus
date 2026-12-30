@@ -125,8 +125,8 @@ private:
 };
 
 /** Limits how many connections hubs and their users can make us open to one address, so that a hub
-can't use its users to flood somebody else. */
-class NmdcConnectLimiter {
+can't use its users to flood somebody else; also how often the users of a hub (the address) may ask us. */
+class ConnectLimiter {
 public:
 	/** Connections to one address and port, and to one address, that may be opened in a WINDOW. */
 	static constexpr size_t PER_ENDPOINT = 10;
@@ -142,13 +142,12 @@ public:
 		REFUSED
 	};
 
-	Result add(const string& ip, const string& port, bool nat, uint64_t now) {
+	Result add(const string& ip, const string& port, bool nat, uint64_t now, size_t perEndpoint = PER_ENDPOINT, size_t perAddress = PER_ADDRESS) {
 		Lock l(cs);
 		auto& address = entry(ip, now);
-		auto& endpoint = entry(ip + ':' + port, now);
-		const bool refused = address.count >= PER_ADDRESS || endpoint.count >= PER_ENDPOINT ||
-			(nat && address.nat >= NAT_PER_ADDRESS);
-		if(refused) {
+		// (The port is only noted when the address has not had its share: a hub can name all of them.)
+		auto* endpoint = address.count >= perAddress || (nat && address.nat >= NAT_PER_ADDRESS) ? nullptr : &entry(ip + ':' + port, now);
+		if(!endpoint || endpoint->count >= perEndpoint) {
 			if(address.logged) {
 				return REFUSED;
 			}
@@ -156,11 +155,18 @@ public:
 			return REFUSED_FIRST;
 		}
 		++address.count;
-		++endpoint.count;
+		++endpoint->count;
 		if(nat) {
 			++address.nat;
 		}
 		return ALLOWED;
+	}
+
+	/** Whether an address has had its share; nothing is noted. */
+	bool isFull(const string& ip, uint64_t now, size_t perAddress) {
+		Lock l(cs);
+		const auto i = entries.find(ip);
+		return i != entries.end() && now < i->second.start + WINDOW && i->second.count >= perAddress;
 	}
 
 	void expire(uint64_t now) {
@@ -472,8 +478,19 @@ public:
 	bool nmdcConnect(const string& aServer, const string& aPort, const string& aMyNick, const string& hubUrl, const string& encoding,
 		const NmdcConnectOptions& options = NmdcConnectOptions());
 
-	/** Outgoing NMDC connections that have not finished their handshake, above which no more are started. */
-	static constexpr size_t MAX_PENDING_NMDC = 200;
+	/** Outgoing connections (of NMDC, and of ADC) that have not finished their handshake, above which no more are started for others. */
+	static constexpr size_t MAX_PENDING = 200;
+	/** The requests of others: the longest token, how many one hub and its users have in a minute, and how long we wait for the user. */
+	static constexpr size_t MAX_TOKEN = 256, MAX_REQUESTS = 2000;
+	static constexpr uint64_t REQUEST_TIMEOUT = 3 * 60 * 1000;
+	/** Whether a user of an ADC hub may ask us once more to be connected with (each request is kept until the user connects). */
+	bool mayAsk(const OnlineUser& aUser, const string& aToken);
+	/** The packets with search results that go to one address in a minute, and those for the users of one hub. */
+	static constexpr size_t MAX_ANSWERS = 400, MAX_HUB_ANSWERS = 20000;
+	/** Whether one more goes to an address that a hub has given to us, which can be that of somebody who has not asked for anything. */
+	bool mayAnswer(const string& ip, const string& hubUrl);
+	/** Whether we connect once more to what an ADC hub says is its other address (any public one, so the hub could mean somebody else). */
+	bool mayValidate(const string& ip, const string& port, const string& hubUrl);
 	void adcConnect(const OnlineUser& aUser, const string& aPort, const string& aToken, bool secure);
 	void adcConnect(const OnlineUser& aUser, const string& aPort, const string& localPort, BufferedSocket::NatRoles natRole, const string& aToken, bool secure);
 
@@ -504,8 +521,8 @@ public:
 	void listen();
 	void disconnect() noexcept;
 
-	const string& getPort() const;
-	const string& getSecurePort() const;
+	string getPort() const;
+	string getSecurePort() const;
 
 	/** What a user's client said about itself when it connected to us or we to it; false when it hasn't. */
 	bool getPeerProtocol(const UserPtr& user, PeerProtocol& peer) const;
@@ -522,13 +539,14 @@ private:
 		Server(bool secure, const string& port_, const string& ipv4, const string& ipv6);
 		virtual ~Server() { die = true; join(); }
 
-		const string& getPort() const { return port; }
+		string getPort() const;
 
 	private:
 		virtual int run() noexcept;
 
 		Socket sock;
-		string port;
+		string port; ///< only the thread of the server changes it
+		mutable CriticalSection portCS;
 		bool secure;
 		std::atomic_bool die;
 	};
@@ -570,8 +588,19 @@ private:
 	ExpectedMap expectedConnections;
 	RefusedConnections refusedConnections;
 	NmdcChannelRequests channelRequests;
-	NmdcConnectLimiter connectLimiter;
+	ConnectLimiter connectLimiter;
+	/** The same for all requests of a hub, and for each user of an ADC hub; and for what the log says about a hub. */
+	ConnectLimiter requestLimiter, logLimiter;
+	/** The packets with search results. */
+	ConnectLimiter answerLimiter;
+	/** Something that a hub asks for and doesn't get: some of it in a minute goes to the log. */
+	void logBlocked(const string& hubUrl, const string& text);
 	std::atomic_bool pendingLimitLogged { false };
+	/** Whether we open a connection that a hub, or a user of it, asks us for. */
+	bool mayConnect(const string& ip, const string& port, bool nat, const string& hubUrl, bool nmdc);
+	bool hasShare(const string& ip, const string& port, bool nat, const string& hubUrl, size_t perEndpoint);
+	/** How many connections one user may ask for in a minute: as many as a download in segments may need. */
+	static size_t perUser();
 
 	struct IncomingFloodState {
 		uint64_t windowStart = 0;
@@ -582,6 +611,9 @@ private:
 
 	unique_ptr<Server> server;
 	unique_ptr<Server> secureServer;
+	/// For these two: every thread asks for the ports, while a change of the settings replaces the servers.
+	mutable CriticalSection serverCS;
+	void replaceServer(unique_ptr<Server>& server, unique_ptr<Server> next);
 
 	std::atomic_bool shuttingDown;
 

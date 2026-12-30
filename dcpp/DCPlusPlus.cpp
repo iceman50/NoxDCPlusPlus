@@ -30,6 +30,8 @@
 #include <dcpp/favorites/FavoriteManager.h>
 #include <dcpp/modules/FinishedManager.h>
 #include <dcpp/core/geo/GeoManager.h>
+#include <dcpp/core/io/File.h>
+#include <dcpp/core/thread/Thread.h>
 #include <dcpp/hash/HashManager.h>
 #include <dcpp/connection/http/HttpManager.h>
 #include <dcpp/events/LogManager.h>
@@ -48,12 +50,36 @@
 #include <dcpp/recents/WindowManager.h>
 #include <dcpp/web/WebServerManager.h>
 #include <dcpp/web/modules/Modules.h>
+#include <chrono>
 #include <cmath>
 #include <csignal>
 
 extern "C" int _nl_msg_cat_cntr;
 
 namespace dcpp {
+
+string findUnreadable(string& reason, unsigned patience) {
+	const auto config = Util::getPath(Util::PATH_USER_CONFIG);
+	const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(patience);
+	for(const auto& file: { config + "NoxDCPlusPlus.xml", config + "Favorites.xml", config + "Queue.xml", config + "ADLSearch.xml",
+		config + "Plugins2.xml", Util::getPath(Util::PATH_USER_LOCAL) + "Users.xml" })
+	{
+		while(File::getSize(file) >= 0) {
+			try {
+				const File opened(file, File::READ, File::OPEN);
+				break;
+			} catch(const FileException& e) {
+				if(std::chrono::steady_clock::now() >= end) {
+					reason = e.getError();
+					return file;
+				}
+			}
+			// (A backup or a virus scanner has it open for a moment only.)
+			Thread::sleep(50);
+		}
+	}
+	return string();
+}
 
 void startup() {
 	// "Dedicated to the near-memory of Nev. Let's start remembering people while they're still alive."

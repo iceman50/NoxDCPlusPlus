@@ -29,7 +29,6 @@
 #include <dcpp/util/Util.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cstring>
 #include <set>
 
@@ -65,8 +64,7 @@ bool isHubAddress(const std::string& url) {
 			return url.size() > strlen(s);
 		}
 	}
-	return !url.empty() && url.find("://") == std::string::npos &&
-		std::none_of(url.begin(), url.end(), [](unsigned char c) { return std::isspace(c) != 0; });
+	return !url.empty() && url.find("://") == std::string::npos && url.find_first_of(" \t\r\n\f\v") == std::string::npos;
 }
 
 /** The hubs a request names by address; all the hubs that are up when it names none. */

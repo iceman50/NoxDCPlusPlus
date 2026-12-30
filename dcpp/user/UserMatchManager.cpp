@@ -302,17 +302,29 @@ void UserMatchManager::on(SettingsManagerListener::Load, SimpleXML& xml) noexcep
 
 			xml.stepIn();
 
+			bool known = true;
 			while(xml.findChild("Rule")) {
 				UserMatch::Rule rule;
 
-				rule.field = static_cast<decltype(rule.field)>(xml.getIntChildAttrib("Field"));
+				const auto field = xml.getIntChildAttrib("Field");
+				const auto method = xml.getIntChildAttrib("Method");
+				if(field < 0 || field >= UserMatch::Rule::FIELD_LAST || method < 0 || method >= UserMatch::Rule::METHOD_LAST) {
+					known = false;
+					continue;
+				}
+				rule.field = static_cast<decltype(rule.field)>(field);
 				rule.pattern = xml.getChildData();
-				rule.setMethod(static_cast<UserMatch::Rule::Method>(xml.getIntChildAttrib("Method")));
+				rule.setMethod(static_cast<UserMatch::Rule::Method>(method));
 
 				match.addRule(std::move(rule));
 			}
 
 			xml.stepOut();
+
+			if(!known) {
+				// Leaving out only the rule would match more users than were meant.
+				continue;
+			}
 
 			// The matchers this program adds are named after it, and the themes give them their colors by name: give
 			// the ones that came from DC++ the names that this program gives them.

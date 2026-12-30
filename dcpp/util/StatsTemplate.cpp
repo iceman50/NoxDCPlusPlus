@@ -654,12 +654,13 @@ void writeTextFile(const string& path, const string& text, bool keepBackup) {
 		{
 			File out(temporary, File::WRITE, File::CREATE | File::TRUNCATE);
 			out.write(text);
+			out.flush();
 		}
 		if(keepBackup && File::getSize(path) >= 0) {
 			File::deleteFile(path + ".bak");
 			File::renameFile(path, path + ".bak");
 		}
-		File::renameFile(temporary, path);
+		File::replaceFile(temporary, path);
 	} catch(...) {
 		// Nothing half-written is left beside the file.
 		File::deleteFile(temporary);

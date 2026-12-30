@@ -245,7 +245,7 @@ int64_t ClientManager::getAvailable() const {
 	Lock l(cs);
 	int64_t bytes = 0;
 	for(auto& i: onlineUsers) {
-		bytes += i.second->getIdentity().getBytesShared();
+		bytes = Util::addSizes(bytes, std::max<int64_t>(i.second->getIdentity().getBytesShared(), 0));
 	}
 
 	return bytes;
@@ -392,9 +392,11 @@ bool ClientManager::isIgnored(const UserPtr& user, const string& aHubUrl) const 
 
 CID ClientManager::makeCid(const string& aNick, const string& aHubUrl) const noexcept {
 	string n = Text::toLower(aNick);
+	// Some letters have fewer bytes in lower case: only the length of the lower-case address is that of its text.
+	const auto url = Text::toLower(aHubUrl);
 	TigerHash th;
 	th.update(n.c_str(), n.length());
-	th.update(Text::toLower(aHubUrl).c_str(), aHubUrl.length());
+	th.update(url.c_str(), url.length());
 	// Construct hybrid CID from the bits of the tiger hash - should be
 	// fairly random, and hopefully low-collision
 	return CID(th.finalize());
@@ -557,7 +559,9 @@ void ClientManager::sendUDP(AdcCommand& cmd, const OnlineUser& user, const strin
 		const auto ip = state ? user.getIdentity().getIp() : user.getIdentity().getIp4();
 		const auto port = state ? user.getIdentity().getUdpPort() : user.getIdentity().getUdp4Port();
 		const auto& client = user.getClient();
-		if(!Util::isSafePeerEndpoint(ip, port, client.getIp(), static_cast<bool>(client.get(HubSettings::AllowPrivatePeers)))) {
+		if(!Util::isSafePeerEndpoint(ip, port, client.getIp(), static_cast<bool>(client.get(HubSettings::AllowPrivatePeers))) ||
+			!ConnectionManager::getInstance()->mayAnswer(ip, client.getHubUrl()))
+		{
 			return;
 		}
 		sendUDP(ip, port, cmd.toString(getMe()->getCID()), aKey);
@@ -645,9 +649,11 @@ void ClientManager::on(NmdcSearch, Client* aClient, const string& aSeeker, int a
 			auto ipPortPair = NmdcHub::parseIpPort(aSeeker);
 
 			port = ipPortPair.second;
-			ip = Socket::resolve(ipPortPair.first, AF_INET);
+			ip = ipPortPair.first;
 
-			if(static_cast<NmdcHub*>(aClient)->isProtectedIP(ip))
+			// (An address, as for connections: a name would have to be looked up, and a hub could have us do that without end.)
+			in_addr address = {};
+			if(::inet_pton(AF_INET, ip.c_str(), &address) != 1 || static_cast<NmdcHub*>(aClient)->isProtectedIP(ip))
 				return;
 
 			if(port.empty())
@@ -657,6 +663,8 @@ void ClientManager::on(NmdcSearch, Client* aClient, const string& aSeeker, int a
 				return;
 			}
 			for(const auto& sr: l) {
+				if(!ConnectionManager::getInstance()->mayAnswer(ip, aClient->getHubUrl()))
+					return;
 				sendUDP(ip, port, sr->toSR(*aClient));
 			}
 		}
@@ -696,6 +704,11 @@ void ClientManager::on(TimerManagerListener::Minute, uint64_t /* aTick */) noexc
 	auto i = users.begin();
 	while(i != users.end()) {
 		if(i->second->unique()) {
+			// The nick goes with the user, unless it is to be saved: nobody asks for it any more.
+			auto nick = nicks.find(i->first);
+			if(nick != nicks.end() && !nick->second.second) {
+				nicks.erase(nick);
+			}
 			users.erase(i++);
 		} else {
 			++i;
@@ -708,11 +721,12 @@ void ClientManager::on(TimerManagerListener::Minute, uint64_t /* aTick */) noexc
 }
 
 UserPtr& ClientManager::getMe() {
-	if(!me) {
+	if(!meReady.load(std::memory_order_acquire)) {
 		Lock l(cs);
 		if(!me) {
 			me = new User(getMyCID());
 			users.emplace(me->getCID(), me);
+			meReady.store(true, std::memory_order_release);
 		}
 	}
 	return me;
@@ -723,8 +737,16 @@ bool ClientManager::isActive() const {
 }
 
 const CID& ClientManager::getMyPID() {
-	if(!pid)
-		pid = CID(SETTING(PRIVATE_ID));
+	if(!pidReady.load(std::memory_order_acquire)) {
+		Lock l(cs);
+		if(!pid) {
+			pid = CID(SETTING(PRIVATE_ID));
+			// An identity that is not there yet is looked for again the next time.
+			if(pid) {
+				pidReady.store(true, std::memory_order_release);
+			}
+		}
+	}
 	return pid;
 }
 
@@ -751,7 +773,7 @@ void ClientManager::updateUser(const OnlineUser& user) noexcept {
 void ClientManager::loadUsers() {
 	try {
 		SimpleXML xml;
-		xml.fromXML(File(getUsersFile(), File::READ, File::OPEN).read());
+		xml.fromXML(File(getUsersFile(), File::READ, File::OPEN).read(), SimpleXMLReader::FLAG_REPLACE_INVALID_UTF8);
 
 		if(xml.findChild("Users")) {
 			xml.stepIn();
@@ -794,9 +816,10 @@ void ClientManager::saveUsers() const {
 		xml.toXML(&f);
 		f.flush();
 		out.close();
-		File::deleteFile(fName);
-		File::renameFile(fName + ".tmp", fName);
-	} catch(const Exception&) { }
+		File::replaceFile(fName + ".tmp", fName);
+	} catch(const Exception& e) {
+		Util::reportUnsaved(getUsersFile(), e.getError());
+	}
 }
 
 void ClientManager::saveUser(const CID& cid) {

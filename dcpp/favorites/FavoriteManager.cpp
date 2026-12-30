@@ -36,7 +36,7 @@ namespace dcpp {
 using std::make_pair;
 using std::swap;
 
-FavoriteManager::FavoriteManager() : lastId(0), useHttp(false), running(false), c(nullptr), lastServer(0), listType(TYPE_NORMAL), dontSave(false) {
+FavoriteManager::FavoriteManager() : lastId(0), useHttp(false), running(false), c(nullptr), lastServer(0), dontSave(false) {
 	ClientManager::getInstance()->addListener(this);
 	HttpManager::getInstance()->addListener(this);
 	SettingsManager::getInstance()->addListener(this);
@@ -75,40 +75,56 @@ UserCommand FavoriteManager::addUserCommand(int type, int ctx, int flags, const 
 	// Hubs (or clients) can send an arbitrary amount of user commands, which means that there is a possibility that
 	// the client will need to manage thousands and thousands of user commands.
 	// This can naturally cause problems with memory etc, so the client may even crash at some point.
-	// The following management tries to remedy this problem by doing two things;
+	// The following management tries to remedy this problem by doing three things;
 	// a) Replaces previous user commands (if they have the same name etc)
 	// b) Restricts the amount of user commands that pertain to a particlar hub
+	// c) Restricts the length of a name (each part of it is a menu) and what all of them take together
 	// Note that this management only cares about externally created user commands, 
 	// which means that the user themselves can create however large user commands.
 	if(flags == UserCommand::FLAG_NOSAVE)
 	{
 		const int maximumUCs = 5000; // Completely arbitrary
 		int externalCommands = 0; // Used to count the number of external commands
+		const size_t maximumName = 1024, maximumSize = 2 * 1024 * 1024; // Dozens of times what hubs have
+		size_t externalSize = name.size() + command.size();
 
+		if(name.size() > maximumName)
+		{
+			return UserCommand();
+		}
+
+		UserCommand* previous = nullptr;
 		for(auto& uc: userCommands) {
 			if((uc.isSet(UserCommand::FLAG_NOSAVE)) &&	// Only care about external commands...
 				(uc.getHub() == hub))	// ... and those pertaining to this particular hub.
 			{
-				++externalCommands;
-
-				// If the UC is generally identical otherwise, change the command
-				if((uc.getName() == name) &&
+				if(!previous && (uc.getName() == name) &&
 					(uc.getCtx() == ctx) &&
 					(uc.getType() == type) &&
 					(uc.isSet(flags)) &&
 					(uc.getTo() == to))
 				{
-					uc.setCommand(command);
-					return uc;
+					previous = &uc;
+					continue;
 				}
+
+				++externalCommands;
+				externalSize += uc.getName().size() + uc.getCommand().size();
 			}
-				
 		}
 
 		// Validate if there's too many user commands
-		if(maximumUCs <= externalCommands)
+		const bool tooMany = maximumUCs <= externalCommands || externalSize > maximumSize;
+		if(previous)
 		{
-			return userCommands.back();
+			// The UC is generally identical otherwise, change the command
+			if(!tooMany)
+				previous->setCommand(command);
+			return *previous;
+		}
+		if(tooMany)
+		{
+			return UserCommand();
 		}
 	}
 
@@ -346,15 +362,19 @@ bool FavoriteManager::addFavoriteDir(const string& aDirectory, const string & aN
 	if( path[ path.length() -1 ] != PATH_SEPARATOR )
 		path += PATH_SEPARATOR;
 
-	for(auto& i: favoriteDirs) {
-		if((Util::strnicmp(path, i.first, i.first.size()) == 0) && (Util::strnicmp(path, i.first, path.size()) == 0)) {
-			return false;
+	{
+		Lock l(cs);
+		for(auto& i: favoriteDirs) {
+			if((Util::strnicmp(path, i.first, i.first.size()) == 0) && (Util::strnicmp(path, i.first, path.size()) == 0)) {
+				return false;
+			}
+			if(Util::stricmp(aName, i.second) == 0) {
+				return false;
+			}
 		}
-		if(Util::stricmp(aName, i.second) == 0) {
-			return false;
-		}
+
+		favoriteDirs.emplace_back(aDirectory, aName);
 	}
-	favoriteDirs.emplace_back(aDirectory, aName);
 	save();
 	fire(FavoriteManagerListener::FavoriteDirectoriesUpdated());
 	return true;
@@ -366,35 +386,42 @@ bool FavoriteManager::removeFavoriteDir(const string& aName) {
 	if(d[d.length() - 1] != PATH_SEPARATOR)
 		d += PATH_SEPARATOR;
 
-	for(auto j = favoriteDirs.begin(); j != favoriteDirs.end(); ++j) {
-		if(Util::stricmp(j->first.c_str(), d.c_str()) == 0) {
-			favoriteDirs.erase(j);
-			save();
-			fire(FavoriteManagerListener::FavoriteDirectoriesUpdated());
-			return true;
+	{
+		Lock l(cs);
+		auto j = std::find_if(favoriteDirs.begin(), favoriteDirs.end(), [&d](const StringPair& i) { return Util::stricmp(i.first, d) == 0; });
+		if(j == favoriteDirs.end()) {
+			return false;
 		}
+		favoriteDirs.erase(j);
 	}
-	return false;
+	save();
+	fire(FavoriteManagerListener::FavoriteDirectoriesUpdated());
+	return true;
 }
 
 bool FavoriteManager::renameFavoriteDir(const string& aName, const string& anotherName) {
-
-	for(auto& j: favoriteDirs) {
-		if(Util::stricmp(j.second.c_str(), aName.c_str()) == 0) {
-			j.second = anotherName;
-			save();
-			fire(FavoriteManagerListener::FavoriteDirectoriesUpdated());
-			return true;
+	{
+		Lock l(cs);
+		auto j = std::find_if(favoriteDirs.begin(), favoriteDirs.end(), [&aName](const StringPair& i) { return Util::stricmp(i.second, aName) == 0; });
+		if(j == favoriteDirs.end()) {
+			return false;
 		}
+		j->second = anotherName;
 	}
-	return false;
+	save();
+	fire(FavoriteManagerListener::FavoriteDirectoriesUpdated());
+	return true;
 }
+
+/** The most that a list of hubs may have, as it comes and unpacked, and the hubs in it. (Large ones have some MiB and a few thousand hubs; a
+few KiB can be packed to become any size.) */
+static constexpr size_t MAX_HUB_LIST_SIZE = 64 * 1024 * 1024, MAX_PUBLIC_HUBS = 100000;
 
 class XmlListLoader : public SimpleXMLReader::CallBack {
 public:
 	XmlListLoader(HubEntryList& lst) : publicHubs(lst) { }
 	void startTag(const string& name, StringPairList& attribs, bool) {
-		if(name == "Hub") {
+		if(name == "Hub" && publicHubs.size() < MAX_PUBLIC_HUBS) {
 			const string name = getAttrib(attribs, "Name", 0);
 			const string server = getAttrib(attribs, "Address", 1);
 			const string secureServer = getAttrib(attribs, "Secure", 2);
@@ -426,11 +453,12 @@ bool FavoriteManager::onHttpFinished(const string& buf) noexcept {
 	try {
 		XmlListLoader loader(list);
 
-		if(listType == TYPE_BZIP2 && !buf.empty()) {
+		// Whether it is packed says the list itself: a server may name another type, and a file another list before it.
+		if(buf.compare(0, 3, "BZh") == 0) {
 			FilteredInputStream<UnBZFilter, false> f(&mis);
-			SimpleXMLReader(&loader).parse(f);
+			SimpleXMLReader(&loader).parse(f, MAX_HUB_LIST_SIZE);
 		} else {
-			SimpleXMLReader(&loader).parse(mis);
+			SimpleXMLReader(&loader).parse(mis, MAX_HUB_LIST_SIZE);
 		}
 	} catch(const Exception&) {
 		success = false;
@@ -462,8 +490,8 @@ void FavoriteManager::save() {
 	if(dontSave)
 		return;
 
-	Lock l(cs);
 	try {
+		Lock l(cs);
 		SimpleXML xml(SimpleXML::FLAG_CHECK_VALUE_SIZE | SimpleXML::FLAG_TRUNCATE_VALUE);
 
 		xml.addTag("Favorites");
@@ -552,12 +580,12 @@ void FavoriteManager::save() {
 		File f(fname + ".tmp", File::WRITE, File::CREATE | File::TRUNCATE);
 		f.write(SimpleXML::utf8Header);
 		f.write(xml.toXML());
+		f.flush();
 		f.close();
-		File::deleteFile(fname);
-		File::renameFile(fname + ".tmp", fname);
+		File::replaceFile(fname + ".tmp", fname);
 
 	} catch(const Exception& e) {
-		dcdebug("FavoriteManager::save: %s\n", e.getError().c_str());
+		Util::reportUnsaved(getConfigFile(), e.getError());
 	}
 }
 
@@ -573,10 +601,12 @@ void FavoriteManager::load() {
 	addUserCommand(UserCommand::TYPE_RAW_ONCE, UserCommand::CONTEXT_USER | UserCommand::CONTEXT_SEARCH, UserCommand::FLAG_NOSAVE,
 		_("Redirect user(s)"), redirstr, "", "op");
 
+	bool kept = false;
 	try {
 		SimpleXML xml;
 		Util::migrate(getConfigFile());
-		xml.fromXML(File(getConfigFile(), File::READ, File::OPEN).read(), SimpleXMLReader::FLAG_REPLACE_INVALID_UTF8);
+		if(!xml.fromXML(File(getConfigFile(), File::READ, File::OPEN).read(), SimpleXMLReader::FLAG_REPLACE_INVALID_UTF8))
+			kept = Util::keepUnreadable(getConfigFile(), _("it ends too early"));
 
 		if(xml.findChild("Favorites")) {
 			xml.stepIn();
@@ -585,6 +615,12 @@ void FavoriteManager::load() {
 		}
 	} catch(const Exception& e) {
 		dcdebug("FavoriteManager::load: %s\n", e.getError().c_str());
+		kept = Util::keepUnreadable(getConfigFile(), e.getError()) || kept;
+	}
+	dontSave = false;
+	if(kept) {
+		// With a whole file in its place, the next start does not find the damaged one again.
+		save();
 	}
 }
 
@@ -718,6 +754,15 @@ FavoriteHubEntryPtr FavoriteManager::getFavoriteHubEntry(const string& aServer) 
 		}
 	}
 	return NULL;
+}
+
+bool FavoriteManager::readFavoriteHub(const string& aServer, const std::function<void (const FavoriteHubEntry&)>& f) const {
+	Lock l(cs);
+	const auto hub = getFavoriteHubEntry(aServer);
+	if(hub) {
+		f(*hub);
+	}
+	return hub;
 }
 
 const ShareProfileSettings* FavoriteManager::getShareProfile(const FavoriteHubEntry& hub) const {
@@ -1050,14 +1095,19 @@ void FavoriteManager::refresh(bool forceDownload /* = false */, bool forceCached
 		return;
 	}
 
-	publicListServer = sl[(lastServer) % sl.size()];
+	{
+		Lock l(cs);
+		publicListServer = sl[(lastServer) % sl.size()];
+		// The address as the name of one file: where a slash can't be part of a name but separates folders, there would be none of these.
+		auto name = publicListServer;
+		std::replace(name.begin(), name.end(), '/', '_');
+		cachedFileName = Util::getHubListsPath() + Util::validateFileName(name);
+	}
 	if(Util::findSubString(publicListServer, "http://") != 0 && Util::findSubString(publicListServer, "https://") != 0) {
 		lastServer++;
 		fire(FavoriteManagerListener::DownloadFailed(), str(F_("Invalid URL: %1%") % Util::addBrackets(publicListServer)), false);
 		return;
 	}
-
-	cachedFileName = Util::getHubListsPath() + Util::validateFileName(publicListServer);
 
 	if(!forceDownload) {
 		if(File::getSize(cachedFileName) > 0) {
@@ -1068,17 +1118,13 @@ void FavoriteManager::refresh(bool forceDownload /* = false */, bool forceCached
 				publicListMatrix[publicListServer].clear();
 			}
 
-			listType = (Util::stricmp(cachedFileName.substr(cachedFileName.size() - 4), ".bz2") == 0) ? TYPE_BZIP2 : TYPE_NORMAL;
-
 			try {
 				File cached(cachedFileName, File::READ, File::OPEN);
 				time_t fd = cached.getLastModified();
 
 				if (forceCached || difftime(time(NULL), fd) < 60 * 60 * 24) { // cache expires in 24 hours
 					buf = cached.read();
-					char dateBuf[20];
-					if (strftime(dateBuf, 20, "%x", localtime(&fd)))
-						fileDate = string(dateBuf);
+					fileDate = Util::getTimeString(fd, "%x");
 				}
 			} catch(const FileException&) { }
 
@@ -1100,8 +1146,15 @@ void FavoriteManager::refresh(bool forceDownload /* = false */, bool forceCached
 			publicListMatrix[publicListServer].clear();
 		}
 		fire(FavoriteManagerListener::DownloadStarting(), publicListServer);
-		c = HttpManager::getInstance()->download(publicListServer);
+
+		// It has a thread of its own, which may know at once that it failed (an address that makes no sense): what it tells waits
+		// until it is clear which one it is.
+		Lock l(cs);
+		received = 0;
 		running = true;
+		starting = true;
+		HttpManager::getInstance()->download(publicListServer);
+		starting = false;
 	}
 }
 
@@ -1172,32 +1225,56 @@ UserCommand::List FavoriteManager::getUserCommands(int ctx, const StringList& hu
 }
 
 void FavoriteManager::on(HttpManagerListener::Added, HttpConnection* c) noexcept {
-	if(c != this->c) { return; }
+	{
+		Lock l(cs);
+		if(starting) {
+			starting = false;
+			this->c = c;
+			return;
+		}
+		if(c != this->c) { return; }
+	}
+	// Redirected.
 	fire(FavoriteManagerListener::DownloadStarting(), c->getUrl());
 }
 
-void FavoriteManager::on(HttpManagerListener::Failed, HttpConnection* c, const string& str) noexcept {
-	if(c != this->c) { return; }
-	this->c = nullptr;
-	
-	bool isCached = File::getSize(cachedFileName) > 0;
-	if (!isCached) lastServer++;
+void FavoriteManager::on(HttpManagerListener::Updated, HttpConnection* c, const uint8_t*, size_t len) noexcept {
+	{
+		Lock l(cs);
+		if(c != this->c) { return; }
+		received += len;
+		if(received <= MAX_HUB_LIST_SIZE) { return; }
+	}
+	HttpManager::getInstance()->disconnect(c->getUrl());
+}
 
-	running = false;
+void FavoriteManager::on(HttpManagerListener::Failed, HttpConnection* c, const string& str) noexcept {
+	bool isCached;
+	{
+		Lock l(cs);
+		if(c != this->c) { return; }
+		this->c = nullptr;
+
+		isCached = File::getSize(cachedFileName) > 0;
+		if (!isCached) lastServer++;
+
+		running = false;
+	}
 	if(useHttp) {
 		fire(FavoriteManagerListener::DownloadFailed(), str, isCached);
 	}
 }
 
 void FavoriteManager::on(HttpManagerListener::Complete, HttpConnection* c, OutputStream* stream) noexcept {
-	if(c != this->c) { return; }
-	this->c = nullptr;
+	{
+		Lock l(cs);
+		if(c != this->c) { return; }
+		this->c = nullptr;
+	}
 	bool parseSuccess = false;
 	if(useHttp) {
-		if(c->getMimeType() == "application/x-bzip2")
-			listType = TYPE_BZIP2;
 		parseSuccess = onHttpFinished(static_cast<StringOutputStream*>(stream)->getString());
-	}	
+	}
 	running = false;
 	if(parseSuccess) {
 		fire(FavoriteManagerListener::DownloadFinished(), c->getUrl());

@@ -123,7 +123,7 @@ public:
 			if(!filesLoaded) return cachedSize;
 			int64_t x = 0;
 			for(auto& i: files) {
-				x += i->getSize();
+				x = Util::addSizes(x, i->getSize());
 			}
 			return x;
 		}

@@ -30,7 +30,10 @@ using std::vector;
  */
 class RichText {
 public:
-	static constexpr size_t MAX_NESTING_DEPTH = 32;
+	/** How deep blocks and styles may be nested; what goes deeper is shown as plain text. The windows
+	read the result with SimpleXMLReader (which has a limit of 32 levels) after putting it into the
+	elements of a message, so this has to stay a few levels below that. */
+	static constexpr size_t MAX_NESTING_DEPTH = 24;
 
 	struct Attachment {
 		string uri;

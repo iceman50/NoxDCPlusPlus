@@ -91,6 +91,12 @@ CryptoManager::CryptoManager()
 	cs = new CriticalSection[CRYPTO_num_locks()];
 	CRYPTO_set_locking_callback(locking_function);
 
+#ifdef _WIN32
+	// The library would read its settings from the folder it was built for. That is one of another computer, so whoever can make it
+	// on this one would choose what the library does. (On Linux it is a folder of the system, and its settings count.) The first
+	// call decides for all that follow.
+	OPENSSL_init_ssl(OPENSSL_INIT_NO_LOAD_CONFIG, nullptr);
+#endif
 	SSL_library_init();
 	SSL_load_error_strings();
 
@@ -118,6 +124,10 @@ CryptoManager::CryptoManager()
 		SSL_CTX_set_min_proto_version(serverContext, TLS1_2_VERSION);
 		SSL_CTX_set_security_level(serverContext, 2);
 		SSL_CTX_set_options(serverContext, SSL_OP_CIPHER_SERVER_PREFERENCE|SSL_OP_PRIORITIZE_CHACHA);
+
+		// Nobody needs a second handshake on a connection, which could bring another certificate than the one that was checked.
+		SSL_CTX_set_options(clientContext, SSL_OP_NO_RENEGOTIATION);
+		SSL_CTX_set_options(serverContext, SSL_OP_NO_RENEGOTIATION);
 		SSL_CTX_set_cipher_list(serverContext, ciphersuites12);
 		SSL_CTX_set_ciphersuites(serverContext, ciphersuites13);
 
@@ -497,7 +507,7 @@ int CryptoManager::verifySystemChain(X509* leaf, STACK_OF(X509)* untrusted, cons
 }
 
 int CryptoManager::verifyHttpChain(X509_STORE_CTX* ctx, void*) {
-	// OpenSSL first, so its default paths (SSL_CERT_FILE) and the roots copied
+	// OpenSSL first, so the file of the user (SSL_CERT_FILE) and the roots copied
 	// below still apply. Windows keeps most roots off disk until its own chain
 	// engine asks for one, so a root missing from OpenSSL's copy goes to Windows.
 	if(X509_verify_cert(ctx) == 1)
@@ -530,8 +540,12 @@ SSL_CTX* CryptoManager::getHttpContext() {
 		if(!result || !SSL_CTX_set_min_proto_version(result, TLS1_2_VERSION))
 			throw CryptoException("Could not initialize HTTPS TLS context");
 		SSL_CTX_set_verify(result, SSL_VERIFY_PEER, nullptr);
-		SSL_CTX_set_default_verify_paths(result);
+		SSL_CTX_set_options(result, SSL_OP_NO_RENEGOTIATION);
 #ifdef _WIN32
+		// The certificates that Windows trusts, and those the user names in the environment. The library's own default is the folder
+		// it was built for (see the constructor).
+		if(const auto file = std::getenv("SSL_CERT_FILE"), folder = std::getenv("SSL_CERT_DIR"); file || folder)
+			SSL_CTX_load_verify_locations(result, file, folder);
 		SSL_CTX_set_cert_verify_callback(result, verifyHttpChain, nullptr);
 		auto roots = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0,
 			CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_OPEN_EXISTING_FLAG | CERT_STORE_READONLY_FLAG, L"ROOT");
@@ -546,6 +560,8 @@ SSL_CTX* CryptoManager::getHttpContext() {
 			}
 		}
 		CertCloseStore(roots, 0);
+#else
+		SSL_CTX_set_default_verify_paths(result);
 #endif
 		ERR_clear_error();
 		return result;

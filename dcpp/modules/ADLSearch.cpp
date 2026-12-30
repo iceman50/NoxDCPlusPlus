@@ -121,11 +121,13 @@ bool ADLSearch::matchesFile(const string& f, const string& fp, int64_t size) {
 
 	// Check size for files
 	if(size >= 0 && (sourceType == OnlyFile || sourceType == FullPath)) {
-		if(minFileSize >= 0 && size < minFileSize * GetSizeBase()) {
+		// The size is divided, because a limit may be too large to be multiplied.
+		const auto base = GetSizeBase();
+		if(minFileSize >= 0 && size / base < minFileSize) {
 			// Too small
 			return false;
 		}
-		if(maxFileSize >= 0 && size > maxFileSize * GetSizeBase()) {
+		if(maxFileSize >= 0 && (size / base > maxFileSize || (size / base == maxFileSize && size % base != 0))) {
 			// Too large
 			return false;
 		}
@@ -173,7 +175,8 @@ void ADLSearchManager::load() {
 	try {
 		SimpleXML xml;
 		Util::migrate(getConfigFile());
-		xml.fromXML(File(getConfigFile(), File::READ, File::OPEN).read());
+		if(!xml.fromXML(File(getConfigFile(), File::READ, File::OPEN).read(), SimpleXMLReader::FLAG_REPLACE_INVALID_UTF8))
+			Util::keepUnreadable(getConfigFile(), _("it ends too early"));
 
 		if(xml.findChild("ADLSearch")) {
 			xml.stepIn();
@@ -229,14 +232,15 @@ void ADLSearchManager::load() {
 			}
 		}
 	}
-	catch(const SimpleXMLException&) { }
-	catch(const FileException&) { }
+	catch(const Exception& e) {
+		Util::keepUnreadable(getConfigFile(), e.getError());
+	}
 }
 
 void ADLSearchManager::save() {
 	// Prepare xml string for saving
 	try {
-		SimpleXML xml;
+		SimpleXML xml(SimpleXML::FLAG_CHECK_VALUE_SIZE | SimpleXML::FLAG_TRUNCATE_VALUE);
 
 		xml.addTag("ADLSearch");
 		xml.stepIn();
@@ -272,11 +276,16 @@ void ADLSearchManager::save() {
 
 		// Save string to file
 		try {
-			File fout(getConfigFile(), File::WRITE, File::CREATE | File::TRUNCATE);
+			const auto temporary = getConfigFile() + ".tmp";
+			File fout(temporary, File::WRITE, File::CREATE | File::TRUNCATE);
 			fout.write(SimpleXML::utf8Header);
 			fout.write(xml.toXML());
+			fout.flush();
 			fout.close();
-		} catch(const FileException&) { }
+			File::replaceFile(temporary, getConfigFile());
+		} catch(const FileException& e) {
+			Util::reportUnsaved(getConfigFile(), e.getError());
+		}
 	} catch(const SimpleXMLException&) { }
 }
 

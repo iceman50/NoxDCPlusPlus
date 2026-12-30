@@ -164,12 +164,16 @@ int64_t NmdcHub::getAvailable() const {
 	Lock l(cs);
 	int64_t x = 0;
 	for(auto& i: users) {
-		x += i.second->getIdentity().getBytesShared();
+		x = Util::addSizes(x, std::max<int64_t>(i.second->getIdentity().getBytesShared(), 0));
 	}
 	return x;
 }
 
 OnlineUser& NmdcHub::getUser(const string& aNick) {
+	if(aNick.size() > MAX_NICK) {
+		return getUser(aNick.substr(0, Text::fitting(aNick, MAX_NICK)));
+	}
+
 	OnlineUser* u = NULL;
 	{
 		Lock l(cs);
@@ -180,15 +184,17 @@ OnlineUser& NmdcHub::getUser(const string& aNick) {
 	}
 
 	UserPtr p;
-	if(aNick == get(Nick)) {
+	if(aNick == get(HubSettings::Nick)) {
 		p = ClientManager::getInstance()->getMe();
 	} else {
 		p = ClientManager::getInstance()->getUser(aNick, getHubUrl());
 	}
 
+	size_t count;
 	{
 		Lock l(cs);
 		u = users.emplace(aNick, new OnlineUser(p, *this, 0)).first->second;
+		count = users.size();
 		u->getIdentity().setNick(aNick);
 		if(u->getUser() == getMyIdentity().getUser()) {
 			setMyIdentity(u->getIdentity());
@@ -196,7 +202,13 @@ OnlineUser& NmdcHub::getUser(const string& aNick) {
 	}
 
 	ClientManager::getInstance()->putOnline(u);
+	checkCrowd(count);
 	return *u;
+}
+
+bool NmdcHub::isCrowded() const {
+	Lock l(cs);
+	return users.size() > MAX_USERS;
 }
 
 void NmdcHub::supports(const StringList& feat) {
@@ -461,7 +473,7 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 
 		// Filter own searches
 		if(!isPassive && ClientManager::getInstance()->isActive()) {
-			if(seeker == localIp + ":" + SearchManager::getInstance()->getPort()) {
+			if(seeker == getLocalIp() + ":" + SearchManager::getInstance()->getPort()) {
 				return;
 			}
 		} else if(
@@ -476,14 +488,17 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 		uint64_t tick = GET_TICK();
 		clearFlooders(tick);
 
-		seekers.emplace_back(seeker, tick);
-
 		// First, check if it's a flooder
 		for(auto& fi: flooders) {
 			if(fi.first == seeker) {
 				return;
 			}
 		}
+
+		// (No hub passes on as many searches in five seconds.)
+		if(seekers.size() >= MAX_SEEKERS || flooders.size() >= MAX_SEEKERS)
+			return;
+		seekers.emplace_back(seeker, tick);
 
 		int count = 0;
 		for(auto& fi: seekers) {
@@ -521,7 +536,7 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 		j = param.find('?', i);
 		if(j == string::npos || i == j)
 			return;
-		int type = Util::toInt(param.substr(i, j-i)) - 1;
+		int type = std::max(Util::toInt(param.substr(i, j-i)), 0) - 1;
 		i = j + 1;
 		string terms = unescape(param.substr(i));
 
@@ -734,8 +749,8 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 		}
 		state = STATE_IDENTIFY;
 
-		// Param must not be toUtf8'd...
-		param = aLine.substr(6);
+		// Param must not be toUtf8'd... (A hub can send the command alone, without even the space.)
+		param = x == string::npos ? string() : aLine.substr(x + 1);
 
 		if(!param.empty()) {
 			string::size_type j = param.find(" Pk=");
@@ -757,7 +772,7 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 			}
 
 			key(CryptoManager::getInstance()->makeKey(lock));
-			OnlineUser& ou = getUser(get(Nick));
+			OnlineUser& ou = getUser(get(HubSettings::Nick));
 			validateNick(ou.getIdentity().getNick());
 		}
 	} else if(cmd == "$Hello") {
@@ -828,6 +843,8 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 			for(auto& it: sl) {
 				if(it.empty())
 					continue;
+				if(isCrowded())
+					break;
 
 				v.push_back(&getUser(it));
 			}
@@ -857,6 +874,8 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 			for(auto& it: sl) {
 				if(it.empty())
 					continue;
+				if(isCrowded())
+					break;
 				OnlineUser& ou = getUser(it);
 				ou.getIdentity().setOp(true);
 				if(ou.getUser() == getMyIdentity().getUser()) {
@@ -942,7 +961,7 @@ void NmdcHub::onLine(const string& aLine, int statusFlags) noexcept {
 		setPassword(Util::emptyString);
 	} else if(cmd == "$ZOn") {
 		try {
-			sock->setMode(BufferedSocket::MODE_ZPIPE);
+			withSocket([](BufferedSocket& socket) { socket.setMode(BufferedSocket::MODE_ZPIPE); });
 		} catch (const Exception& e) {
 			dcdebug("NmdcHub::onLine %s failed with error: %s\n", cmd.c_str(), e.getError().c_str());
 		}
@@ -964,10 +983,10 @@ void NmdcHub::connectToMe(const OnlineUser& aUser) {
 	checkstate();
 	dcdebug("NmdcHub::connectToMe %s\n", aUser.getIdentity().getNick().c_str());
 	string nick = fromUtf8(aUser.getIdentity().getNick());
-	const auto& securePort = ConnectionManager::getInstance()->getSecurePort();
+	const auto securePort = ConnectionManager::getInstance()->getSecurePort();
 	const bool secure = ConnectionManager::getInstance()->nmdcExpect(nick, getMyNick(), getHubUrl(),
 		useTls() && aUser.getUser()->isSet(User::TLS) && !securePort.empty());
-	send("$ConnectToMe " + nick + " " + localIp + ":" + (secure ? securePort + "S" : ConnectionManager::getInstance()->getPort()) + "|");
+	send("$ConnectToMe " + nick + " " + getLocalIp() + ":" + (secure ? securePort + "S" : ConnectionManager::getInstance()->getPort()) + "|");
 }
 
 void NmdcHub::connectChannel(const OnlineUser& aUser, const string& aToken) {
@@ -976,12 +995,12 @@ void NmdcHub::connectChannel(const OnlineUser& aUser, const string& aToken) {
 	}
 	const auto nick = fromUtf8(aUser.getIdentity().getNick());
 	if(ClientManager::getInstance()->isActive()) {
-		const auto& securePort = ConnectionManager::getInstance()->getSecurePort();
+		const auto securePort = ConnectionManager::getInstance()->getSecurePort();
 		if(securePort.empty()) {
 			return;
 		}
 		ConnectionManager::getInstance()->nmdcExpectChannel(nick, getMyNick(), getHubUrl(), aToken);
-		send("$ConnectToMe " + nick + " " + localIp + ":" + securePort + "PS|");
+		send("$ConnectToMe " + nick + " " + getLocalIp() + ":" + securePort + "PS|");
 	} else {
 		ConnectionManager::getInstance()->nmdcRequestChannel(nick, getHubUrl(), aToken);
 		send("$RevConnectToMe " + fromUtf8(getMyNick()) + " " + nick + " P|");
@@ -993,14 +1012,15 @@ void NmdcHub::connectNat(const OnlineUser& aUser, bool channel) {
 	natRequests.erase(std::remove_if(natRequests.begin(), natRequests.end(), [&](const NatRequest& r) {
 		return tick >= r.tick + NAT_EXPIRY || (r.nick == aUser.getIdentity().getNick() && r.channel == channel);
 	}), natRequests.end());
-	if(natRequests.size() >= MAX_NAT_REQUESTS || !sock) {
+	const auto localPort = getConnection().localPort;
+	if(natRequests.size() >= MAX_NAT_REQUESTS || !localPort) {
 		return;
 	}
 
 	const bool secure = channel || (useTls() && aUser.getUser()->isSet(User::TLS));
 	natRequests.push_back({ aUser.getIdentity().getNick(), channel, secure, tick });
 	// The connection will come from the port that we reach the hub from, which our router has open for it.
-	send("$ConnectToMe " + fromUtf8(aUser.getIdentity().getNick()) + " " + localIp + ":" + std::to_string(sock->getLocalPort()) +
+	send("$ConnectToMe " + fromUtf8(aUser.getIdentity().getNick()) + " " + getLocalIp() + ":" + std::to_string(localPort) +
 		"N" + (channel ? "P" : "") + (secure ? "S" : "") + " " + fromUtf8(getMyNick()) + "|");
 }
 
@@ -1051,13 +1071,14 @@ void NmdcHub::onConnectToMe(const string& param) {
 
 	if(to.nat == 'N') {
 		// A passive user asks us, passive too, to connect from the port we reach the hub from.
-		if(!canTraverseNat() || !sock || (!to.channel && ConnectionManager::refusesIgnored(*sender))) {
+		const auto localPort = getConnection().localPort;
+		if(!canTraverseNat() || !localPort || (!to.channel && ConnectionManager::refusesIgnored(*sender))) {
 			return;
 		}
 		options.natRole = BufferedSocket::NAT_CLIENT;
-		options.localPort = std::to_string(sock->getLocalPort());
+		options.localPort = std::to_string(localPort);
 		if(ConnectionManager::getInstance()->nmdcConnect(server, to.port, getMyNick(), getHubUrl(), getEncoding(), options)) {
-			send("$ConnectToMe " + fromUtf8(to.sender) + " " + localIp + ":" + options.localPort +
+			send("$ConnectToMe " + fromUtf8(to.sender) + " " + getLocalIp() + ":" + options.localPort +
 				"R" + (to.channel ? "P" : "") + (to.secure ? "S" : "") + "|");
 		}
 		return;
@@ -1070,12 +1091,13 @@ void NmdcHub::onConnectToMe(const string& param) {
 			return tick < r.tick + NAT_EXPIRY && r.channel == to.channel && r.secure == to.secure &&
 				(!to.channel || r.nick == to.sender);
 		});
-		if(request == natRequests.end() || !canTraverseNat() || !sock) {
+		const auto localPort = getConnection().localPort;
+		if(request == natRequests.end() || !canTraverseNat() || !localPort) {
 			return;
 		}
 		natRequests.erase(request);
 		options.natRole = BufferedSocket::NAT_SERVER;
-		options.localPort = std::to_string(sock->getLocalPort());
+		options.localPort = std::to_string(localPort);
 		// The one who receives "R" waits for the channel that the other end announces.
 		options.channelPeer.clear();
 		if(to.channel) {
@@ -1105,10 +1127,10 @@ void NmdcHub::onRevConnectToMe(const string& param) {
 		}
 		const auto nick = fromUtf8(u->getIdentity().getNick());
 		if(ClientManager::getInstance()->isActive()) {
-			const auto& securePort = ConnectionManager::getInstance()->getSecurePort();
+			const auto securePort = ConnectionManager::getInstance()->getSecurePort();
 			if(!securePort.empty()) {
 				ConnectionManager::getInstance()->nmdcExpectChannel(nick, getMyNick(), getHubUrl(), Util::emptyString);
-				send("$ConnectToMe " + nick + " " + localIp + ":" + securePort + "PS|");
+				send("$ConnectToMe " + nick + " " + getLocalIp() + ":" + securePort + "PS|");
 			}
 		} else if(canTraverseNat() && u->getUser()->isSet(User::NAT)) {
 			connectNat(*u, true);
@@ -1274,12 +1296,12 @@ void NmdcHub::myInfo(bool alwaysSend) {
 
 	string uMin = (SETTING(MIN_UPLOAD_SPEED) == 0) ? Util::emptyString : tmp5 + Util::toString(SETTING(MIN_UPLOAD_SPEED));
 	string myInfoA =
-		"$MyINFO $ALL " + fromUtf8(getMyNick()) + " " + fromUtf8(escape(get(Description))) +
+		"$MyINFO $ALL " + fromUtf8(getMyNick()) + " " + fromUtf8(escape(get(HubSettings::Description))) +
 		tmp1 + versionString + tmp2 + modeChar + tmp3 + getCounts();
 	string myInfoB = tmp4 + Util::toString(SETTING(SLOTS));
 	const auto flags = static_cast<char>(MYINFO_NORMAL | (useTls() ? MYINFO_TLS : 0) | (canTraverseNat() ? MYINFO_NAT : 0));
 	string myInfoC = uMin +
-		">$ $" + uploadSpeed + flags + "$" + fromUtf8(escape(get(Email))) + '$';
+		">$ $" + uploadSpeed + flags + "$" + fromUtf8(escape(get(HubSettings::Email))) + '$';
 	string myInfoD = std::to_string(ShareManager::getInstance()->getShareSizeForHub(getHubUrl())) + "$|";
 	// we always send A and C; however, B (slots) and D (share size) can frequently change so we delay them if needed
  	if(lastMyInfoA != myInfoA || lastMyInfoC != myInfoC ||
@@ -1305,7 +1327,7 @@ void NmdcHub::search(int aSizeType, int64_t aSize, int aFileType, const string& 
 	}
 	string tmp2;
 	if(ClientManager::getInstance()->isActive()) {
-		tmp2 = localIp + ':' + SearchManager::getInstance()->getPort();
+		tmp2 = getLocalIp() + ':' + SearchManager::getInstance()->getPort();
 	} else {
 		tmp2 = "Hub:" + fromUtf8(getMyNick());
 	}
@@ -1313,49 +1335,16 @@ void NmdcHub::search(int aSizeType, int64_t aSize, int aFileType, const string& 
 }
 
 string NmdcHub::validateMessage(string tmp, bool reverse) {
-	string::size_type i = 0;
-
 	if(reverse) {
-		while( (i = tmp.find("&#36;", i)) != string::npos) {
-			tmp.replace(i, 5, "$");
-			i++;
-		}
-		i = 0;
-		while( (i = tmp.find("&#124;", i)) != string::npos) {
-			tmp.replace(i, 6, "|");
-			i++;
-		}
-		i = 0;
-		while( (i = tmp.find("&amp;", i)) != string::npos) {
-			tmp.replace(i, 5, "&");
-			i++;
-		}
+		Util::replace("&#36;", "$", tmp);
+		Util::replace("&#124;", "|", tmp);
+		Util::replace("&amp;", "&", tmp);
 	} else {
-		i = 0;
-		while( (i = tmp.find("&amp;", i)) != string::npos) {
-			tmp.replace(i, 1, "&amp;");
-			i += 4;
-		}
-		i = 0;
-		while( (i = tmp.find("&#36;", i)) != string::npos) {
-			tmp.replace(i, 1, "&amp;");
-			i += 4;
-		}
-		i = 0;
-		while( (i = tmp.find("&#124;", i)) != string::npos) {
-			tmp.replace(i, 1, "&amp;");
-			i += 4;
-		}
-		i = 0;
-		while( (i = tmp.find('$', i)) != string::npos) {
-			tmp.replace(i, 1, "&#36;");
-			i += 4;
-		}
-		i = 0;
-		while( (i = tmp.find('|', i)) != string::npos) {
-			tmp.replace(i, 1, "&#124;");
-			i += 5;
-		}
+		Util::replace("&amp;", "&amp;amp;", tmp);
+		Util::replace("&#36;", "&amp;#36;", tmp);
+		Util::replace("&#124;", "&amp;#124;", tmp);
+		Util::replace("$", "&#36;", tmp);
+		Util::replace("|", "&#124;", tmp);
 	}
 	return tmp;
 }
@@ -1414,24 +1403,27 @@ bool NmdcHub::isProtectedIP(const string& ip) {
 }
 
 void NmdcHub::refreshLocalIp() noexcept {
-	if((!CONNSETTING(NO_IP_OVERRIDE) || getUserIp4().empty()) && !getMyIdentity().getIp().empty()) {
+	// (Other threads go on using the last one meanwhile.)
+	string ip;
+	if(!CONNSETTING(NO_IP_OVERRIDE) || getUserIp4().empty()) {
 		// Best case - the server detected it
-		localIp = getMyIdentity().getIp();
-	} else {
-		localIp.clear();
+		ip = getMyIdentity().getIp();
 	}
-	if(localIp.empty()) {
-		localIp = getUserIp4();
-		if(!localIp.empty()) {
-			localIp = Socket::resolve(localIp, AF_INET);
+	if(ip.empty()) {
+		ip = getUserIp4();
+		if(!ip.empty()) {
+			ip = Socket::resolve(ip, AF_INET);
 		}
-		if(localIp.empty()) {
-			localIp = sock->getLocalIp();
-			if(localIp.empty()) {
-				localIp = Util::getLocalIp(false);
+		if(ip.empty()) {
+			ip = getConnection().localIp;
+			if(ip.empty()) {
+				ip = Util::getLocalIp(false);
 			}
 		}
 	}
+
+	Lock l(stateCS);
+	localIp = move(ip);
 }
 
 pair<string, string> NmdcHub::parseIpPort(const string& aIpPort) {
@@ -1513,7 +1505,7 @@ void NmdcHub::on(Second, uint64_t aTick) noexcept {
 }
 
 void NmdcHub::on(Minute, uint64_t aTick) noexcept {
-	if(!sock) return;
+	if(!hasSocket()) return;
 
 	refreshLocalIp();
 

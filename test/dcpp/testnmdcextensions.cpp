@@ -67,10 +67,11 @@ public:
 	void login() {
 		reloadSettings(true);
 		setMyIdentity(Identity(ClientManager::getInstance()->getMe(), 0));
-		getUser(get(Nick));
+		getUser(get(HubSettings::Nick));
 		state = STATE_NORMAL;
 		// A hub on this computer, so that peers on it may be connected to.
-		ip = "127.0.0.1";
+		connection.ip = "127.0.0.1";
+		connection.localPort = 50411;
 		port = "411";
 		localIp = myAddress;
 	}
@@ -79,6 +80,17 @@ public:
 	void receiveLock() {
 		state = STATE_PROTOCOL;
 		emulateCommand("$Lock EXTENDEDPROTOCOLABCABCABCABCABCABC Pk=hub");
+		state = STATE_NORMAL;
+	}
+
+	/** A line of the hub, cut off at every place, before, during and after the login. */
+	void receiveCutOff(const string& line) {
+		for(const auto when : { STATE_PROTOCOL, STATE_IDENTIFY, STATE_NORMAL }) {
+			for(size_t length = 1; length <= line.size(); ++length) {
+				state = when;
+				emulateCommand(line.substr(0, length));
+			}
+		}
 		state = STATE_NORMAL;
 	}
 };
@@ -394,29 +406,29 @@ TEST(testnmdcextensions, UnansweredTlsRequestsAreMadeAgainWithout) {
 }
 
 TEST(testnmdcextensions, ConnectionsToOneAddressAreLimited) {
-	NmdcConnectLimiter limiter;
-	for(size_t i = 0; i < NmdcConnectLimiter::PER_ENDPOINT; ++i) {
-		ASSERT_EQ(NmdcConnectLimiter::ALLOWED, limiter.add("198.51.100.1", "412", false, 1000));
+	ConnectLimiter limiter;
+	for(size_t i = 0; i < ConnectLimiter::PER_ENDPOINT; ++i) {
+		ASSERT_EQ(ConnectLimiter::ALLOWED, limiter.add("198.51.100.1", "412", false, 1000));
 	}
-	EXPECT_EQ(NmdcConnectLimiter::REFUSED_FIRST, limiter.add("198.51.100.1", "412", false, 1000));
-	EXPECT_EQ(NmdcConnectLimiter::REFUSED, limiter.add("198.51.100.1", "412", false, 1000));
+	EXPECT_EQ(ConnectLimiter::REFUSED_FIRST, limiter.add("198.51.100.1", "412", false, 1000));
+	EXPECT_EQ(ConnectLimiter::REFUSED, limiter.add("198.51.100.1", "412", false, 1000));
 	// Other ports of the address still count towards its own limit.
 	size_t allowed = 0;
 	for(int port = 1000; port < 1100; ++port) {
-		if(limiter.add("198.51.100.1", std::to_string(port), false, 1000) == NmdcConnectLimiter::ALLOWED) {
+		if(limiter.add("198.51.100.1", std::to_string(port), false, 1000) == ConnectLimiter::ALLOWED) {
 			++allowed;
 		}
 	}
-	EXPECT_EQ(NmdcConnectLimiter::PER_ADDRESS - NmdcConnectLimiter::PER_ENDPOINT, allowed);
+	EXPECT_EQ(ConnectLimiter::PER_ADDRESS - ConnectLimiter::PER_ENDPOINT, allowed);
 	// Another address is not affected, and the window passes.
-	EXPECT_EQ(NmdcConnectLimiter::ALLOWED, limiter.add("198.51.100.2", "412", false, 1000));
-	EXPECT_EQ(NmdcConnectLimiter::ALLOWED, limiter.add("198.51.100.1", "412", false, 1000 + NmdcConnectLimiter::WINDOW));
+	EXPECT_EQ(ConnectLimiter::ALLOWED, limiter.add("198.51.100.2", "412", false, 1000));
+	EXPECT_EQ(ConnectLimiter::ALLOWED, limiter.add("198.51.100.1", "412", false, 1000 + ConnectLimiter::WINDOW));
 
-	for(size_t i = 0; i < NmdcConnectLimiter::NAT_PER_ADDRESS; ++i) {
-		ASSERT_EQ(NmdcConnectLimiter::ALLOWED, limiter.add("198.51.100.3", std::to_string(1000 + i), true, 1000));
+	for(size_t i = 0; i < ConnectLimiter::NAT_PER_ADDRESS; ++i) {
+		ASSERT_EQ(ConnectLimiter::ALLOWED, limiter.add("198.51.100.3", std::to_string(1000 + i), true, 1000));
 	}
-	EXPECT_NE(NmdcConnectLimiter::ALLOWED, limiter.add("198.51.100.3", "2000", true, 1000));
-	EXPECT_EQ(NmdcConnectLimiter::ALLOWED, limiter.add("198.51.100.3", "2000", false, 1000));
+	EXPECT_NE(ConnectLimiter::ALLOWED, limiter.add("198.51.100.3", "2000", true, 1000));
+	EXPECT_EQ(ConnectLimiter::ALLOWED, limiter.add("198.51.100.3", "2000", false, 1000));
 }
 
 TEST_F(NmdcExtensionTest, SupportsAndMyInfoStateWhatIsEnabled) {
@@ -448,6 +460,23 @@ TEST_F(NmdcExtensionTest, SupportsAndMyInfoStateWhatIsEnabled) {
 	EXPECT_EQ(0x21, info());
 	setPassive(false);
 	EXPECT_EQ(0x01, info());
+}
+
+TEST_F(NmdcExtensionTest, ACommandThatEndsTooEarlyIsHarmless) {
+	auto& h = openHub();
+	addUser("Bob", withTlsAndNat);
+	// ("$Lock" alone as the first line ended the program.)
+	const string lines[] = {
+		"$Lock EXTENDEDPROTOCOLABC Pk=hub", "$Hello Bob", "$Quit Nobody", "$MyINFO $ALL Bob words<x V:1,M:A,H:1/2/3,S:4>$ $LAN(T3)\x01$a@b$100$", "$Search Hub:Bob F?T?0?1?word",
+		"$Search 192.0.2.1:412 T?F?5?2?two$words", "$SR Bob dir\\file.txt\x05" "100 1/2\x05TTH:" + string(39, 'A') + " (192.0.2.1:411)", "$SR Bob dir 1/2\x05The hub (192.0.2.1:411)\x05Me", "$HubName The hub - with a topic",
+		"$Supports UserCommand NoGetINFO UserIP2 CCPM", "$UserCommand 1 3 menu\\item$<%[mynick]> !command&#124;", "$UserCommand 255 7", "$UserIP Bob 192.0.2.1$$Me 192.0.2.2$$", "$NickList Bob$$Me$$", "$OpList Bob$$",
+		"$To: Me From: Bob $<Bob> a word", "$FailOver 192.0.2.1:411,192.0.2.2", "$CCPM Bob unreachable", "$RevConnectToMe Bob Me P", "<Bob> a word", "<Bob> is kicking Me because: no", "a line of the hub"
+	};
+	for(const auto& line : lines) {
+		h.receiveCutOff(line);
+	}
+	h.emulateCommand("$HubName Still here");
+	EXPECT_EQ("Still", h.getHubName());
 }
 
 TEST_F(NmdcExtensionTest, MyInfoSaysWhatAUserSupports) {

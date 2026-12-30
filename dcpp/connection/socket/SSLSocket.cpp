@@ -43,25 +43,11 @@ constexpr uint64_t FIRST_ANSWER_TIMEOUT = 10000;
 }
 
 bool SSLSocket::isPrivateTransferSecure() const noexcept {
-	if(!ssl || !SSL_is_init_finished(ssl) || SSL_version(ssl) < TLS1_2_VERSION || SSL_session_reused(ssl) ||
-		SSL_get_early_data_status(ssl) == SSL_EARLY_DATA_ACCEPTED)
-		return false;
-
-	// TLS 1.2 testing compatibility keeps forward secrecy and authenticated
-	// encryption. Shared contexts also allow CBC for ordinary connections.
-	const auto cipher = SSL_get_current_cipher(ssl);
-	if(!cipher || !SSL_CIPHER_is_aead(cipher) ||
-		(SSL_version(ssl) == TLS1_2_VERSION && SSL_CIPHER_get_kx_nid(cipher) != NID_kx_ecdhe))
-		return false;
-
 	// Private chats and Private Send can be limited to key exchanges a quantum computer can't undo later.
-	if(SETTING(REQUIRE_PQ_PRIVATE) && !isPostQuantum())
-		return false;
+	const bool requirePostQuantum = SETTING(REQUIRE_PQ_PRIVATE);
 
-	auto certificate = SSL_get1_peer_certificate(ssl);
-	const bool present = certificate != nullptr;
-	X509_free(certificate);
-	return present;
+	Lock l(detailsCS);
+	return details.privateTransfer && (details.postQuantum || !requirePostQuantum);
 }
 
 SSLSocket::SSLSocket(CryptoManager::SSLContext context, bool allowUntrusted, const string& expKP, const string& hostName_) : SSLSocket(context, hostName_) {
@@ -130,6 +116,7 @@ bool SSLSocket::waitConnected(uint32_t millis) {
 		if(ret == 1) {
 			dcdebug("Connected to SSL server using %s as %s\n",
 				SSL_get_cipher(ssl), SSL_is_server(ssl) ? "server" : "client");
+			noteDetails();
 			return true;
 		}
 		bool ready;
@@ -243,6 +230,7 @@ bool SSLSocket::waitAccepted(uint32_t millis) {
 		int ret = SSL_accept(ssl);
 		if(ret == 1) {
 			dcdebug("Connected to SSL client using %s\n", SSL_get_cipher(ssl));
+			noteDetails();
 			return true;
 		}
 		if(!waitWant(ret, millis)) {
@@ -395,67 +383,77 @@ bool SSLSocket::hasPendingRead() {
 	return SSL_peek(ssl, &c, 1) > 0;
 }
 
+void SSLSocket::noteDetails() noexcept {
+	Details now;
+
+	const auto cipher = SSL_get_current_cipher(ssl);
+	now.cipherName = SSL_get_cipher_name(ssl);
+
+	const auto group = getKeyExchangeGroup();
+	now.postQuantum = SSL_version(ssl) >= TLS1_3_VERSION && CryptoManager::isPostQuantumGroup(group);
+
+	now.tlsInfo = SSL_get_version(ssl);
+	now.tlsInfo += ", " + now.cipherName;
+	if(!group.empty()) {
+		now.tlsInfo += ", " + group;
+		if(now.postQuantum)
+			now.tlsInfo += string(" (") + _("post-quantum") + ")";
+	}
+
+	const auto result = SSL_get_verify_result(ssl);
+	if(X509* cert = SSL_get_peer_certificate(ssl)) {
+		now.keyprint = ssl::X509_digest(cert, EVP_sha256());
+		now.trusted = result == X509_V_OK;
+
+		// TLS 1.2 testing compatibility keeps forward secrecy and authenticated
+		// encryption. Shared contexts also allow CBC for ordinary connections.
+		now.privateTransfer = SSL_version(ssl) >= TLS1_2_VERSION && !SSL_session_reused(ssl) &&
+			SSL_get_early_data_status(ssl) != SSL_EARLY_DATA_ACCEPTED && cipher && SSL_CIPHER_is_aead(cipher) &&
+			(SSL_version(ssl) != TLS1_2_VERSION || SSL_CIPHER_get_kx_nid(cipher) == NID_kx_ecdhe);
+
+		// An expired certificate only gets this far when its keyprint was pinned (CryptoManager::verify_callback), or
+		// untrusted peers are allowed; either way the verification result keeps the error.
+		if(result == X509_V_ERR_CERT_HAS_EXPIRED) {
+			tm expiry {};
+			const auto* end = X509_get0_notAfter(cert);
+			if(end && ASN1_TIME_to_tm(end, &expiry) == 1) {
+#ifdef _WIN32
+				const auto time = _mkgmtime(&expiry);
+#else
+				const auto time = timegm(&expiry);
+#endif
+				if(time != static_cast<time_t>(-1)) {
+					now.expired = time;
+				}
+			}
+		}
+		X509_free(cert);
+	}
+
+	Lock l(detailsCS);
+	details = std::move(now);
+}
+
 bool SSLSocket::isTrusted() const noexcept {
-	if(!ssl) {
-		return false;
-	}
-
-	if(SSL_get_verify_result(ssl) != X509_V_OK) {
-		return false;
-	}
-
-	X509* cert = SSL_get_peer_certificate(ssl);
-	if(!cert) {
-		return false;
-	}
-
-	X509_free(cert);
-
-	return true;
+	Lock l(detailsCS);
+	return details.trusted;
 }
 
 bool SSLSocket::getExpiredCertificate(time_t& notAfter) const noexcept {
-	// An expired certificate only gets this far when its keyprint was pinned (CryptoManager::verify_callback), or
-	// untrusted peers are allowed; either way the verification result keeps the error.
-	if(!ssl || SSL_get_verify_result(ssl) != X509_V_ERR_CERT_HAS_EXPIRED) {
+	Lock l(detailsCS);
+	if(!details.expired) {
 		return false;
 	}
-
-	X509* cert = SSL_get_peer_certificate(ssl);
-	if(!cert) {
-		return false;
-	}
-
-	tm expiry {};
-	const auto* end = X509_get0_notAfter(cert);
-	const bool parsed = end && ASN1_TIME_to_tm(end, &expiry) == 1;
-	X509_free(cert);
-	if(!parsed) {
-		return false;
-	}
-
-#ifdef _WIN32
-	const auto time = _mkgmtime(&expiry);
-#else
-	const auto time = timegm(&expiry);
-#endif
-	if(time == static_cast<time_t>(-1)) {
-		return false;
-	}
-	notAfter = time;
+	notAfter = *details.expired;
 	return true;
 }
 
 std::string SSLSocket::getCipherName() const noexcept {
-	if(!ssl)
-		return Util::emptyString;
-
-	return SSL_get_cipher_name(ssl);
+	Lock l(detailsCS);
+	return details.cipherName;
 }
 
 std::string SSLSocket::getKeyExchangeGroup() const noexcept {
-	if(!ssl || !SSL_is_init_finished(ssl))
-		return Util::emptyString;
 #if OPENSSL_VERSION_NUMBER >= 0x30200000L
 	// The function only reads, but is declared to take a non-const SSL.
 	const char* name = SSL_get0_group_name(const_cast<::SSL*>(static_cast<const ::SSL*>(ssl)));
@@ -466,37 +464,18 @@ std::string SSLSocket::getKeyExchangeGroup() const noexcept {
 }
 
 bool SSLSocket::isPostQuantum() const noexcept {
-	return ssl && SSL_version(ssl) >= TLS1_3_VERSION && CryptoManager::isPostQuantumGroup(getKeyExchangeGroup());
+	Lock l(detailsCS);
+	return details.postQuantum;
 }
 
 std::string SSLSocket::getTlsInfo() const noexcept {
-	if(!ssl || !SSL_is_init_finished(ssl))
-		return Util::emptyString;
-
-	string info = SSL_get_version(ssl);
-	info += ", ";
-	info += SSL_get_cipher_name(ssl);
-	const auto group = getKeyExchangeGroup();
-	if(!group.empty()) {
-		info += ", " + group;
-		if(isPostQuantum())
-			info += string(" (") + _("post-quantum") + ")";
-	}
-	return info;
+	Lock l(detailsCS);
+	return details.tlsInfo;
 }
 
 ByteVector SSLSocket::getKeyprint() const noexcept {
-	if(!ssl)
-		return ByteVector();
-	X509* x509 = SSL_get_peer_certificate(ssl);
-
-	if(!x509)
-		return ByteVector();
-
-	ByteVector res = ssl::X509_digest(x509, EVP_sha256());
-
-	X509_free(x509);
-	return res;
+	Lock l(detailsCS);
+	return details.keyprint;
 }
 
 bool SSLSocket::verifyKeyprint(const string& expKP, bool allowUntrusted) noexcept {
@@ -541,6 +520,7 @@ bool SSLSocket::verifyKeyprint(const string& expKP, bool allowUntrusted) noexcep
 
 	// KeyPrint is a strong indicator of trust
 	SSL_set_verify_result(ssl, err);
+	noteDetails();
 
 	return result;
 }
@@ -551,6 +531,10 @@ void SSLSocket::shutdown() noexcept {
 }
 
 void SSLSocket::close() noexcept {
+	{
+		Lock l(detailsCS);
+		details = Details();
+	}
 	if(ssl) {
 		ssl.reset();
 	}

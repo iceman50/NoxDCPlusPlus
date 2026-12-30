@@ -72,9 +72,9 @@ public:
 		reloadSettings(true);
 		// What connecting and the hub's $Hello do for our own identity.
 		setMyIdentity(Identity(ClientManager::getInstance()->getMe(), 0));
-		getUser(get(Nick));
+		getUser(get(HubSettings::Nick));
 		state = STATE_NORMAL;
-		ip = testHubIp;
+		connection.ip = testHubIp;
 		port = "411";
 	}
 

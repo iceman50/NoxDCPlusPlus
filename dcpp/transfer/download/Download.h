@@ -73,10 +73,14 @@ public:
 	 */
 	bool hasValidFileListSignature() const;
 
+	/** The most leaves of a Tiger tree that a peer may send. (The programs that are known send 512 at most.) */
+	static constexpr int64_t MAX_TREE_LEAVES = 1024 * 1024;
+
 	/**
 	 * Whether a peer may send a Tiger tree of treeBytes for a file of fileSize bytes. A tree holds
 	 * one leaf per block of at least 1 KiB, so anything larger can only exhaust memory: compressed
-	 * transfers can expand repeated leaves thousands of times.
+	 * transfers can expand repeated leaves thousands of times. The size of the file is only what
+	 * others claim, so there is a limit for the tree itself too.
 	 */
 	static bool isValidTreeSize(int64_t fileSize, int64_t treeBytes) noexcept;
 

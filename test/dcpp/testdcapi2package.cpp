@@ -521,7 +521,9 @@ TEST_F(Dcapi2Package, ManifestsThatBreakTheRulesAreRefused) {
 
 	// And each of them fixed is fine: the list above refuses for the reason it names and no other.
 	Options fine;
-	EXPECT_NO_THROW(PluginPackage::parseManifest(manifestText(fine), "fine.dcext2"));
+	const auto whole = manifestText(fine);
+	EXPECT_NO_THROW(PluginPackage::parseManifest(whole, "fine.dcext2"));
+	EXPECT_THROW(PluginPackage::parseManifest(whole.substr(0, whole.rfind("</")), "cut.dcext2"), Exception);
 }
 
 TEST_F(Dcapi2Package, TextsOfTheManifestAreCountedInCharactersAndTheBlanksAroundThemAreNotPartOfThem) {
@@ -1151,6 +1153,8 @@ TEST_F(Dcapi2Lifecycle, ARegistryThatIsNotWholeCostsNoFiles) {
 		{ "an identity that is no UUID", change("Uuid", "../../etc"), 0 },
 		{ "a version that is no version", change("Version", "1.0-beta"), 0 },
 		{ "a plugin that is listed twice", original.substr(0, end + 2) + original.substr(tag, end + 2 - tag) + original.substr(end + 2), 1 },
+		{ "a file that ends before the plugin", original.substr(0, tag + 20), 0 },
+		{ "a file that ends after the plugin", original.substr(0, end + 2), 1 },
 	};
 	for(const auto& item: cases) {
 		SCOPED_TRACE(item.what);

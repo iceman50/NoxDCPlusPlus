@@ -27,6 +27,11 @@ namespace dcpp {
 using std::function;
 using std::string;
 
+/** Call this between Util::initialize() and startup(). Finds a file of the profile that is there but cannot be opened, and says why
+in `reason`; empty when all is well. A program that starts all the same takes such a file for one that is missing: it goes on
+without what the file has, and writes over it at the next save. A file that another program has open gets some milliseconds. */
+string findUnreadable(string& reason, unsigned patience = 3000);
+
 void startup();
 // progressF reports cumulative loading progress (0..1), not a per-stage percentage.
 void load(function<void (const string&)> stepF, function<void (float)> progressF);

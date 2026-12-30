@@ -21,6 +21,7 @@
 
 #include <dcpp/core/io/File.h>
 #include <dcpp/core/timer/TimerManager.h>
+#include <dcpp/util/text/Text.h>
 
 namespace dcpp {
 
@@ -28,7 +29,10 @@ void LogManager::log(Area area, ParamMap& params) noexcept {
 	log(getPath(area, params), Util::formatParams(getSetting(area, FORMAT), params));
 }
 
-void LogManager::message(const string& msg, LogMessage::Severity severity, const string& area) noexcept {
+void LogManager::message(const string& text, LogMessage::Severity severity, const string& area) noexcept {
+	// (Many are kept, and nobody reads a line that is longer than this; what it is about can come from somebody else.)
+	const auto length = Text::fitting(text, MAX_MESSAGE);
+	const auto msg = length < text.size() ? text.substr(0, length) + "..." : text;
 	auto messageData = std::make_shared<LogMessage>(GET_TIME(), msg, severity, area);
 	if(SETTING(LOG_SYSTEM)) {
 		ParamMap params;

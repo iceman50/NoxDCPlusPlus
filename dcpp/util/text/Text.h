@@ -78,7 +78,11 @@ namespace Text {
 		return wideToUtf8(str, tmp);
 	}
 
-	int utf8ToWc(const char* str, wchar_t& c);
+	/** Reads the character at str, in a text with a null at its end, and returns how many bytes it has. Where
+	the bytes are no UTF-8 (a character without its beginning or its end, in more bytes than it needs, half a
+	surrogate pair, a number above U+10FFFF) c becomes U+FFFD and the result is minus the number of bytes to
+	go on by: at least one, and never the null. */
+	int utf8ToCodePoint(const char* str, char32_t& c) noexcept;
 	void wcToUtf8(wchar_t c, string& str);
 
 	string sanitizeUtf8(const string& str) noexcept;
@@ -102,6 +106,15 @@ namespace Text {
 	}
 
 	bool validateUtf8(const string& str) noexcept;
+
+	/** How much of the start of a text fits into so many bytes, with no character (in UTF-8) cut in two. */
+	inline size_t fitting(const string& str, size_t bytes) noexcept {
+		if(str.size() <= bytes)
+			return str.size();
+		while(bytes > 0 && (static_cast<uint8_t>(str[bytes]) & 0xC0) == 0x80)
+			--bytes;
+		return bytes;
+	}
 
 	/** True when the charset names UTF-8, either as "utf-8" or as Windows code page 65001
 	(for example "65001 (UTF-8)" from the favorite hub encoding list). */
@@ -168,8 +181,8 @@ namespace Text {
 		return fromUtf8(str, toCharset, tmp);
 	}
 
-	string toDOS(string tmp);
-	wstring toDOS(wstring tmp);
+	string toDOS(const string& text);
+	wstring toDOS(const wstring& text);
 
 	template<typename T, typename F>
 	inline void tokenize(const std::basic_string<T>& str, T token, F f) {

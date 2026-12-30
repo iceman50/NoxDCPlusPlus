@@ -24,6 +24,7 @@
 #include <dcpp/connection/http/HttpConnectionListener.h>
 #include <dcpp/core/types/GetSet.h>
 #include <dcpp/core/Speaker.h>
+#include <dcpp/core/thread/CriticalSection.h>
 #include <dcpp/util/Util.h>
 
 namespace dcpp {
@@ -70,9 +71,14 @@ public:
 	virtual int64_t getSize() const { return size; }
 	virtual int64_t getDone() const { return done; }
 	virtual double getSpeed() const { return speed; }
-	GETSET(string, url, Url);
+	/** The address; after a redirect the new one. (A copy: the thread of the transfer changes it while others look for the transfer
+	of an address.) */
+	string getUrl() const { Lock l(urlCS); return url; }
+	void setUrl(const string& value) { Lock l(urlCS); url = value; }
 
 private:
+	mutable CriticalSection urlCS;
+	string url;
 	string userAgent, mimeType, statusLine;
 	std::atomic<int> statusCode { 0 };
 	std::atomic<int64_t> size { -1 }, done { 0 };

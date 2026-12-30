@@ -39,6 +39,7 @@
 #include <dcpp/core/io/xml/SimpleXML.h>
 #include <dcpp/util/text/StringTokenizer.h>
 #include <dcpp/util/text/Text.h>
+#include <dcpp/core/timer/TimerManager.h>
 #include <dcpp/core/version.h>
 
 #ifndef _WIN32
@@ -71,6 +72,7 @@ time_t Util::awayTime;
 string Util::paths[Util::PATH_LAST];
 
 bool Util::localMode = true;
+StringList Util::unreadable;
 
 extern "C" void bz_internal_error(int errcode) {
 	dcdebug("bzip2 internal error: %d\n", errcode);
@@ -253,6 +255,55 @@ void Util::migrate(const string& file) {
 	File::renameFile(old, file);
 }
 
+bool Util::keepUnreadable(const string& file, const string& error) noexcept {
+	bool copied = false;
+	try {
+		if(File::getSize(file) <= 0) {
+			return false;
+		}
+		string text;
+		try {
+			const auto stamped = file + formatTime(".bad-%Y%m%d-%H%M%S", time(nullptr));
+			auto kept = stamped;
+			for(int n = 2; File::getSize(kept) != -1 && n < 100; ++n) {
+				kept = stamped + "-" + std::to_string(n);
+			}
+			File::copyFile(file, kept);
+			copied = true;
+			text = str(F_("%1% is damaged or cannot be read (%2%): some or all of what it had is missing. A copy of the file is kept as %3%") %
+				file % error % kept);
+		} catch(const Exception& e) {
+			text = str(F_("%1% is damaged or cannot be read (%2%): some or all of what it had is missing. No copy of it could be made: %3%") %
+				file % error % e.getError());
+		}
+		unreadable.push_back(text);
+		if(auto log = LogManager::getInstance()) {
+			log->message(text, LogMessage::SEV_ERROR, _("Settings"));
+		}
+	} catch(...) { }
+	return copied;
+}
+
+void Util::reportUnsaved(const string& file, const string& error) noexcept {
+	try {
+		static std::mutex mutex;
+		static std::map<string, std::pair<string, uint64_t>> reported;
+		{
+			std::lock_guard<std::mutex> l(mutex);
+			const auto now = GET_TICK();
+			auto& [reason, tick] = reported[file];
+			if(tick && reason == error && now - tick < 60 * 60 * 1000) {
+				return;
+			}
+			reason = error;
+			tick = std::max<uint64_t>(now, 1);
+		}
+		if(auto log = LogManager::getInstance()) {
+			log->message(str(F_("%1% could not be saved: %2%") % file % error), LogMessage::SEV_ERROR, _("Settings"));
+		}
+	} catch(...) { }
+}
+
 string Util::getLegacyProfilePath(bool local) {
 #ifdef _WIN32
 	const auto path = getKnownFolderPath(local ? localAppData : roamingAppData);
@@ -387,24 +438,30 @@ string Util::validateFileName(string tmp) {
 		i++;
 	}
 
-	// Remove the .\ that doesn't serve any purpose
-	i = 0;
-	while( (i = tmp.find("\\.\\", i)) != string::npos) {
-		tmp.erase(i+1, 2);
-	}
-	i = 0;
-	while( (i = tmp.find("/./", i)) != string::npos) {
-		tmp.erase(i+1, 2);
+	for(const char separator: { '\\', '/' }) {
+		// Remove the .\ that doesn't serve any purpose
+		string kept;
+		kept.reserve(tmp.size());
+		for(i = 0; i < tmp.size(); ++i) {
+			if(tmp[i] == '.' && i + 1 < tmp.size() && tmp[i + 1] == separator && !kept.empty() && kept.back() == separator) {
+				++i;
+			} else {
+				kept += tmp[i];
+			}
+		}
+		tmp = std::move(kept);
 	}
 
-	// Remove any double \\ that are not at the beginning of the path...
-	i = 1;
-	while( (i = tmp.find("\\\\", i)) != string::npos) {
-		tmp.erase(i+1, 1);
-	}
-	i = 1;
-	while( (i = tmp.find("//", i)) != string::npos) {
-		tmp.erase(i+1, 1);
+	for(const char separator: { '\\', '/' }) {
+		// Remove any double \\ that are not at the beginning of the path...
+		string kept;
+		kept.reserve(tmp.size());
+		for(const auto c: tmp) {
+			if(c != separator || kept.size() < 2 || kept.back() != separator) {
+				kept += c;
+			}
+		}
+		tmp = std::move(kept);
 	}
 
 	// And last, but not least, the infamous ..\! ...
@@ -465,16 +522,13 @@ string Util::addBrackets(const string& s) {
 }
 
 void Util::sanitizeUrl(string& url) {
-	auto trimChar = [](unsigned char c) {
-		return std::isspace(c) || c == '<' || c == '>' || c == '"';
-	};
-
-	auto first = std::find_if_not(url.begin(), url.end(), trimChar);
-	auto last = std::find_if_not(url.rbegin(), url.rend(), trimChar).base();
-	if(first >= last) {
+	// (isspace() asks the locale, which may take the last byte of a letter such as U+00E0 for a space; the rest is no text any more.)
+	static const char around[] = " \t\r\n\f\v<>\"";
+	const auto first = url.find_first_not_of(around);
+	if(first == string::npos) {
 		url.clear();
 	} else {
-		url.assign(first, last);
+		url = url.substr(first, url.find_last_not_of(around) - first + 1);
 	}
 }
 
@@ -886,7 +940,6 @@ vector<Util::AddressInfo> Util::getIpAddresses(bool v6) {
 		auto adapterInfo = (PIP_ADAPTER_ADDRESSES) HeapAlloc(GetProcessHeap(), HEAP_GENERATE_EXCEPTIONS | HEAP_ZERO_MEMORY, len);
 
 		ULONG ret = GetAdaptersAddresses(v6 ? AF_INET6 : AF_INET, GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST, NULL, adapterInfo, &len);
-		bool freeObject = true;
 
 		if (ret == ERROR_SUCCESS) {
 			for (PIP_ADAPTER_ADDRESSES pAdapterInfo = adapterInfo; pAdapterInfo; pAdapterInfo = pAdapterInfo->Next) {
@@ -899,14 +952,11 @@ vector<Util::AddressInfo> Util::getIpAddresses(bool v6) {
 						getnameinfo(ua->Address.lpSockaddr, ua->Address.iSockaddrLength, buf, sizeof(buf), NULL, 0, NI_NUMERICHOST);
 						adapterData.emplace_back(Text::fromT(tstring(pAdapterInfo->FriendlyName)), buf, ua->OnLinkPrefixLength);
 					}
-					freeObject = false;
 				}
 			}
 		}
 
-		if (freeObject) {
-			HeapFree(GetProcessHeap(), 0, adapterInfo);
-		}
+		HeapFree(GetProcessHeap(), 0, adapterInfo);
 
 		if (ret != ERROR_BUFFER_OVERFLOW) {
 			break;
@@ -938,45 +988,34 @@ vector<Util::AddressInfo> Util::getIpAddresses(bool v6) {
 	return adapterData;
 }
 
-typedef const uint8_t* ccp;
-static wchar_t utf8ToLC(ccp& str) {
-	wchar_t c = 0;
-	if(str[0] & 0x80) {
-		if(str[0] & 0x40) {
-			if(str[0] & 0x20) {
-				if(str[1] == 0 || str[2] == 0 ||
-					!((((unsigned char)str[1]) & ~0x3f) == 0x80) ||
-					!((((unsigned char)str[2]) & ~0x3f) == 0x80))
-				{
-					str++;
-					return 0;
-				}
-				c = ((wchar_t)(unsigned char)str[0] & 0xf) << 12 |
-					((wchar_t)(unsigned char)str[1] & 0x3f) << 6 |
-					((wchar_t)(unsigned char)str[2] & 0x3f);
-				str += 3;
-			} else {
-				if(str[1] == 0 ||
-					!((((unsigned char)str[1]) & ~0x3f) == 0x80))
-				{
-					str++;
-					return 0;
-				}
-				c = ((wchar_t)(unsigned char)str[0] & 0x1f) << 6 |
-					((wchar_t)(unsigned char)str[1] & 0x3f);
-				str += 2;
-			}
-		} else {
-			str++;
-			return 0;
-		}
-	} else {
-		wchar_t c = Text::asciiToLower((char)str[0]);
-		str++;
-		return c;
-	}
+namespace {
+// Text::toLower maps ASCII as A-Z -> a-z and leaves other ASCII as is, in every locale (CharLowerW
+// maps I to i even for Turkish), so ASCII characters - nearly every byte of most names - are
+// compared without decoding them and without a CharLowerW call each. Share trees order and look
+// up millions of names this way.
+inline bool isAscii(char c) {
+	return static_cast<unsigned char>(c) < 0x80;
+}
 
-	return Text::toLower(c);
+inline char32_t asciiLower(char c) {
+	return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : static_cast<unsigned char>(c);
+}
+
+/** The character at str in lower case; str moves on to the next one, so it must not be at the end of the text yet.
+A byte that is no UTF-8 gets a number that no character has: it equals only the same byte. */
+inline char32_t nextLower(const char*& str) {
+	if(isAscii(*str)) {
+		return asciiLower(*str++);
+	}
+	char32_t c;
+	const int bytes = Text::utf8ToCodePoint(str, c);
+	if(bytes < 0) {
+		return 0x110000 + static_cast<unsigned char>(*str++);
+	}
+	str += bytes;
+	// CharLowerW knows characters of one UTF-16 unit; the ones beyond have hardly any case.
+	return sizeof(wchar_t) == 2 && c > 0xffff ? c : static_cast<char32_t>(Text::toLower(static_cast<wchar_t>(c)));
+}
 }
 
 string Util::toString(const StringList& lst) {
@@ -998,24 +1037,25 @@ string::size_type Util::findSubString(const string& aString, const string& aSubS
 		return 0;
 
 	// Hm, should start measure in characters or in bytes? bytes for now...
-	const uint8_t* tx = (const uint8_t*)aString.c_str() + start;
-	const uint8_t* px = (const uint8_t*)aSubString.c_str();
+	const char* text = aString.c_str() + start;
+	const char* const textEnd = aString.c_str() + aString.length();
+	const char* const end = textEnd - aSubString.length() + 1;
 
-	const uint8_t* end = tx + aString.length() - start - aSubString.length() + 1;
+	const char* pattern = aSubString.c_str();
+	const char* const patternEnd = pattern + aSubString.length();
+	const auto first = nextLower(pattern);
 
-	wchar_t wp = utf8ToLC(px);
-
-	while(tx < end) {
-		const uint8_t* otx = tx;
-		if(wp == utf8ToLC(tx)) {
-			const uint8_t* px2 = px;
-			const uint8_t* tx2 = tx;
-
+	while(text < end) {
+		const char* const found = text;
+		if(nextLower(text) == first) {
+			// The same characters can have more bytes in the text than in the pattern: either may end first.
+			const char* t = text;
+			const char* p = pattern;
 			for(;;) {
-				if(*px2 == 0)
-					return otx - (uint8_t*)aString.c_str();
+				if(p == patternEnd)
+					return found - aString.c_str();
 
-				if(utf8ToLC(px2) != utf8ToLC(tx2))
+				if(t == textEnd || nextLower(t) != nextLower(p))
 					break;
 			}
 		}
@@ -1055,77 +1095,28 @@ wstring::size_type Util::findSubString(const wstring& aString, const wstring& aS
 	return static_cast<wstring::size_type>(wstring::npos);
 }
 
-namespace {
-// Text::toLower maps ASCII as A-Z -> a-z and leaves other ASCII as is, in every locale (CharLowerW
-// maps I to i even for Turkish), so ASCII characters - nearly every byte of most names - are
-// compared without decoding them and without a CharLowerW call each. Share trees order and look
-// up millions of names this way.
-inline bool isAscii(char c) {
-	return static_cast<unsigned char>(c) < 0x80;
-}
-
-inline int asciiLower(char c) {
-	return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : static_cast<unsigned char>(c);
-}
-}
+// These go on only while both texts do, and the shorter one comes first. A comparison of the characters alone
+// cannot tell that a text has ended: one that is broken, or that weighs nothing, can equal the null there.
 
 int Util::stricmp(const char* a, const char* b) {
-	wchar_t ca = 0, cb = 0;
-	while(*a) {
-		if(isAscii(*a) && isAscii(*b)) {
-			const int la = asciiLower(*a), lb = asciiLower(*b);
-			if(la != lb) {
-				return la - lb;
-			}
-			++a;
-			++b;
-			continue;
-		}
-		ca = cb = 0;
-		int na = Text::utf8ToWc(a, ca);
-		int nb = Text::utf8ToWc(b, cb);
-		ca = Text::toLower(ca);
-		cb = Text::toLower(cb);
+	while(*a && *b) {
+		const auto ca = nextLower(a), cb = nextLower(b);
 		if(ca != cb) {
-			return (int)ca - (int)cb;
+			return ca < cb ? -1 : 1;
 		}
-		a += abs(na);
-		b += abs(nb);
 	}
-	ca = cb = 0;
-	Text::utf8ToWc(a, ca);
-	Text::utf8ToWc(b, cb);
-	return (int)Text::toLower(ca) - (int)Text::toLower(cb);
+	return *a ? 1 : *b ? -1 : 0;
 }
 
 int Util::strnicmp(const char* a, const char* b, size_t n) {
-	const char* end = a + n;
-	wchar_t ca = 0, cb = 0;
-	while(*a && a < end) {
-		if(isAscii(*a) && isAscii(*b)) {
-			const int la = asciiLower(*a), lb = asciiLower(*b);
-			if(la != lb) {
-				return la - lb;
-			}
-			++a;
-			++b;
-			continue;
-		}
-		ca = cb = 0;
-		int na = Text::utf8ToWc(a, ca);
-		int nb = Text::utf8ToWc(b, cb);
-		ca = Text::toLower(ca);
-		cb = Text::toLower(cb);
+	const char* const end = a + n;
+	while(a < end && *a && *b) {
+		const auto ca = nextLower(a), cb = nextLower(b);
 		if(ca != cb) {
-			return (int)ca - (int)cb;
+			return ca < cb ? -1 : 1;
 		}
-		a += abs(na);
-		b += abs(nb);
 	}
-	ca = cb = 0;
-	Text::utf8ToWc(a, ca);
-	Text::utf8ToWc(b, cb);
-	return (a >= end) ? 0 : ((int)Text::toLower(ca) - (int)Text::toLower(cb));
+	return a >= end ? 0 : *a ? 1 : *b ? -1 : 0;
 }
 
 int compare(const std::string& a, const std::string& b) {
@@ -1136,22 +1127,32 @@ int compare(const std::wstring& a, const std::wstring& b) {
 }
 int compare(const char* a, const char* b) {
 	// compare wide chars because the locale is usually not *.utf8 (never on Win)
-	wchar_t ca[2] = { 0 }, cb[2] = { 0 };
-	while(*a) {
-		ca[0] = cb[0] = 0;
-		int na = Text::utf8ToWc(a, ca[0]);
-		int nb = Text::utf8ToWc(b, cb[0]);
+	const auto next = [](const char*& str, wchar_t* wide) {
+		char32_t c;
+		str += abs(Text::utf8ToCodePoint(str, c));
+		if(sizeof(wchar_t) == 2 && c > 0xffff) {
+			*wide++ = static_cast<wchar_t>(0xd800 + ((c - 0x10000) >> 10));
+			c = 0xdc00 + ((c - 0x10000) & 0x3ff);
+		}
+		*wide++ = static_cast<wchar_t>(c);
+		*wide = 0;
+	};
+
+	wchar_t ca[3], cb[3];
+	while(*a && *b) {
+		if(*a == *b && isAscii(*a)) {
+			++a;
+			++b;
+			continue;
+		}
+		next(a, ca);
+		next(b, cb);
 		auto comp = compare(const_cast<const wchar_t*>(ca), const_cast<const wchar_t*>(cb));
 		if(comp) {
 			return comp;
 		}
-		a += abs(na);
-		b += abs(nb);
 	}
-	ca[0] = cb[0] = 0;
-	Text::utf8ToWc(a, ca[0]);
-	Text::utf8ToWc(b, cb[0]);
-	return compare(const_cast<const wchar_t*>(ca), const_cast<const wchar_t*>(cb));
+	return *a ? 1 : *b ? -1 : 0;
 }
 int compare(const wchar_t* a, const wchar_t* b) {
 	return wcscoll(a, b);
@@ -1183,35 +1184,34 @@ string Util::cssFont(const string& font) {
 
 string Util::encodeURI(const string& aString, bool reverse) {
 	// reference: rfc2396
-	string tmp = aString;
+	string ret;
+	ret.reserve(aString.size());
 	if(reverse) {
-		string::size_type idx;
-		for(idx = 0; idx < tmp.length(); ++idx) {
-			if(tmp.length() > idx + 2 && tmp[idx] == '%' && isxdigit(tmp[idx+1]) && isxdigit(tmp[idx+2])) {
-				tmp[idx] = fromHexEscape(tmp.substr(idx+1,2));
-				tmp.erase(idx+1, 2);
+		for(string::size_type idx = 0; idx < aString.length(); ++idx) {
+			if(aString.length() > idx + 2 && aString[idx] == '%' && isxdigit(static_cast<unsigned char>(aString[idx+1])) &&
+				isxdigit(static_cast<unsigned char>(aString[idx+2])))
+			{
+				ret += fromHexEscape(aString.substr(idx+1,2));
+				idx += 2;
 			} else { // reference: rfc1630, magnet-uri draft
-				if(tmp[idx] == '+')
-					tmp[idx] = ' ';
+				ret += aString[idx] == '+' ? ' ' : aString[idx];
 			}
 		}
 	} else {
 		const string disallowed = ";/?:@&=+$," // reserved
 								  "<>#%\" "    // delimiters
 								  "{}|\\^[]`"; // unwise
-		string::size_type idx, loc;
-		for(idx = 0; idx < tmp.length(); ++idx) {
-			if(tmp[idx] == ' ') {
-				tmp[idx] = '+';
+		for(const auto c: aString) {
+			if(c == ' ') {
+				ret += '+';
+			} else if(c <= 0x1F || c >= 0x7f || disallowed.find(c) != string::npos) {
+				ret += toHexEscape(c);
 			} else {
-				if(tmp[idx] <= 0x1F || tmp[idx] >= 0x7f || (loc = disallowed.find_first_of(tmp[idx])) != string::npos) {
-					tmp.replace(idx, 1, toHexEscape(tmp[idx]));
-					idx+=2;
-				}
+				ret += c;
 			}
 		}
 	}
-	return tmp;
+	return ret;
 }
 
 /**
@@ -1223,22 +1223,21 @@ string Util::encodeURI(const string& aString, bool reverse) {
  * it is removed from the string completely...
  */
 string Util::formatParams(const string& msg, const ParamMap& params, FilterF filter) {
-	string result = msg;
+	string result;
 
 	string::size_type i, j, k;
 	i = 0;
-	while (( j = result.find("%[", i)) != string::npos) {
-		if( (result.size() < j + 2) || ((k = result.find(']', j + 2)) == string::npos) ) {
+	while (( j = msg.find("%[", i)) != string::npos) {
+		if( (msg.size() < j + 2) || ((k = msg.find(']', j + 2)) == string::npos) ) {
 			break;
 		}
 
-		auto param = params.find(result.substr(j + 2, k - j - 2));
+		result.append(msg, i, j - i);
+		i = k + 1;
 
-		if(param == params.end()) {
-			result.erase(j, k - j + 1);
-			i = j;
+		auto param = params.find(msg.substr(j + 2, k - j - 2));
 
-		} else {
+		if(param != params.end()) {
 			auto replacementIt = std::get_if<string>(&param->second);
 			auto replacement = replacementIt ? *replacementIt : std::get<std::function<string ()>>(param->second)();
 
@@ -1249,10 +1248,10 @@ string Util::formatParams(const string& msg, const ParamMap& params, FilterF fil
 				replacement = filter(replacement);
 			}
 
-			result.replace(j, k - j + 1, replacement);
-			i = j + replacement.size();
+			result += replacement;
 		}
 	}
+	result.append(msg, i);
 
 	std::replace(result.begin(), result.end(), '\0', '_');
 	result = formatTime(result, time(NULL));
@@ -1262,8 +1261,8 @@ string Util::formatParams(const string& msg, const ParamMap& params, FilterF fil
 
 string Util::formatTime(const string &msg, const time_t t) {
 	if(!msg.empty()) {
-		tm* loc = localtime(&t);
-		if(!loc) {
+		tm loc {};
+		if(!localTime(t, loc)) {
 			return Util::emptyString;
 		}
 
@@ -1273,7 +1272,7 @@ string Util::formatTime(const string &msg, const time_t t) {
 
 		errno = 0;
 
-		buf.resize(strftime(&buf[0], bufsize-1, msg.c_str(), loc));
+		buf.resize(strftime(&buf[0], bufsize-1, msg.c_str(), &loc));
 
 		while(buf.empty()) {
 			if(errno == EINVAL || bufsize >= maxBufsize)
@@ -1281,7 +1280,7 @@ string Util::formatTime(const string &msg, const time_t t) {
 
 			bufsize+=64;
 			buf.resize(bufsize);
-			buf.resize(strftime(&buf[0], bufsize-1, msg.c_str(), loc));
+			buf.resize(strftime(&buf[0], bufsize-1, msg.c_str(), &loc));
 		}
 
 #ifdef _WIN32
@@ -1300,15 +1299,29 @@ uint32_t Util::rand(uint32_t low, uint32_t high) {
 	return dist(mt);
 }
 
+bool Util::localTime(time_t t, tm& result) noexcept {
+#ifdef _WIN32
+	// The C library of Windows knows the years 1970 to 3000, and one of its versions ends the program when asked for others.
+	return t >= 0 && t <= 32535215999LL && localtime_s(&result, &t) == 0;
+#else
+	return localtime_r(&t, &result) != nullptr;
+#endif
+}
+
 string Util::getShortTimeString(time_t t) {
-	char buf[255];
-	tm* _tm = localtime(&t);
-	if(_tm == NULL) {
-		strcpy(buf, "xx:xx");
-	} else {
-		strftime(buf, 254, SETTING(TIME_STAMPS_FORMAT).c_str(), _tm);
+	tm local {};
+	if(!localTime(t, local)) {
+		return "xx:xx";
 	}
-	return Text::toUtf8(buf);
+	// When the text does not fit, strftime returns 0, and what it has left in the buffer has no end.
+	char buf[255];
+	const string text(buf, strftime(buf, sizeof(buf), SETTING(TIME_STAMPS_FORMAT).c_str(), &local));
+#ifdef _WIN32
+	if(Text::validateUtf8(text)) {
+		return text;
+	}
+#endif
+	return Text::toUtf8(text);
 }
 
 string Util::getTimeString() {
@@ -1323,14 +1336,12 @@ string Util::getTimeString(time_t _tt) {
 }
 
 string Util::getTimeString(time_t _tt, const string& formatting) {
-	char buf[254];
-	tm* _tm = localtime(&_tt);
-	if(_tm == NULL) {
-		strcpy(buf, "xx:xx:xx");
-	} else {
-		strftime(buf, 254, formatting.c_str(), _tm);
+	tm local {};
+	if(!localTime(_tt, local)) {
+		return "xx:xx:xx";
 	}
-	return buf;
+	char buf[254];
+	return string(buf, strftime(buf, sizeof(buf), formatting.c_str(), &local));
 }
 
 string Util::toAdcFile(const string& file) {
@@ -1478,20 +1489,7 @@ size_t noCaseStringHash::operator()(const string& s) const {
 	size_t x = 0;
 	auto end = s.data() + s.size();
 	for(auto str = s.data(); str < end; ) {
-		if(isAscii(*str)) {
-			x = x * 32 - x + static_cast<size_t>(asciiLower(*str));
-			++str;
-			continue;
-		}
-		wchar_t c = 0;
-		int n = Text::utf8ToWc(str, c);
-		if(n < 0) {
-			x = x * 32 - x + '_';
-			str += abs(n);
-		} else {
-			x = x * 32 - x + static_cast<size_t>(Text::toLower(c));
-			str += n;
-		}
+		x = x * 32 - x + nextLower(str);
 	}
 	return x;
 }

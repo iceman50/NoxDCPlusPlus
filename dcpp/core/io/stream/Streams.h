@@ -188,7 +188,7 @@ class BufferedOutputStream : public OutputStream {
 public:
 	using OutputStream::write;
 
-	BufferedOutputStream(OutputStream* aStream, size_t aBufSize = SETTING(BUFFER_SIZE) * 1024) : s(aStream), pos(0), buf(aBufSize) { }
+	BufferedOutputStream(OutputStream* aStream, size_t aBufSize = defaultSize()) : s(aStream), pos(0), buf(aBufSize) { }
 	virtual ~BufferedOutputStream() {
 		try {
 			// We must do this in order not to lose bytes when a download
@@ -230,6 +230,9 @@ public:
 		return l2;
 	}
 private:
+	/** What the settings say, in KiB there, as far as that is a size that a buffer can have. */
+	static size_t defaultSize() { return static_cast<size_t>(std::clamp(SETTING(BUFFER_SIZE), 0, 64 * 1024)) * 1024; }
+
 	OutputStream* s;
 	size_t pos;
 	ByteVector buf;

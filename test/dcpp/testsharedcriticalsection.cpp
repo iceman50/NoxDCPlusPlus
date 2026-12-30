@@ -10,6 +10,7 @@
 #include <thread>
 
 #include <dcpp/core/thread/SharedCriticalSection.h>
+#include <dcpp/core/thread/Thread.h>
 
 using namespace dcpp;
 using namespace std::chrono_literals;
@@ -200,3 +201,39 @@ TEST(SharedCriticalSectionTest, separate_locks_are_tracked_separately) {
 	ASSERT_TRUE(ready(writer));
 	EXPECT_TRUE(writer.get());
 }
+
+#ifdef _WIN32
+TEST(SharedCriticalSectionTest, threads_that_took_it_leave_no_handles_behind) {
+	// Every connection has a thread of its own (a dcpp::Thread) that takes the lock of the share.
+	struct Connection : Thread {
+		explicit Connection(SharedCriticalSection& cs) : cs(cs) { }
+		int run() override {
+			{ RLock l(cs); }
+			WLock l(cs);
+			owned = cs.ownedByThisThread();
+			return 0;
+		}
+		SharedCriticalSection& cs;
+		bool owned = false;
+	};
+	const auto handles = [] {
+		DWORD count = 0;
+		::GetProcessHandleCount(::GetCurrentProcess(), &count);
+		return static_cast<int>(count);
+	};
+
+	SharedCriticalSection cs;
+	const auto connect = [&cs](int times) {
+		for(int i = 0; i < times; ++i) {
+			Connection connection(cs);
+			connection.start();
+			connection.join();
+			ASSERT_TRUE(connection.owned);
+		}
+	};
+	connect(1);	// what the first one needs once and for all
+	const auto before = handles();
+	connect(100);
+	EXPECT_LT(handles(), before + 20);
+}
+#endif

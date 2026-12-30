@@ -98,6 +98,9 @@ public:
 
 	static void copyFile(const string& src, const string& target);
 	static void renameFile(const string& source, const string& target);
+	/** Put a file in the place of another (if there is one) in one step: whatever ends the program or the computer, there is
+	 * either the old file or the new one. (The new one has to be flushed: its name may be on the disk before its data is.) */
+	static void replaceFile(const string& source, const string& target);
 	static void deleteFile(const string& aFileName) noexcept;
 
 	static int64_t getSize(const string& aFileName) noexcept;

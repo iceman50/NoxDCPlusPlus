@@ -259,13 +259,14 @@ TEST(FileReaderTest, fills_requested_blocks_across_short_operating_system_reads)
 		actual.append(static_cast<const char*>(data), size);
 		return true;
 	});
+	input.close();
+	File::deleteFile(path);
 
 	EXPECT_EQ(expected.size(), bytes);
 	EXPECT_EQ(expected, actual);
 	ASSERT_EQ(2U, chunks.size());
 	EXPECT_EQ(blockSize, chunks[0]);
 	EXPECT_EQ(37U, chunks[1]);
-	File::deleteFile(path);
 }
 
 TEST(FileReaderTest, stops_callbacks_immediately_after_cancellation) {

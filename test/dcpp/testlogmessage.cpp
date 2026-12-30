@@ -50,3 +50,13 @@ TEST_F(LogManagerHistoryTest, retains_and_trims_the_configured_number_of_message
 	ASSERT_EQ(size_t(2), messages.size());
 	EXPECT_EQ("3", messages.front()->getText());
 }
+
+TEST_F(LogManagerHistoryTest, a_message_has_an_end)
+{
+	const string longest(LogManager::MAX_MESSAGE, 'a');
+	LogManager::getInstance()->message(longest, LogMessage::SEV_INFO, "Test");
+	EXPECT_EQ(longest, LogManager::getInstance()->getLastLogs().back()->getText());
+	// (No letter is cut in two.)
+	LogManager::getInstance()->message(longest.substr(1) + "\xC3\xA9" + longest, LogMessage::SEV_INFO, "Test");
+	EXPECT_EQ(longest.substr(1) + "...", LogManager::getInstance()->getLastLogs().back()->getText());
+}

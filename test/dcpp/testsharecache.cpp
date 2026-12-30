@@ -391,6 +391,31 @@ TEST_F(ShareCacheTest, preserves_merged_shares_search_and_protocol_lookups) {
 	EXPECT_TRUE(std::any_of(results.begin(), results.end(), [](const SearchResultPtr& result) {
 		return result->getFile() == "Virtual\\Other\\other.bin";
 	}));
+
+	// Each word is compared with each name in the share, so that a search with hundreds of them is not answered.
+	const auto found = [](size_t words, bool adc) {
+		string nmdc;
+		StringList params;
+		for(size_t i = 0; i < words; ++i) {
+			nmdc += "other$";
+			params.push_back("ANother");
+		}
+		auto* share = ShareManager::getInstance();
+		return !(adc ? share->search(params, 10) : share->search(nmdc, SearchManager::SIZE_DONTCARE, 0, SearchManager::TYPE_ANY, 10)).empty();
+	};
+	for(const bool adc: { false, true }) {
+		EXPECT_TRUE(found(100, adc));
+		EXPECT_FALSE(found(101, adc));
+		EXPECT_FALSE(found(200000, adc));
+	}
+	StringList types { "ANother" };
+	for(int i = 0; i < 999; ++i) {
+		types.push_back("EXa" + std::to_string(i));
+	}
+	types.push_back("EXbin");
+	EXPECT_FALSE(ShareManager::getInstance()->search(types, 10).empty());
+	types.push_back("EXbin");
+	EXPECT_TRUE(ShareManager::getInstance()->search(types, 10).empty());
 }
 
 TEST_F(ShareCacheTest, full_refresh_saves_cache_snapshot_for_refresh_command_path) {

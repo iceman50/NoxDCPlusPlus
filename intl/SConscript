@@ -14,7 +14,8 @@ if "gcc" in env["TOOLS"]:
 empty_str = '"\\"\\""'
 env.Append(
     CPPDEFINES=[
-        "LOCALEDIR=" + empty_str,
+        # (See modern/SConscript.)
+        "LOCALEDIR=" + '"\\"C:/Windows/System32/noxdcpp\\""',
         "LOCALE_ALIAS_PATH=" + empty_str,
         "INSTALLDIR=" + empty_str,
         "LIBDIR=" + empty_str,

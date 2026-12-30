@@ -86,13 +86,7 @@ SearchManager::SearchManager() :
 }
 
 SearchManager::~SearchManager() {
-	if(socket.get()) {
-		stop = true;
-		socket->disconnect();
-#ifdef _WIN32
-		join();
-#endif
-	}
+	disconnect();
 
 	TimerManager::getInstance()->removeListener(this); 
 	searchKeys.clear();
@@ -126,6 +120,16 @@ bool SearchManager::search(StringList& who, const string& aName, int64_t aSize /
 	return true;
 }
 
+string SearchManager::getPort() const {
+	Lock l(portCS);
+	return port;
+}
+
+void SearchManager::setPort(string value) {
+	Lock l(portCS);
+	port = move(value);
+}
+
 void SearchManager::listen() {
 	disconnect();
 
@@ -133,7 +137,7 @@ void SearchManager::listen() {
 		socket.reset(new Socket(Socket::TYPE_UDP));
 		socket->setLocalIp4(CONNSETTING(BIND_ADDRESS));
 		socket->setLocalIp6(CONNSETTING(BIND_ADDRESS6));
-		port = socket->listen(std::to_string(CONNSETTING(UDP_PORT)));
+		setPort(socket->listen(std::to_string(CONNSETTING(UDP_PORT))));
 		start();
 	} catch(...) {
 		socket.reset();
@@ -144,9 +148,9 @@ void SearchManager::listen() {
 void SearchManager::disconnect() noexcept {
 	if(socket.get()) {
 		stop = true;
-		socket->disconnect();
-		port.clear();
+		setPort(Util::emptyString);
 
+		// (The thread notices it within POLL_TIMEOUT; closing the socket that it is using could give it one of somebody else.)
 		join();
 
 		socket.reset();
@@ -154,6 +158,8 @@ void SearchManager::disconnect() noexcept {
 		stop = false;
 	}
 }
+
+static const uint32_t POLL_TIMEOUT = 250;
 
 #define BUFSIZE 8192
 bool SearchManager::allowPacket(const string& remoteIp, uint64_t now) noexcept {
@@ -200,7 +206,7 @@ int SearchManager::run() {
 
 	while(!stop) {
 		try {
-			if(!socket->wait(400, true, false).first) {
+			if(!socket->wait(POLL_TIMEOUT, true, false).first) {
 				continue;
 			}
 
@@ -243,7 +249,7 @@ int SearchManager::run() {
 		while(!stop) {
 			try {
 				socket->disconnect();
-				port = socket->listen(std::to_string(CONNSETTING(UDP_PORT)));
+				setPort(socket->listen(std::to_string(CONNSETTING(UDP_PORT))));
 				if(failed) {
 					LogManager::getInstance()->message(_("Search enabled again"), LogMessage::SEV_INFO, _("Connectivity"));
 					failed = false;

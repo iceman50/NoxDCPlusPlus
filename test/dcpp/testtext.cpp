@@ -1,8 +1,13 @@
 // Copyright (C) 2026 iceman50
 #include "testbase.h"
 
+#include <dcpp/hash/value/Encoder.h>
 #include <dcpp/util/text/Text.h>
 #include <dcpp/util/Util.h>
+
+#include <algorithm>
+#include <cstring>
+#include <locale.h>
 
 #ifndef _WIN32
 #include <langinfo.h>
@@ -33,6 +38,68 @@ TEST(testtext, test_trim_without_system_locale)
 	std::wstring wide = L" \t\r\nvalue\f\v ";
 	Util::trim(wide);
 	ASSERT_EQ(L"value", wide);
+}
+
+TEST(testtext, a_character_has_one_valid_form)
+{
+	const struct { const char* text; char32_t character; } valid[] = {
+		{ "", 0 }, { "/", '/' }, { "\x7f", 0x7f }, { "\xc2\x80", 0x80 }, { "\xdf\xbf", 0x7ff }, { "\xe0\xa0\x80", 0x800 },
+		{ "\xed\x9f\xbf", 0xd7ff }, { "\xee\x80\x80", 0xe000 }, { "\xef\xbf\xbd", 0xfffd }, { "\xef\xbf\xbf", 0xffff },
+		{ "\xf0\x90\x80\x80", 0x10000 }, { "\xf4\x8f\xbf\xbf", 0x10ffff },
+		// The lower 16 bits alone would be those of a surrogate or a null.
+		{ "\xf0\x9d\xa0\x80", 0x1d800 }, { "\xf0\xad\xbf\xbf", 0x2dfff }, { "\xf0\xa0\x80\x80", 0x20000 }
+	};
+	for(auto& i: valid) {
+		char32_t c = 1;
+		EXPECT_EQ(std::max<int>(1, strlen(i.text)), Text::utf8ToCodePoint(i.text, c)) << i.character;
+		EXPECT_EQ(static_cast<uint32_t>(i.character), static_cast<uint32_t>(c));
+		EXPECT_TRUE(Text::validateUtf8(i.text)) << i.character;
+	}
+
+	const struct { const char* text; int bytes; } invalid[] = {
+		// In more bytes than they need: null, "/", "\\", ".", U+007F, U+07FF, U+FFFF.
+		{ "\xc0\x80", 2 }, { "\xc0\xaf", 2 }, { "\xc1\x9c", 2 }, { "\xc0\xae", 2 }, { "\xe0\x80\xaf", 3 }, { "\xf0\x80\x80\xaf", 4 },
+		{ "\xc1\xbf", 2 }, { "\xe0\x9f\xbf", 3 }, { "\xf0\x8f\xbf\xbf", 4 },
+		// Halves of surrogate pairs, numbers that are too large.
+		{ "\xed\xa0\x80", 3 }, { "\xed\xbf\xbf", 3 }, { "\xf4\x90\x80\x80", 4 }, { "\xf7\xbf\xbf\xbf", 4 }, { "\xf8\x88\x80\x80\x80", 1 }, { "\xff", 1 },
+		// Without the beginning or the end.
+		{ "\x80", 1 }, { "\xbf\xbf", 1 }, { "\xc3", 1 }, { "\xe6\x97", 2 }, { "\xe6", 1 }, { "\xf0\x9f\x8e", 3 }, { "\xf0\x9f", 2 }, { "\xc3x", 1 },
+		{ "\xe6\x97x", 2 }, { "\xc3\xc3\xa9", 1 }
+	};
+	for(auto& i: invalid) {
+		char32_t c = 1;
+		EXPECT_EQ(-i.bytes, Text::utf8ToCodePoint(i.text, c)) << Encoder::toBase32(reinterpret_cast<const uint8_t*>(i.text), strlen(i.text));
+		EXPECT_EQ(0xfffdu, static_cast<uint32_t>(c));
+		EXPECT_FALSE(Text::validateUtf8(i.text));
+		EXPECT_EQ(string::npos, Text::toLower(string(i.text)).find_first_of("/\\.")) << i.bytes;
+		// Whatever becomes of them, it is nothing that has a meaning in a path.
+		EXPECT_EQ(string::npos, Text::sanitizeUtf8(i.text).find_first_of("/\\."));
+	}
+	// The end of the text counts, not a null in it.
+	EXPECT_TRUE(Text::validateUtf8(string("a\0b", 3)));
+	EXPECT_FALSE(Text::validateUtf8(string("a\0\x80", 3)));
+	EXPECT_EQ(string::npos, Text::toLower("\xf0\xa0\x80\x80").find('\0'));
+}
+
+TEST(testtext, addresses_are_trimmed_without_cutting_a_letter)
+{
+	const string before = setlocale(LC_ALL, nullptr);
+#ifdef _WIN32
+	// In this one, the last bytes of the letters below are spaces.
+	ASSERT_TRUE(setlocale(LC_ALL, ".1252"));
+#endif
+	for(const string address: { "dchub://hub.example.invalid/voil\xc3\xa0", "dchub://hub.example.invalid/\xc5\xa0", "\xe2\x80\x85.example.invalid", "x" }) {
+		for(const string around: { "", " ", "\t\"", "<>\r\n\v\f " }) {
+			auto url = around + address + around;
+			Util::sanitizeUrl(url);
+			EXPECT_EQ(address, url);
+		}
+	}
+	for(string nothing: { "", " ", "<>", "\"\" \t" }) {
+		Util::sanitizeUrl(nothing);
+		EXPECT_EQ("", nothing);
+	}
+	setlocale(LC_ALL, before.c_str());
 }
 
 TEST(testtext, nmdc_text_uses_only_the_configured_charset)
@@ -76,6 +143,29 @@ TEST(testtext, the_charset_of_the_c_locale_converts_plain_text)
 	// The Windows names still map to the charsets iconv knows.
 	EXPECT_EQ("caf\xC3\xA9", Text::toUtf8("caf\xE9", "1252 (ANSI - Latin I)"));
 	EXPECT_EQ("caf\xC3\xA9", Text::toUtf8("caf\xE9", "English_United States.1252"));
+}
+
+// Names of files go through this where the system's charset is not UTF-8. What the charset doesn't have must leave
+// a mark: without it, a folder ".X." in somebody's file list would become "..", the folder above the downloads.
+TEST(testtext, characters_a_charset_lacks_do_not_go_missing)
+{
+	EXPECT_EQ("/x/._./._./y", Text::fromUtf8("/x/.\xE6\x97\xA5./.\xF0\x9F\x8E\xB5./y", "ISO-8859-1"));
+	EXPECT_EQ("_", Text::fromUtf8("\xE6\x97\xA5", "ISO-8859-1"));
+	EXPECT_EQ("caf\xE9_ caf\xE9", Text::fromUtf8("caf\xC3\xA9\xE6\x97\xA5 caf\xC3\xA9", "ISO-8859-1"));
+	// Bytes that are no UTF-8, in the middle and at the end; also "/" and "." in two bytes.
+	EXPECT_EQ("._.", Text::fromUtf8(".\xFF.", "ISO-8859-1"));
+	EXPECT_EQ("a_", Text::fromUtf8("a\xE6\x97", "ISO-8859-1"));
+	for(const char* hidden: { ".\xC0\xAE\xC0\xAFx", ".\xE0\x80\xAE\xE0\x80\xAFx" }) {
+		const auto name = Text::fromUtf8(hidden, "ISO-8859-1");
+		EXPECT_EQ(string::npos, name.find('/')) << name;
+		EXPECT_EQ(string::npos, name.find("..")) << name;
+	}
+	EXPECT_EQ("a_b", Text::toUtf8("a\xFF" "b", "UTF-8"));
+	// Longer than the room that is there at first, with a mark at every place where it can run out.
+	for(size_t length = 1; length < 40; ++length) {
+		EXPECT_EQ(string(length, '_'), Text::fromUtf8(string(length, '\xFF'), "ISO-8859-1"));
+		EXPECT_EQ(string(length, 'x') + '_', Text::fromUtf8(string(length, 'x') + "\xE6\x97\xA5", "ISO-8859-1"));
+	}
 }
 
 // A program with no locale set (a systemd service) must still read and write file names with accents.

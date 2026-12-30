@@ -156,7 +156,7 @@ string PluginPackage::sha256FileHex(const string& path) {
 
 PluginPackageInfo PluginPackage::parseManifest(const string& manifest, const string& displayName) {
 	SimpleXML xml;
-	try { xml.fromXML(manifest); }
+	try { if(!xml.fromXML(manifest)) throw Exception("it ends too early"); }
 	catch(const Exception& e) { throw Exception(displayName + " has an unreadable manifest: " + e.getError()); }
 	if(!xml.findChild("dcext2")) throw Exception(displayName + " is not a DCAPI2 plugin package (no dcext2 manifest)");
 	xml.stepIn();

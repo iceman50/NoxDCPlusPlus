@@ -24,6 +24,7 @@
 #include <dcpp/core/header/format.h>
 #include <dcpp/core/geo/GeoManager.h>
 #include <dcpp/util/text/StringTokenizer.h>
+#include <dcpp/util/text/Text.h>
 
 namespace dcpp {
 
@@ -163,10 +164,22 @@ bool Identity::isSet(const char* name) const {
 
 void Identity::set(const char* name, const string& val) {
 	FastLock l(cs);
-	if(val.empty())
-		info.erase(*(short*)name);
-	else
-		info[*(short*)name] = val;
+	const auto key = *(short*)name;
+	const auto i = info.find(key);
+	if(i != info.end())
+		infoSize -= FIELD_SIZE + i->second.size();
+
+	const auto room = MAX_INFO - std::min(infoSize + FIELD_SIZE, MAX_INFO);
+	const auto length = Text::fitting(val, std::min(room, MAX_VALUE));
+	if(length == 0) {
+		if(i != info.end())
+			info.erase(i);
+		return;
+	}
+
+	auto& value = i != info.end() ? i->second : info[key];
+	value.assign(val, 0, length);
+	infoSize += FIELD_SIZE + length;
 }
 
 bool Identity::supports(const string& name) const {

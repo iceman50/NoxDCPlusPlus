@@ -1,6 +1,7 @@
 // Copyright (C) 2026 iceman50
 #include "testbase.h"
 
+#include <dcpp/core/io/stream/Streams.h>
 #include <dcpp/core/io/xml/SimpleXMLReader.h>
 #include <dcpp/core/io/xml/SimpleXML.h>
 #include <dcpp/util/text/Text.h>
@@ -181,6 +182,36 @@ TEST(testxml, test_numeric_entref_in_the_declared_encoding)
 	EXPECT_EQ(utf8.dataValues.begin()->first, "\xE2\x82\xAC\xE4\xB8\xAD");
 }
 
+TEST(testxml, test_documents_that_are_cut_off)
+{
+	// Wherever a document stops, reading it comes to an end, and the rest may come later. (An encoding that stopped at a reference was read for ever.)
+	const std::string xml = "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"&#117;tf&#45;8\" standalone=\"yes\"?><!-- c --><root a=\"&amp;1&#50;\"><b c='&lt;'/>x&gt;y<![CDATA[z]]>&#65;</root>";
+	for(size_t length = 0; length <= xml.size(); ++length) {
+		SCOPED_TRACE(xml.substr(0, length));
+		Collector collector;
+		SimpleXMLReader reader(&collector);
+		reader.parse(xml.substr(0, length));
+		reader.parse(xml.substr(length));
+		EXPECT_EQ(collector.startTags["root"], 1);
+		EXPECT_EQ(collector.endTags["root"], 1);
+		EXPECT_EQ(collector.simpleTags["b"], 1);
+		EXPECT_EQ(collector.attribValues["&12"], 1);
+		EXPECT_EQ(collector.attribValues["<"], 1);
+
+		Collector nothing;
+		MemoryInputStream stream(xml.substr(0, length));
+		try {
+			SimpleXMLReader(&nothing).parse(stream);
+		} catch(const SimpleXMLException&) { }
+	}
+	for(const std::string end: { "&", "&a", "&#", "&#x41", "x&", "utf-8&amp" }) {
+		SCOPED_TRACE(end);
+		Collector collector;
+		MemoryInputStream stream("<?xml version=\"1.0\" encoding=\"" + end);
+		SimpleXMLReader(&collector).parse(stream);
+	}
+}
+
 TEST(testxml, test_numeric_entref_of_rich_text)
 {
 	// The bullets, bars and rules of rich text are numeric references, and the file lists of other clients may have them.
@@ -247,6 +278,23 @@ TEST(testxml, test_utf_validation)
 
 	const auto expected = Text::sanitizeUtf8("\xc3Name");
 	ASSERT_EQ(collector.attribValues[expected], 1);
+}
+
+TEST(testxml, test_text_that_breaks_off_is_told_from_a_whole_one)
+{
+	for(const string text: { "<A/>", "<A></A>", "<A><B/>some text</A>", "<?xml version=\"1.0\"?>\n<A>\n</A>\n", "<A></A>and more" }) {
+		SimpleXML xml;
+		EXPECT_TRUE(xml.fromXML(text)) << text;
+		EXPECT_TRUE(xml.findChild("A")) << text;
+	}
+	for(const string text: { "<A>", "<A><B/>", "<A><B>some te", "<A><B/></", "<A><B/></A", "<A><B/><C x=\"1" }) {
+		SimpleXML xml;
+		EXPECT_FALSE(xml.fromXML(text)) << text;
+		EXPECT_TRUE(xml.findChild("A")) << text;
+	}
+	SimpleXML xml;
+	EXPECT_THROW(xml.fromXML("<A"), SimpleXMLException);
+	EXPECT_THROW(xml.fromXML(""), SimpleXMLException);
 }
 
 TEST(testxml, test_selected_child_children)

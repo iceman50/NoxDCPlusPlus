@@ -112,9 +112,10 @@ private:
 	AdcHub(const string& aHubURL, bool secure);
 	virtual ~AdcHub();
 
-	bool oldPassword;
-	bool protocolNegotiated;
-	bool passwordResponseSent;
+	// (These and the ones below that are atomic change on the hub's own thread, and all others read them.)
+	std::atomic<bool> oldPassword;
+	std::atomic<bool> protocolNegotiated;
+	std::atomic<bool> passwordResponseSent;
 	bool initialInfoAcknowledged;
 	bool infoPending;
 	Socket udp;
@@ -122,14 +123,16 @@ private:
 	StringMap lastInfoMap;
 	mutable CriticalSection cs;
 
+	/** What the hub wants the password with. The window answers when the user has typed it, and the hub may ask again meanwhile: needs cs. */
 	string salt;
-	uint32_t sid;
+	std::atomic<uint32_t> sid;
 
+	/** What the hub said that it does not take from us. Every thread sends: needs cs. */
 	std::unordered_set<uint32_t> forbiddenCommands;
-	bool supportsHBRI;
-	bool supportsRTF0;
-	bool supportsTIGR;
-	bool supportsBBS0;
+	std::atomic<bool> supportsHBRI;
+	std::atomic<bool> supportsRTF0;
+	std::atomic<bool> supportsTIGR;
+	std::atomic<bool> supportsBBS0;
 	/** What the hub's SUP commands add up to, for showing; read from other threads. */
 	StringList hubSupports;
 	mutable std::mutex hubSupportsMutex;

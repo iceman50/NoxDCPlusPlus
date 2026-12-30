@@ -274,7 +274,7 @@ void Download::close()
 bool Download::isValidTreeSize(int64_t fileSize, int64_t treeBytes) noexcept {
 	constexpr int64_t leafBytes = TigerTree::BYTES;
 	constexpr int64_t minBlockSize = TigerTree::BASE_BLOCK_SIZE;
-	if(fileSize <= 0 || treeBytes <= 0 || treeBytes % leafBytes != 0)
+	if(fileSize <= 0 || treeBytes <= 0 || treeBytes % leafBytes != 0 || treeBytes / leafBytes > MAX_TREE_LEAVES)
 		return false;
 	const auto maxLeaves = fileSize / minBlockSize + (fileSize % minBlockSize != 0 ? 1 : 0);
 	return treeBytes / leafBytes <= maxLeaves;

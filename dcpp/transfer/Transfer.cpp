@@ -32,8 +32,8 @@ const string Transfer::names[] = {
 const string Transfer::USER_LIST_NAME = "files.xml";
 const string Transfer::USER_LIST_NAME_BZ = "files.xml.bz2";
 
-Transfer::Transfer(UserConnection& conn, const string& path_, const TTHValue& tth_) : segment(0, -1), type(TYPE_FILE), start(0),
-	path(path_), tth(tth_), actual(0), pos(0), userConnection(conn) { }
+Transfer::Transfer(UserConnection& conn, const string& path_, const TTHValue& tth_) : type(TYPE_FILE),
+	path(path_), tth(tth_), segment(0, -1), size(-1), start(0), actual(0), pos(0), userConnection(conn) { }
 
 void Transfer::tick() {
 	Lock l(cs);
@@ -58,7 +58,7 @@ void Transfer::tick() {
 		}
 	}
 
-	samples.emplace_back(t, pos);
+	samples.emplace_back(t, getPos());
 }
 
 double Transfer::getAverageSpeed() const {

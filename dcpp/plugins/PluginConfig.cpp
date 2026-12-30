@@ -271,7 +271,7 @@ void PluginConfigStore::load() {
 		if(static_cast<uint64_t>(size) > 4 * MaxTotalBytes) throw Exception("The settings file is too large");
 		string content = File(file, File::READ, File::OPEN).read();
 		SimpleXML xml;
-		xml.fromXML(content);
+		if(!xml.fromXML(content)) throw Exception("The settings file ends too early");
 		if(!xml.findChild("PluginSettings")) throw Exception("The settings file has no PluginSettings element");
 		xml.stepIn();
 		while(xml.findChild("Value")) {

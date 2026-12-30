@@ -1,11 +1,14 @@
 // Copyright (C) 2026 iceman50. GPL-3.0-or-later.
 #include "testbase.h"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 // Drive the real login handlers and capture their outgoing commands without a hub.
 #define private public
@@ -205,7 +208,7 @@ TEST_F(AdcLoginTest, JoinsChosenInTheWindowOutlastARefresh) {
 	EXPECT_FALSE(joins());
 	EXPECT_FALSE(favJoins());
 
-	hub.get(HubSettings::ShowJoins) = true;
+	hub.set(HubSettings::ShowJoins, true);
 	hub.reloadSettings(false);
 	EXPECT_TRUE(joins());
 	EXPECT_FALSE(favJoins());
@@ -214,8 +217,8 @@ TEST_F(AdcLoginTest, JoinsChosenInTheWindowOutlastARefresh) {
 	// Connecting again is the same window.
 	hub.reloadSettings(true);
 	EXPECT_TRUE(joins());
-	hub.get(HubSettings::ShowJoins) = false;
-	hub.get(HubSettings::FavShowJoins) = true;
+	hub.set(HubSettings::ShowJoins, false);
+	hub.set(HubSettings::FavShowJoins, true);
 	hub.reloadSettings(false);
 	EXPECT_FALSE(joins());
 	EXPECT_TRUE(favJoins());
@@ -225,9 +228,65 @@ TEST_F(AdcLoginTest, JoinsChosenInTheWindowOutlastARefresh) {
 	hub.reloadSettings(false);
 	EXPECT_TRUE(joins());
 	EXPECT_TRUE(favJoins());
-	hub.get(HubSettings::ShowJoins) = false;
+	hub.set(HubSettings::ShowJoins, false);
 	hub.reloadSettings(false);
 	EXPECT_FALSE(joins());
+}
+
+// The window sends and answers on its own thread. Meanwhile the hub, on another one, may ask for the password again and again, and say which
+// commands it does not take.
+TEST_F(AdcLoginTest, AHubMayAskAndForbidWhileOthersSend) {
+	class SendingHub : public LoginHub {
+	public:
+		void send(const AdcCommand& command) override {
+			if(command.getCommand() == AdcCommand::CMD_PAS) {
+				++answers;
+			}
+			AdcHub::send(command);
+		}
+		std::atomic<int> answers { 0 };
+	};
+	SendingHub hub;
+	hub.begin();
+
+	const auto together = [&hub](int times, const std::function<void (int)>& theHub, const std::function<void ()>& others) {
+		std::atomic<bool> stop { false };
+		std::vector<std::thread> threads;
+		for(int i = 0; i < 3; ++i) {
+			threads.emplace_back([&] {
+				for(int n = 0; n < 50000 && !stop; ++n) {
+					others();
+					hub.getMySID();
+					hub.supportsRichText();
+					hub.supportsBBS();
+				}
+			});
+		}
+		for(int i = 0; i < times; ++i) {
+			theHub(i);
+		}
+		stop = true;
+		for(auto& thread: threads) {
+			thread.join();
+		}
+	};
+
+	constexpr int questions = 5000;
+	together(questions, [&hub](int i) { hub.emulateCommand("IGPA " + string(39 + i % 100, static_cast<char>('A' + i % 26))); },
+		[&hub] { hub.password("secret"); });
+	EXPECT_GT(hub.answers, 0);
+	// Each question has one answer at most.
+	EXPECT_LE(hub.answers, questions);
+
+	hub.acknowledge();
+	ASSERT_TRUE(hub.isConnected());
+	together(5000, [&hub](int i) {
+		hub.emulateCommand(string("ISTA 125 no FCB") + static_cast<char>('A' + i % 26) + static_cast<char>('A' + i / 26 % 26) + static_cast<char>('A' + i / 676 % 26));
+		if(i % 100 == 0) {
+			hub.emulateCommand(i % 200 ? "ISUP ADRTF0 ADBBS0" : "ISUP RMRTF0 RMBBS0");
+		}
+	}, [&hub] { hub.hubMessage("hello"); });
+	EXPECT_LE(hub.forbiddenCommands.size(), 256u);
 }
 
 TEST_F(AdcLoginTest, OnlyHubInfoMayReplaceFavoriteFailoverServers) {
@@ -307,6 +366,145 @@ TEST_F(AdcLoginTest, NmdcBanDuringLoginDisablesAutoReconnect) {
 	hub.setLoggedIn(true);
 	hub.emulateCommand("Reminder: users who spam get banned");
 	EXPECT_TRUE(hub.getAutoReconnect());
+}
+
+// A hub can invent users without end, and each one takes some memory.
+TEST_F(AdcLoginTest, AHubWithMoreUsersThanAnyHubHasIsLeft) {
+	struct Listener : ClientListener {
+		size_t told = 0;
+		void on(StatusMessage, Client*, const string& text, int) noexcept override { told += text.find("100000 users") != string::npos; }
+	};
+	const auto nicks = [](size_t from, size_t to) {
+		string ret;
+		for(auto i = from; i < to; ++i)
+			ret += "user" + std::to_string(i) + "$$";
+		return ret;
+	};
+
+	Listener listener;
+	LoginNmdcHub nmdc;
+	nmdc.addListener(&listener);
+	nmdc.setLoggedIn(true);
+	nmdc.setAutoReconnect(true);
+	nmdc.emulateCommand("$NickList " + nicks(0, 60000));
+	nmdc.emulateCommand("$OpList " + nicks(0, 20000));
+	EXPECT_EQ(60000u, nmdc.users.size());
+	EXPECT_EQ(0u, listener.told);
+	EXPECT_TRUE(nmdc.getAutoReconnect());
+	nmdc.emulateCommand("$NickList " + nicks(50000, 130000));
+	EXPECT_EQ(100001u, nmdc.users.size());
+	EXPECT_EQ(1u, listener.told);
+	EXPECT_FALSE(nmdc.getAutoReconnect());
+	nmdc.emulateCommand("$OpList " + nicks(130000, 140000));
+	nmdc.emulateCommand("$Hello another");
+	EXPECT_EQ(100002u, nmdc.users.size());
+	EXPECT_EQ(1u, listener.told);
+	nmdc.removeListener(&listener);
+
+	listener.told = 0;
+	LoginHub adc;
+	adc.addListener(&listener);
+	adc.setAutoReconnect(true);
+	const auto user = [&adc](uint32_t i) {
+		uint8_t bytes[CID::SIZE] = { };
+		memcpy(bytes, &i, sizeof(i));
+		adc.getUser(i, CID(bytes));
+	};
+	for(uint32_t i = 1; i <= 100000; ++i)
+		user(i);
+	EXPECT_EQ(0u, listener.told);
+	EXPECT_TRUE(adc.getAutoReconnect());
+	user(100001);
+	user(100002);
+	EXPECT_EQ(1u, listener.told);
+	EXPECT_FALSE(adc.getAutoReconnect());
+	adc.removeListener(&listener);
+}
+
+TEST_F(AdcLoginTest, NicksWithoutEndAreCut) {
+	LoginNmdcHub hub;
+	hub.setLoggedIn(true);
+	const string text = "\xC3\xA9";
+	string nick = "x";
+	while(nick.size() < 100000)
+		nick += text;
+	hub.emulateCommand("$Hello " + nick);
+	hub.emulateCommand("$MyINFO $ALL " + nick + " words$ $1\x01$$0$");
+	ASSERT_EQ(1u, hub.users.size());
+	const auto kept = hub.users.begin()->second->getIdentity().getNick();
+	EXPECT_GT(kept.size(), 1000u);
+	EXPECT_LE(kept.size(), 1024u);
+	EXPECT_TRUE(Text::validateUtf8(kept));
+}
+
+// Searches from thousands of invented addresses: each was compared with all the others of the last five seconds.
+TEST_F(AdcLoginTest, SearchersWithoutEndAreNotKept) {
+	struct Listener : ClientListener {
+		size_t searches = 0, floods = 0;
+		void on(NmdcSearch, Client*, const string&, int, int64_t, int, const string&) noexcept override { ++searches; }
+		void on(SearchFlood, Client*, const string&) noexcept override { ++floods; }
+	} listener;
+	LoginNmdcHub hub;
+	hub.addListener(&listener);
+	hub.setLoggedIn(true);
+	for(int i = 0; i < 100; ++i)
+		hub.emulateCommand("$Search 192.0.2.1:412 F?T?0?1?word");
+	EXPECT_EQ(7u, listener.searches);
+	EXPECT_EQ(1u, listener.floods);
+	// (One who floods does not take the place of others.)
+	EXPECT_LE(hub.seekers.size(), 8u);
+	for(int i = 0; i < 20000; ++i)
+		hub.emulateCommand("$Search 192.0.2.2:" + std::to_string(i + 1) + " F?T?0?1?word");
+	EXPECT_LE(hub.seekers.size(), 5000u);
+	EXPECT_GT(listener.searches, 4900u);
+	hub.removeListener(&listener);
+}
+
+TEST(testidentity, what_a_hub_says_about_a_user_is_bounded) {
+	Identity identity;
+	const auto all = [&identity] {
+		size_t size = 0;
+		for(auto& field: identity.getInfo())
+			size += field.second.size();
+		return size;
+	};
+	identity.setDescription(string(100000, 'x'));
+	EXPECT_EQ(string(4096, 'x'), identity.getDescription());
+	identity.setDescription("a word");
+	EXPECT_EQ("a word", identity.getDescription());
+	EXPECT_EQ(6u, all());
+
+	// No character is cut in two.
+	string text = "x";
+	while(text.size() < 5000)
+		text += "\xC3\xA9";
+	identity.setDescription(text);
+	EXPECT_EQ(text.substr(0, 4095), identity.getDescription());
+
+	// Fields that nobody knows.
+	const auto unknown = [&identity](const string& value) {
+		for(char a = 'A'; a <= 'Z'; ++a) {
+			for(char b = 'A'; b <= 'Z'; ++b) {
+				const char name[] = { a, b, 0 };
+				identity.set(name, value);
+			}
+		}
+	};
+	unknown(string(1000, 'x'));
+	EXPECT_LE(all(), 16384u);
+	EXPECT_GT(all(), 14000u);
+	const auto before = all();
+	unknown(string(1000, 'y'));
+	EXPECT_LE(all(), 16384u);
+	EXPECT_GE(all() + 1000, before);
+	auto copy = identity;
+	unknown(Util::emptyString);
+	EXPECT_EQ(0u, all());
+	identity.setNick("Somebody");
+	EXPECT_EQ("Somebody", identity.getNick());
+	copy.set("ZZ", string(100000, 'z'));
+	identity = copy;
+	EXPECT_LE(all(), 16384u);
 }
 
 TEST_F(AdcLoginTest, RejectedHbriTokenAnnouncesTheSecondaryAddressAgain) {

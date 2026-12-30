@@ -19,6 +19,7 @@
 #ifndef DCPLUSPLUS_DCPP_FAVORITE_MANAGER_H
 #define DCPLUSPLUS_DCPP_FAVORITE_MANAGER_H
 
+#include <atomic>
 #include <functional>
 #include <optional>
 
@@ -49,15 +50,10 @@ class FavoriteManager : public Speaker<FavoriteManagerListener>, public Singleto
 {
 public:
 // Public Hubs
-	enum HubTypes {
-		TYPE_NORMAL,
-		TYPE_BZIP2
-	};
 	StringList getHubLists();
 	void setHubList(int aHubList);
 	int getSelectedHubList() { return lastServer; }
 	void refresh(bool forceDownload = false, bool forceCached = false);
-	HubTypes getHubListType() { return listType; }
 	HubEntryList getPublicHubs() {
 		Lock l(cs);
 		return publicListMatrix[publicListServer];
@@ -94,7 +90,10 @@ public:
 	void addFavorite(const FavoriteHubEntry& aEntry);
 	void removeFavorite(FavoriteHubEntry* entry);
 	bool isFavoriteHub(const std::string& aUrl);
+	/** For the thread that changes the favorites (the user's) only: it can change or delete the entry at any moment. */
 	FavoriteHubEntryPtr getFavoriteHubEntry(const string& aServer) const;
+	/** The same for all other threads: f looks at the entry while nobody can change it, so it must be short. Returns whether there is one. */
+	bool readFavoriteHub(const string& aServer, const std::function<void (const FavoriteHubEntry&)>& f) const;
 	/**
 	 * Return true when the favorite has a share profile, its own or its favorite hub group's.
 	 * An empty returned set is meaningful and represents a valid, empty file list.
@@ -145,7 +144,7 @@ public:
 	bool addFavoriteDir(const string& aDirectory, const string& aName);
 	bool removeFavoriteDir(const string& aName);
 	bool renameFavoriteDir(const string& aName, const string& anotherName);
-	StringPairList getFavoriteDirs() { return favoriteDirs; }
+	StringPairList getFavoriteDirs() const { Lock l(cs); return favoriteDirs; }
 
 // User Commands
 	UserCommand addUserCommand(int type, int ctx, int flags, const string& name, const string& command, const string& to, const string& hub);
@@ -199,13 +198,18 @@ private:
 	// Public Hubs
 	typedef unordered_map<string, HubEntryList> PubListMap;
 	PubListMap publicListMatrix;
+	/** The chosen list and the file it is kept in. A download, which has a thread of its own, reads them; so they are changed with cs. */
 	string publicListServer;
-	bool useHttp, running;
-	HttpConnection* c;
-	int lastServer;
-	HubTypes listType;
-	StringMap blacklist;
 	string cachedFileName;
+	std::atomic<bool> useHttp, running;
+	/** The download of the list, as long as there is one; needs cs. */
+	HttpConnection* c;
+	/** Whether refresh is just starting one, with cs held: the connection that is announced now is that one. */
+	bool starting = false;
+	/** The bytes that have come of the hub list that is downloaded; needs cs. */
+	uint64_t received = 0;
+	std::atomic<int> lastServer;
+	StringMap blacklist;
 
 	/** Used during loading to prevent saving. */
 	bool dontSave;
@@ -224,6 +228,7 @@ private:
 
 	// HttpManagerListener
 	void on(HttpManagerListener::Added, HttpConnection*) noexcept;
+	void on(HttpManagerListener::Updated, HttpConnection*, const uint8_t*, size_t) noexcept;
 	void on(HttpManagerListener::Failed, HttpConnection*, const string&) noexcept;
 	void on(HttpManagerListener::Complete, HttpConnection*, OutputStream*) noexcept;
 

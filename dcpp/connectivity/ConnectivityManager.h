@@ -27,6 +27,7 @@
 #include <dcpp/core/Speaker.h>
 #include <dcpp/core/classes/tribool.h>
 
+#include <atomic>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -60,7 +61,7 @@ class ConnectivityManager : public Singleton<ConnectivityManager>, public Speake
 public:
 	bool get(SettingsManager::BoolSetting setting) const;
 	int get(SettingsManager::IntSetting setting) const;
-	const string& get(SettingsManager::StrSetting setting) const;
+	string get(SettingsManager::StrSetting setting) const;
 	void set(SettingsManager::StrSetting setting, const string& str);
 
 	void detectConnection();
@@ -68,7 +69,7 @@ public:
 	void editAutoSettings();
 	bool ok() const { return autoDetected; }
 	bool isRunning() const { return running; }
-	const string& getStatus(bool v6) const;
+	string getStatus(bool v6) const;
 	string getInformation() const;
 
 	/** Whether Windows Firewall lets other users connect to DC++. */
@@ -125,9 +126,13 @@ private:
 	void runFirewallJobs();
 	void firewallChecked(const FirewallJob& job, const WindowsFirewall::Verdict& verdict, int fixResult);
 
-	bool autoDetected;
-	bool running;
+	std::atomic<bool> autoDetected;
+	std::atomic<bool> running;
 
+	/// The settings dialog and the web interface can both ask for a new setup, each on a thread of its own: one at a time.
+	CriticalSection setupCS;
+
+	/// (These have cs, too.)
 	string statusV4;
 	string statusV6;
 

@@ -134,6 +134,12 @@ public:
 	typedef SegmentSet::iterator SegmentIter;
 	typedef SegmentSet::const_iterator SegmentConstIter;
 
+	/**
+	 * The largest file that is taken into the queue: 1 EiB. No disk holds more, so somebody only claims such a size,
+	 * and what is calculated with a size up to this one fits into 64 bits.
+	 */
+	static constexpr int64_t MAX_SIZE = static_cast<int64_t>(1) << 60;
+
 	QueueItem(const string& aTarget, int64_t aSize, Priority aPriority, int aFlag,
 		time_t aAdded, const TTHValue& tth) :
 		Flags(aFlag), target(aTarget), size(aSize),

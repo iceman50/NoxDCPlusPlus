@@ -77,7 +77,7 @@ public:
 
 	void respond(const AdcCommand& cmd, const OnlineUser& user);
 
-	const string& getPort() const { return port; }
+	string getPort() const;
 
 	void listen();
 	void disconnect() noexcept;
@@ -112,6 +112,8 @@ private:
 
 	std::unique_ptr<Socket> socket;
 	string port;
+	mutable CriticalSection portCS; ///< for the port, which every thread asks for
+	void setPort(string value);
 	std::atomic_bool stop;
 	std::atomic<uint64_t> lastSearch;
 	friend class Singleton<SearchManager>;

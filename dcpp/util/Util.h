@@ -22,8 +22,10 @@
 #include <dcpp/core/header/compiler.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <ctime>
+#include <limits>
 #include <random>
 #include <locale>
 
@@ -127,6 +129,14 @@ public:
 	/** Migrate from pre-localmode config location */
 	static void migrate(const string& file);
 
+	/** A file with saved data that could not be read: a copy of it is kept, because the next save writes over it, and the
+	log says so. (Nothing happens when there is none.) Returns whether there is a copy. */
+	static bool keepUnreadable(const string& file, const string& error) noexcept;
+	/** A file with data of the user could not be saved: the log says so, once in an hour for the same reason (the next try may be a few seconds later). */
+	static void reportUnsaved(const string& file, const string& error) noexcept;
+	/** What keepUnreadable() had to say since the start, for the interface to show. */
+	static const StringList& getUnreadable() noexcept { return unreadable; }
+
 	/** The folder that DC++ makes for its settings (or, with local = true, for its other data) in the profile of the user,
 	for importing from it; empty when there is none. Ends with a path separator. */
 	static string getLegacyProfilePath(bool local);
@@ -185,11 +195,19 @@ public:
 
 	template<typename string_t>
 	static void replace(const string_t& search, const string_t& replacement, string_t& str) {
-		typename string_t::size_type i = 0;
-		while((i = str.find(search, i)) != string_t::npos) {
-			str.replace(i, search.size(), replacement);
-			i += replacement.size();
+		auto i = str.find(search);
+		if(i == string_t::npos) {
+			return;
 		}
+		// (Replacing in place moves all that follows each time, which takes minutes for what a hub can put into one line.)
+		string_t ret;
+		typename string_t::size_type from = 0;
+		do {
+			ret.append(str, from, i - from).append(replacement);
+			from = i + search.size();
+			i = str.find(search, from);
+		} while(i != string_t::npos);
+		str = std::move(ret.append(str, from));
 	}
 	template<typename string_t>
 	static inline void replace(const typename string_t::value_type* search, const typename string_t::value_type* replacement, string_t& str) {
@@ -211,6 +229,9 @@ public:
 	static string formatBytes(const string& aString) { return formatBytes(toInt64(aString)); }
 
 	static string getShortTimeString(time_t t = time(NULL) );
+	/** The local time of \a t; false if there is none. (localtime() returns a structure that all threads of a program share on
+	some systems.) */
+	static bool localTime(time_t t, tm& result) noexcept;
 
 	static string getTimeString();
 	static string getTimeString(time_t t);
@@ -221,6 +242,12 @@ public:
 	static string formatBytes(int64_t aBytes);
 
 	static string formatExactSize(int64_t aBytes);
+
+	/** The sum of two sizes, neither of them negative: the largest number that there is when it would be more. (Others can claim any size for
+	their files.) */
+	static int64_t addSizes(int64_t a, int64_t b) {
+		return a > std::numeric_limits<int64_t>::max() - b ? std::numeric_limits<int64_t>::max() : a + b;
+	}
 
 	static string formatSeconds(int64_t aSec) {
 		char buf[64];
@@ -352,7 +379,7 @@ public:
 
 	static string toHexEscape(char val) {
 		char buf[sizeof(int)*2+1+1];
-		snprintf(buf, sizeof(buf), "%%%X", val&0x0FF);
+		snprintf(buf, sizeof(buf), "%%%02X", val&0x0FF);
 		return buf;
 	}
 	static char fromHexEscape(const string aString) {
@@ -475,6 +502,9 @@ public:
 private:
 	/** In local mode, all config and temp files are kept in the same dir as the executable */
 	static bool localMode;
+
+	/** See getUnreadable(). */
+	static StringList unreadable;
 
 	static string paths[PATH_LAST];
 

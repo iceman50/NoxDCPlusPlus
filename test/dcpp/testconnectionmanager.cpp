@@ -12,6 +12,9 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <future>
+#include <limits>
+#include <memory>
 #include <thread>
 #include <type_traits>
 
@@ -34,8 +37,10 @@
 #include <dcpp/core/crypto/CryptoManager.h>
 #include <dcpp/favorites/FavoriteManager.h>
 #include <dcpp/hash/HashManager.h>
+#include <dcpp/hash/value/TigerHash.h>
 #include <dcpp/connection/http/HttpManager.h>
 #include <dcpp/events/LogManager.h>
+#include <dcpp/modules/ADLSearch.h>
 #include <dcpp/search/SearchManager.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/user/UserMatchManager.h>
@@ -327,6 +332,59 @@ TEST_F(ConnectionManagerTest, duplicate_named_user_rules_keep_independent_appear
 	EXPECT_EQ(-1, matching->getStyle(style.textSource).textColor);
 }
 
+TEST_F(ConnectionManagerTest, saved_user_matchers_with_unknown_rules_are_left_out) {
+	UserMatchManager::newInstance();
+	struct Cleanup { ~Cleanup() { UserMatchManager::deleteInstance(); } } cleanup;
+	SimpleXML xml;
+	xml.fromXML("<DCPlusPlus><UserMatches>"
+		"<UserMatch Name=\"Good\"><Rule Field=\"3\" Method=\"1\">adc://one.example</Rule><Rule Field=\"0\">Bob</Rule></UserMatch>"
+		"<UserMatch Name=\"Too large\"><Rule Field=\"0\" Method=\"1\">Bob</Rule><Rule Field=\"4\" Method=\"1\">x</Rule></UserMatch>"
+		"<UserMatch Name=\"Largest\"><Rule Field=\"2147483647\" Method=\"1\">x</Rule></UserMatch>"
+		"<UserMatch Name=\"Negative\"><Rule Field=\"-1\" Method=\"1\">x</Rule><Rule Field=\"0\" Method=\"1\">Bob</Rule></UserMatch>"
+		"<UserMatch Name=\"Method\"><Rule Field=\"0\" Method=\"3\">Bob</Rule></UserMatch>"
+		"<UserMatch Name=\"No rules\"></UserMatch>"
+		"</UserMatches></DCPlusPlus>");
+	ASSERT_TRUE(xml.findChild("DCPlusPlus"));
+	xml.stepIn();
+	SettingsManager::getInstance()->fire(SettingsManagerListener::Load(), xml);
+	const auto list = UserMatchManager::getInstance()->getList();
+	ASSERT_EQ(2U, list.size());
+	EXPECT_EQ("Good", list[0].name);
+	ASSERT_EQ(2U, list[0].rules.size());
+	EXPECT_EQ(UserMatch::Rule::HUB_ADDRESS, list[0].rules[0].field);
+	EXPECT_EQ(StringMatch::PARTIAL, list[0].rules[1].getMethod());
+	EXPECT_EQ("No rules", list[1].name);
+}
+
+TEST_F(ConnectionManagerTest, adl_search_limits_may_be_of_any_size) {
+	ADLSearchManager::newInstance();
+	struct Cleanup { ~Cleanup() { ADLSearchManager::deleteInstance(); } } cleanup;
+	const auto finds = [&](int64_t least, int64_t most) {
+		ADLSearch search;
+		search.searchString = "file";
+		search.minFileSize = least;
+		search.maxFileSize = most;
+		search.typeFileSize = ADLSearch::SizeKibiBytes;
+		ADLSearchManager::getInstance()->collection = { search };
+		DirectoryListing listing(HintedUser(user(1), "adc://adl.example"));
+		listing.updateXML("<FileListing Version=\"1\" CID=\"" + user(1)->getCID().toBase32() + "\" Base=\"/\">"
+			"<File Name=\"file.bin\" Size=\"2049\" TTH=\"" + string(39, 'A') + "\"/></FileListing>");
+		ADLSearchManager::getInstance()->matchListing(listing);
+		return !listing.getRoot()->directories.empty();
+	};
+	EXPECT_TRUE(finds(-1, -1));
+	EXPECT_TRUE(finds(0, 3));
+	EXPECT_TRUE(finds(2, -1));
+	EXPECT_FALSE(finds(3, -1));
+	EXPECT_FALSE(finds(-1, 2));
+	EXPECT_FALSE(finds(-1, 0));
+	// These would become 0 or negative as bytes.
+	for(auto size: { int64_t(1) << 54, int64_t(1) << 53, std::numeric_limits<int64_t>::max() }) {
+		EXPECT_FALSE(finds(size, -1)) << size;
+		EXPECT_TRUE(finds(-1, size)) << size;
+	}
+}
+
 TEST_F(ConnectionManagerTest, user_styles_refresh_without_replacing_identity_snapshots) {
 	UserMatchManager::newInstance();
 	struct Cleanup { ~Cleanup() { UserMatchManager::deleteInstance(); } } cleanup;
@@ -460,6 +518,202 @@ TEST_F(ConnectionManagerTest, ccpm_hub_rendezvous_expires_once_after_thirty_seco
 	EXPECT_EQ(1U, failures.size());
 }
 
+TEST_F(ConnectionManagerTest, a_request_is_forgotten_when_its_user_does_not_come) {
+	auto alice = user(93);
+	auto& presence = online(alice, "adcs://one.example");
+	manager->addToken("theirs", presence, CONNECTION_TYPE_LAST);
+	manager->addToken("ours", presence, CONNECTION_TYPE_DOWNLOAD);
+	const auto started = manager->findToken("theirs", alice->getCID())->second.created;
+	manager->on(TimerManagerListener::Second(), started + ConnectionManager::REQUEST_TIMEOUT - 1);
+	EXPECT_EQ(2U, manager->tokens.size());
+	manager->on(TimerManagerListener::Second(), started + ConnectionManager::REQUEST_TIMEOUT);
+	EXPECT_EQ(manager->tokens.end(), manager->findToken("theirs", alice->getCID()));
+	EXPECT_NE(manager->tokens.end(), manager->findToken("ours", alice->getCID()));
+	EXPECT_TRUE(failures.empty());
+}
+
+TEST_F(ConnectionManagerTest, the_users_of_an_adc_hub_cannot_ask_without_end) {
+	auto alice = user(94), bob = user(95);
+	auto& a = online(alice, "adcs://one.example");
+	auto& b = online(bob, "adcs://one.example");
+	auto& elsewhere = online(alice, "adcs://two.example");
+
+	// As many as a download in segments may need, and not more.
+	SettingsManager::getInstance()->set(SettingsManager::MAX_MCN_UPLOADS, 2);
+	size_t asked = 0;
+	while(asked < 1000 && manager->mayAsk(a, "token" + std::to_string(asked))) ++asked;
+	EXPECT_EQ(ConnectionManager::perUser(), asked);
+	EXPECT_GE(asked, 10U);
+	EXPECT_LE(asked, 20U);
+	EXPECT_TRUE(manager->mayAsk(b, "token"));
+	EXPECT_TRUE(manager->mayAsk(elsewhere, "token"));
+	SettingsManager::getInstance()->set(SettingsManager::MAX_MCN_UPLOADS, 30);
+	EXPECT_GE(ConnectionManager::perUser(), 60U);
+	EXPECT_TRUE(manager->mayAsk(a, "token"));
+
+	// What they ask with is kept.
+	EXPECT_TRUE(manager->mayAsk(b, string(ConnectionManager::MAX_TOKEN, 'x')));
+	EXPECT_FALSE(manager->mayAsk(b, string(ConnectionManager::MAX_TOKEN + 1, 'x')));
+
+	// A hub that makes up users doesn't get more for it, takes nothing from the other hubs, and does not fill the memory.
+	auto& client = a.getClient();
+	size_t strangers = 0;
+	for(uint32_t i = 0; i < ConnectionManager::MAX_REQUESTS * 2; ++i) {
+		uint8_t bytes[CID::SIZE] = { 0, 1 };
+		memcpy(bytes + 2, &i, sizeof(i));
+		OnlineUser stranger(new User(CID(bytes)), client, 2);
+		if(manager->mayAsk(stranger, "token")) ++strangers;
+	}
+	EXPECT_GT(strangers, ConnectionManager::MAX_REQUESTS - 100);
+	EXPECT_LT(strangers, ConnectionManager::MAX_REQUESTS);
+	EXPECT_LT(manager->requestLimiter.entries.size(), ConnectionManager::MAX_REQUESTS + 10);
+	EXPECT_FALSE(manager->mayAsk(b, "token"));
+	EXPECT_TRUE(manager->mayAsk(elsewhere, "token"));
+
+	manager->on(TimerManagerListener::Minute(), GET_TICK() + ConnectLimiter::WINDOW);
+	EXPECT_TRUE(manager->requestLimiter.entries.empty());
+	EXPECT_TRUE(manager->mayAsk(b, "token"));
+}
+
+TEST_F(ConnectionManagerTest, a_hub_cannot_make_us_connect_without_end) {
+	const string hub = "adc://one.example", ip = "198.51.100.7";
+	SettingsManager::getInstance()->set(SettingsManager::MAX_MCN_UPLOADS, 2);
+	const auto count = [&](const string& ip, const string& port, bool nmdc) {
+		size_t ret = 0;
+		while(ret < 1000 && manager->mayConnect(ip, port, false, hub, nmdc)) ++ret;
+		return ret;
+	};
+	EXPECT_EQ(ConnectLimiter::PER_ENDPOINT, count(ip, "412", true));
+	EXPECT_EQ(ConnectionManager::perUser(), count(ip, "413", false));
+	// All ports of one address together have a limit, and the ports beyond it are not kept.
+	size_t more = 0;
+	for(int port = 1; port <= 5000; ++port) {
+		if(manager->mayConnect(ip, std::to_string(port), false, hub, false)) ++more;
+	}
+	EXPECT_EQ(ConnectLimiter::PER_ADDRESS - ConnectLimiter::PER_ENDPOINT - ConnectionManager::perUser(), more);
+	EXPECT_LT(manager->connectLimiter.entries.size(), 100U);
+
+	// Who lets a user have many connections at a time gets them all from the one address, too.
+	SettingsManager::getInstance()->set(SettingsManager::MAX_MCN_UPLOADS, 50);
+	EXPECT_GT(ConnectionManager::perUser(), 2 * ConnectLimiter::PER_ADDRESS);
+	EXPECT_EQ(ConnectionManager::perUser(), count("198.51.100.9", "413", false));
+	SettingsManager::getInstance()->set(SettingsManager::MAX_MCN_UPLOADS, 2);
+
+	// However an address is written, it is the same one.
+	size_t spelled = 0;
+	for(const auto text: { "2001:db8::7", "2001:DB8::7", "2001:0db8::0007", "2001:db8:0::7", "2001:db8:0:0:0:0:0:7", "2001:db8::0.0.0.7" }) {
+		spelled += count(text, "412", false);
+	}
+	EXPECT_EQ(ConnectionManager::perUser(), spelled);
+	EXPECT_EQ(ConnectionManager::perUser(), count("2001:db8::8", "412", false));
+	EXPECT_EQ(ConnectionManager::perUser(), count("::ffff:198.51.100.20", "412", false));
+	EXPECT_EQ(0U, count("198.51.100.20", "412", false));
+
+	// The other address of the hub counts too, and a hub can't ask for it again and again.
+	EXPECT_FALSE(manager->mayValidate(ip, "411", hub));
+	size_t validations = 0;
+	for(int host = 1; host < 200; ++host) {
+		if(manager->mayValidate("203.0.113." + std::to_string(host), "411", hub)) ++validations;
+	}
+	EXPECT_LE(validations, ConnectLimiter::PER_ENDPOINT);
+	EXPECT_GE(validations, 3U);
+	EXPECT_TRUE(manager->mayValidate("203.0.113.1", "411", "adc://two.example"));
+
+	// What a hub has for all addresses together.
+	size_t all = 0;
+	for(int host = 0; host < 5000; ++host) {
+		if(manager->mayConnect("198.18." + std::to_string(host / 250) + '.' + std::to_string(host % 250 + 1), "412", false, "adc://three.example", false)) ++all;
+	}
+	EXPECT_EQ(ConnectionManager::MAX_REQUESTS, all);
+	EXPECT_LT(manager->connectLimiter.entries.size(), 2 * ConnectionManager::MAX_REQUESTS + 100);
+
+	// Connections that don't get anywhere, to ever new addresses.
+	const auto pending = [&](bool nmdc) {
+		for(size_t i = 0; i < ConnectionManager::MAX_PENDING; ++i) {
+			ASSERT_TRUE(manager->mayConnect("192.0.2." + std::to_string(i), "412", false, hub, nmdc)) << i;
+			auto uc = manager->getConnection(nmdc, false);
+			if(nmdc) uc->setFlag(UserConnection::FLAG_NMDC);
+			peers.emplace_back(uc);
+		}
+		EXPECT_FALSE(manager->mayConnect("192.0.2.250", "412", false, hub, nmdc));
+	};
+	pending(false);
+	EXPECT_TRUE(manager->mayConnect("192.0.2.251", "412", false, hub, true));
+	pending(true);
+	peers.back()->setFlag(UserConnection::FLAG_ASSOCIATED);
+	EXPECT_TRUE(manager->mayConnect("192.0.2.252", "412", false, hub, true));
+}
+
+TEST_F(ConnectionManagerTest, a_hub_cannot_send_our_search_results_to_somebody_without_end) {
+	size_t answers = 0;
+	while(answers < 1000 && manager->mayAnswer("198.51.100.7", "dchub://one.example")) ++answers;
+	EXPECT_EQ(ConnectionManager::MAX_ANSWERS, answers);
+	EXPECT_FALSE(manager->mayAnswer("::ffff:198.51.100.7", "dchub://one.example"));
+	EXPECT_TRUE(manager->mayAnswer("198.51.100.8", "dchub://one.example"));
+	for(size_t i = 0; i < 3 * ConnectionManager::MAX_HUB_ANSWERS; ++i) {
+		if(manager->mayAnswer("198.18." + std::to_string(i / 250) + '.' + std::to_string(i % 250 + 1), "dchub://one.example")) ++answers;
+	}
+	EXPECT_EQ(ConnectionManager::MAX_HUB_ANSWERS, answers + 1);
+	EXPECT_LT(manager->answerLimiter.entries.size(), 2 * ConnectionManager::MAX_HUB_ANSWERS + 100);
+	EXPECT_TRUE(manager->mayAnswer("198.51.100.8", "dchub://two.example"));
+}
+
+TEST_F(ConnectionManagerTest, a_hub_cannot_fill_the_log) {
+	struct Lines : LogManagerListener {
+		void on(Message, const LogMessagePtr& message) noexcept override { all.push_back(message->getText()); }
+		StringList all;
+	} lines;
+	LogManager::getInstance()->addListener(&lines);
+	for(int i = 0; i < 1000; ++i) {
+		EXPECT_FALSE(manager->nmdcConnect("127.0.0.1", string(100000, 'x') + std::to_string(i), "me", "dchub://one.example", Text::utf8));
+	}
+	EXPECT_EQ(ConnectLimiter::PER_ENDPOINT + 1, lines.all.size());
+	manager->nmdcConnect("127.0.0.1", "0", "me", "dchub://two.example", Text::utf8);
+	EXPECT_EQ(ConnectLimiter::PER_ENDPOINT + 2, lines.all.size());
+	for(const auto& line: lines.all) {
+		EXPECT_LT(line.size(), 400U);
+	}
+	manager->on(TimerManagerListener::Minute(), GET_TICK() + ConnectLimiter::WINDOW);
+	const auto before = lines.all.size();
+	manager->nmdcConnect("127.0.0.1", "0", "me", "dchub://one.example", Text::utf8);
+	EXPECT_EQ(before + 1, lines.all.size());
+	LogManager::getInstance()->removeListener(&lines);
+}
+
+TEST_F(ConnectionManagerTest, a_hub_cannot_fill_the_memory_with_commands) {
+	auto* favorites = FavoriteManager::getInstance();
+	const string hub = "dchub://one.example", other = "dchub://two.example";
+	const auto add = [&](const string& name, const string& command, const string& hub) {
+		favorites->addUserCommand(UserCommand::TYPE_RAW, UserCommand::CONTEXT_HUB, UserCommand::FLAG_NOSAVE, name, command, "", hub);
+	};
+	const auto count = [&](const string& hub) { return favorites->getUserCommands(UserCommand::CONTEXT_HUB, { hub }).size(); };
+	add(string(1025, '/'), "x", hub);
+	EXPECT_EQ(0U, count(hub));
+	add(string(1024, 'a'), "x", hub);
+	EXPECT_EQ(1U, count(hub));
+
+	const string command(100 * 1024, 'x');
+	for(int i = 0; i < 100; ++i) {
+		add("command " + std::to_string(i), command, hub);
+	}
+	EXPECT_EQ(1U + 20U, count(hub));
+	// A command that is there can change, if it still fits.
+	add("command 0", string(500 * 1024, 'y'), hub);
+	EXPECT_EQ(1U + 20U, count(hub));
+	add("command 0", "short", hub);
+	add("one more", "short", hub);
+	EXPECT_EQ(1U + 20U + 1U, count(hub));
+	const auto commands = favorites->getUserCommands(UserCommand::CONTEXT_HUB, { hub });
+	EXPECT_EQ("short", commands[1].getCommand());
+
+	for(int i = 0; i < 6000; ++i) {
+		add("command " + std::to_string(i), "x", other);
+	}
+	EXPECT_EQ(5000U, count(other));
+	favorites->removeUserCommand(hub);
+	favorites->removeUserCommand(other);
+}
+
 TEST_F(ConnectionManagerTest, cancelling_ccpm_preserves_other_peers_hubs_and_transfer_tokens) {
 	auto alice = user(91), bob = user(92);
 	auto& a = online(alice, "adcs://one.example");
@@ -573,6 +827,29 @@ TEST_F(ConnectionManagerTest, mcn_download_connections_keep_distinct_queue_ids) 
 	EXPECT_EQ(2, connected);
 	EXPECT_EQ(2U, tokens.size());
 	EXPECT_EQ(2U, manager->downloads.size());
+}
+
+TEST_F(ConnectionManagerTest, identities_of_nmdc_users_come_from_nick_and_hub_alone) {
+	const auto identity = [](const string& nick, const string& hub) {
+		const auto n = Text::toLower(nick), h = Text::toLower(hub);
+		TigerHash hash;
+		hash.update(n.c_str(), n.size());
+		hash.update(h.c_str(), h.size());
+		return CID(hash.finalize()).toBase32();
+	};
+	const auto made = [](const string& nick, const string& hub) {
+		return ClientManager::getInstance()->makeCid(nick, hub).toBase32();
+	};
+	EXPECT_EQ(identity("Alice", "dchub://Hub.Example:411"), made("Alice", "dchub://Hub.Example:411"));
+	EXPECT_EQ(made("ALICE", "DCHUB://hub.example:411"), made("Alice", "dchub://Hub.Example:411"));
+
+	// U+2C62 has three bytes, its lower case U+026B two. A hub can send its users to such an address.
+	string hub = "dchub://hub.example:411/";
+	for(int i = 0; i < 20000; ++i) {
+		hub += "\xE2\xB1\xA2";
+	}
+	ASSERT_EQ(hub.size() - 20000, Text::toLower(hub).size());
+	EXPECT_EQ(identity("Alice", hub), made("Alice", hub));
 }
 
 TEST_F(ConnectionManagerTest, nmdc_handshake_does_not_reset_other_users_retry_errors) {
@@ -1055,17 +1332,33 @@ TEST_F(ConnectionManagerTest, outgoing_adc_connections_accept_only_the_requested
 	online(claimed, hub);
 	auto& peerUser = online(requested, hub);
 	peerUser.getIdentity().setIp4("127.0.0.1");
-	hubs.back()->ip = "127.0.0.1";
+	hubs.back()->connection.ip = "127.0.0.1";
 
-	// The requested user asks us to connect; the socket goes to a closed local port.
-	manager->adcConnect(peerUser, "9", "token-1", false);
+	// The requested user asks us to connect, to a socket of this test.
+	Socket listener(Socket::TYPE_TCP), remote(Socket::TYPE_TCP);
+	listener.setV4only(true);
+	listener.setLocalIp4("127.0.0.1");
+	manager->adcConnect(peerUser, listener.listen("0"), "token-1", false);
 	UserConnection* uc = nullptr;
 	{
 		Lock l(manager->cs);
 		ASSERT_EQ(1U, manager->userConnections.size());
 		uc = manager->userConnections.back();
 	}
-	peers.emplace_back(uc);
+	ASSERT_TRUE(listener.wait(5000, true, false).first);
+	remote.accept(listener);
+	// Once the greeting has come, the thread of the connection has nothing to do any more...
+	ASSERT_TRUE(remote.wait(5000, true, false).first);
+	auto idle = std::make_shared<std::promise<void>>();
+	uc->socket->callAsync([idle] { idle->set_value(); });
+	ASSERT_EQ(std::future_status::ready, idle->get_future().wait_for(std::chrono::seconds(5)));
+	// ...until it is told to disconnect. Then it deletes the connection, but not before the test has looked at it.
+	struct Gate : UserConnectionListener {
+		std::promise<void> looked;
+		std::shared_future<void> open = looked.get_future().share();
+		void on(UserConnectionListener::Failed, UserConnection*, const string&) noexcept override { open.wait(); }
+	} gate;
+	uc->addListener(&gate);
 	EXPECT_EQ(requested, uc->getUser());
 
 	// Answering with another user's CID must not turn the connection into theirs.
@@ -1078,7 +1371,7 @@ TEST_F(ConnectionManagerTest, outgoing_adc_connections_accept_only_the_requested
 		EXPECT_TRUE(manager->userConnections.empty());
 		EXPECT_TRUE(manager->cqis[CONNECTION_TYPE_UPLOAD].empty());
 	}
-	peers.clear();
+	gate.looked.set_value();
 	BufferedSocket::waitShutdown();
 	PluginManager::deleteInstance();
 }

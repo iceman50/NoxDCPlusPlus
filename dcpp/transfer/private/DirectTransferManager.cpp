@@ -388,18 +388,7 @@ string DirectTransferManager::offer(const HintedUser& peer, const string& path) 
 
 	auto& connection = control(peer);
 	limitJobs();
-
-	size_t active = 0;
-	size_t perPeer = 0;
-
-	for(auto& entry : sessions)
-		if(!isTerminal(entry.second->state)) {
-			++active;
-			if(entry.second->peer.user == peer.user)
-				++perPeer;
-		}
-
-	need(active < 20 && perPeer < 3 && sessions.size() < 128);
+	limitOffers(peer.user, false);
 
 	auto session = std::make_shared<Session>();
 	session->peer = peer;
@@ -604,6 +593,28 @@ void DirectTransferManager::limitTransfers(const Session& candidate) {
 	need(active < 4);
 }
 
+/** Whether there is room for one more offer. Ended ones count too: they are kept for some minutes. The user's own
+are counted apart from those of others, and nobody can take all the room there is for the others' by offering and
+taking back: it is there for everybody. */
+void DirectTransferManager::limitOffers(const UserPtr& peer, bool incoming) {
+	size_t all = 0, ofPeer = 0, active = 0, activeOfPeer = 0;
+	for(const auto& entry : sessions) {
+		const auto& session = *entry.second;
+		if(session.incoming != incoming)
+			continue;
+
+		const bool same = session.peer.user == peer;
+		++all;
+		ofPeer += same;
+		if(!isTerminal(session.state)) {
+			++active;
+			activeOfPeer += same;
+		}
+	}
+
+	need(active < 20 && activeOfPeer < 3 && all < (incoming ? 512u : 128u) && ofPeer < 128);
+}
+
 void DirectTransferManager::send(Session& session, const pft::Record& record) {
 	auto& connection = control(session.peer);
 	need(connection.pin == (session.incoming ? session.metadata.senderPin : session.metadata.recipientPin));
@@ -696,17 +707,7 @@ void DirectTransferManager::process(Connection& connection, const pft::Record& r
 			return;
 		}
 
-		size_t active = 0;
-		size_t perPeer = 0;
-
-		for(auto& entry : sessions)
-			if(!isTerminal(entry.second->state)) {
-				++active;
-				if(entry.second->peer.user == connection.peer.user)
-					++perPeer;
-			}
-
-		need(active < 20 && perPeer < 3 && sessions.size() < 128);
+		limitOffers(connection.peer.user, true);
 
 		auto session = std::make_shared<Session>();
 		session->peer = connection.peer;

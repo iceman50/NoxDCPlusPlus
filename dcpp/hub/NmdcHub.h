@@ -140,20 +140,29 @@ private:
 	 * active one, which names only an address, every user of the hub at that IP (if any is). */
 	bool isIgnoredSeeker(const string& seeker) const;
 
-	int supportFlags;
+	/** Changed on the hub's own thread, read by all. */
+	std::atomic<int> supportFlags;
 
 	uint64_t lastUpdate;
 	string lastMyInfoA;
 	string lastMyInfoB;
 	string lastMyInfoC;
 	string lastMyInfoD;
+	/** Our address as this hub's users reach it; the timer renews it (with stateCS). */
 	string localIp;
+	string getLocalIp() const { Lock l(stateCS); return localIp; }
 
 	// The second is a tick in milliseconds; 32 bits wrap after 49.7 days, after which every entry looked expired and flood detection stopped.
 	typedef list<pair<string, uint64_t> > FloodMap;
 	typedef FloodMap::iterator FloodIter;
 	FloodMap seekers;
 	FloodMap flooders;
+	static constexpr size_t MAX_SEEKERS = 5000;
+
+	/** No hub lets anybody in with a longer nick (in bytes). */
+	static constexpr size_t MAX_NICK = 1024;
+	/** Whether the hub lists more users than a hub can have (see Client::checkCrowd). */
+	bool isCrowded() const;
 
 	NmdcHub(const string& aHubURL, bool secure = false);
 	virtual ~NmdcHub();

@@ -30,6 +30,9 @@ namespace {
 	constexpr uint64_t HBRI_TIMEOUT = 10 * 1000;
 	constexpr size_t MAX_HBRI_LINE = 8 * 1024;
 
+	/** The "stopping" flag of the validation whose thread this is. */
+	thread_local const std::atomic_bool* validating = nullptr;
+
 	string invalidResponse() {
 		return _("The hub returned an invalid response");
 	}
@@ -322,6 +325,7 @@ void HBRIValidator::run(const ConnectInfo& connectInfo, const string& request,
 	// This is the thread's function: a TLS check leaves OpenSSL state on the thread.
 	Thread::ThreadStateRelease release;
 
+	validating = stopping.get();
 	dcdebug("HBRI: validating %s endpoint %s:%s (secure: %s)\n",
 		connectInfo.v6 ? "IPv6" : "IPv4", connectInfo.ip.c_str(), connectInfo.port.c_str(),
 		connectInfo.secure ? "true" : "false");
@@ -384,7 +388,7 @@ void HBRIValidator::stopAndWait() noexcept {
 	if(!worker.joinable()) {
 		return;
 	}
-	if(worker.get_id() == std::this_thread::get_id()) {
+	if(validating == stopping.get()) {
 		worker.detach();
 	} else {
 		worker.join();

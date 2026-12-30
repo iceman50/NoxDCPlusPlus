@@ -128,6 +128,7 @@ private:
 	bool hasJobCapacity() const;
 	void limitJobs();
 	void limitTransfers(const Session& candidate);
+	void limitOffers(const UserPtr& peer, bool incoming);
 
 	void send(Session& session, const pft::Record& record);
 	void terminate(Session& session, State state);

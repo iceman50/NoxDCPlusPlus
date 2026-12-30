@@ -724,14 +724,14 @@ void HubFrame::enterImpl(const tstring& s) {
 			waitingForPW = false;
 			hideLoginOverlay();
 		} else if( Util::stricmp(cmd.c_str(), _T("showjoins")) == 0 ) {
-			client->get(HubSettings::ShowJoins) = !client->get(HubSettings::ShowJoins);
+			client->set(HubSettings::ShowJoins, !client->get(HubSettings::ShowJoins));
 			if(client->get(HubSettings::ShowJoins)) {
 				addStatus(T_("Join/part showing on"));
 			} else {
 				addStatus(T_("Join/part showing off"));
 			}
 		} else if( Util::stricmp(cmd.c_str(), _T("favshowjoins")) == 0 ) {
-			client->get(HubSettings::FavShowJoins) = !client->get(HubSettings::FavShowJoins);
+			client->set(HubSettings::FavShowJoins, !client->get(HubSettings::FavShowJoins));
 			if(client->get(HubSettings::FavShowJoins)) {
 				addStatus(T_("Join/part of favorite users showing on"));
 			} else {
@@ -1261,7 +1261,7 @@ void HubFrame::sendLogin() {
 		return;
 	}
 
-	client->get(HubSettings::Nick) = Text::fromT(nick);
+	client->set(HubSettings::Nick, Text::fromT(nick));
 	client->setPassword(Text::fromT(password));
 	client->password(Text::fromT(password));
 	waitingForPW = false;

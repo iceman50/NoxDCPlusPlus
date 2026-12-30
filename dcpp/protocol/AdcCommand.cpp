@@ -671,21 +671,17 @@ string AdcCommand::toString(uint32_t sid /* = 0 */, bool nmdc /* = false */) con
 }
 
 string AdcCommand::escape(const string& str, bool old) {
-	string tmp = str;
-	string::size_type i = 0;
-	while( (i = tmp.find_first_of(" \n\\", i)) != string::npos) {
-		if(old) {
-			tmp.insert(i, "\\");
-		} else {
-			switch(tmp[i]) {
-				case ' ': tmp.replace(i, 1, "\\s"); break;
-				case '\n': tmp.replace(i, 1, "\\n"); break;
-				case '\\': tmp.replace(i, 1, "\\\\"); break;
-			}
+	string ret;
+	ret.reserve(str.size() + 16);
+	for(const auto c: str) {
+		switch(c) {
+			case ' ': ret += old ? "\\ " : "\\s"; break;
+			case '\n': ret += old ? "\\\n" : "\\n"; break;
+			case '\\': ret += "\\\\"; break;
+			default: ret += c;
 		}
-		i+=2;
 	}
-	return tmp;
+	return ret;
 }
 
 string AdcCommand::getHeaderString(uint32_t sid, bool nmdc) const {

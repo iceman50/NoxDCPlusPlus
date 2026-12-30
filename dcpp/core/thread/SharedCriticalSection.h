@@ -22,8 +22,9 @@
 #include <exception>
 #include <mutex>
 #include <shared_mutex>
-#include <thread>
 #include <vector>
+
+#include <dcpp/core/thread/ThreadId.h>
 
 #ifdef __GLIBC__
 #include <pthread.h>
@@ -88,7 +89,7 @@ public:
 	SharedCriticalSection& operator=(const SharedCriticalSection&) = delete;
 
 	void lock() {
-		const auto self = std::this_thread::get_id();
+		const auto self = currentThreadId();
 		if(owner.load(std::memory_order_relaxed) == self) {
 			++writeDepth;
 			return;
@@ -105,7 +106,7 @@ public:
 		if(--writeDepth > 0) {
 			return;
 		}
-		owner.store(std::thread::id(), std::memory_order_relaxed);
+		owner.store(ThreadId(), std::memory_order_relaxed);
 		const auto held = find();
 		mutex.unlock();
 		if(held && held->depth > 0) {
@@ -118,7 +119,7 @@ public:
 
 	void lock_shared() {
 		auto& held = get();
-		if(held.depth > 0 || owner.load(std::memory_order_relaxed) == std::this_thread::get_id()) {
+		if(held.depth > 0 || owner.load(std::memory_order_relaxed) == currentThreadId()) {
 			++held.depth;
 			return;
 		}
@@ -140,7 +141,7 @@ public:
 	}
 
 	bool try_lock() {
-		const auto self = std::this_thread::get_id();
+		const auto self = currentThreadId();
 		if(owner.load(std::memory_order_relaxed) == self) {
 			++writeDepth;
 			return true;
@@ -158,7 +159,7 @@ public:
 
 	bool try_lock_shared() {
 		auto& held = get();
-		if(held.depth > 0 || owner.load(std::memory_order_relaxed) == std::this_thread::get_id()) {
+		if(held.depth > 0 || owner.load(std::memory_order_relaxed) == currentThreadId()) {
 			++held.depth;
 			return true;
 		}
@@ -173,7 +174,7 @@ public:
 
 	/** Whether the calling thread holds it exclusively. */
 	bool ownedByThisThread() const noexcept {
-		return owner.load(std::memory_order_relaxed) == std::this_thread::get_id();
+		return owner.load(std::memory_order_relaxed) == currentThreadId();
 	}
 
 private:
@@ -218,7 +219,7 @@ private:
 	}
 
 	detail::SharedMutex mutex;
-	std::atomic<std::thread::id> owner { std::thread::id() };
+	std::atomic<ThreadId> owner { ThreadId() };
 	/** Only touched by the owner. */
 	unsigned writeDepth = 0;
 };

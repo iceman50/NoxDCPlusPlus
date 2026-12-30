@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 
 #include <dcpp/hub/ClientManager.h>
 #include <dcpp/core/io/File.h>
@@ -208,6 +209,16 @@ TEST_F(QueueTTHIndexTest, magnet_queue_validates_size_duplicates_and_existing_fi
 	EXPECT_THROW(queue->addMagnet(target("unknown.bin"), -1, hash), Exception);
 	EXPECT_THROW(queue->addMagnet(target("empty.bin"), 0, hash), Exception);
 	EXPECT_THROW(queue->addMagnet(target("invalid.bin"), 42, TTHValue()), Exception);
+	EXPECT_THROW(queue->addMagnet(target("endless.bin"), std::numeric_limits<int64_t>::max(), hash), Exception);
+	EXPECT_THROW(queue->addMagnet(target("endless.bin"), QueueItem::MAX_SIZE + 1, hash), Exception);
+	EXPECT_THROW(queue->add(target("endless.bin"), QueueItem::MAX_SIZE + 1, hash, HintedUser(makeUser(1), "adc://queue-size.example.invalid")), QueueException);
+	// Fewer than 32767 characters, but more than one value of Queue.xml can hold.
+	string longest;
+	for(int i = 0; i < 25000; ++i) {
+		longest += "\xe4\xb8\xad";
+	}
+	EXPECT_THROW(queue->add(target(longest), 4096, hash, HintedUser(makeUser(1), "adc://queue-size.example.invalid")), QueueException);
+	queue->lockedOperation([&](const QueueItem::StringMap& items) { EXPECT_TRUE(items.empty()); });
 	queue->addMagnet(target("first.bin"), 4096, hash);
 	EXPECT_THROW(queue->addMagnet(target("first.bin"), 4097, hash), Exception);
 	SettingsManager::getInstance()->set(SettingsManager::DONT_DL_ALREADY_QUEUED, true);
@@ -220,6 +231,106 @@ TEST_F(QueueTTHIndexTest, magnet_queue_validates_size_duplicates_and_existing_fi
 	SettingsManager::getInstance()->set(SettingsManager::SKIP_ZERO_BYTE, false);
 	queue->addMagnet(target("empty.bin"), 0, empty.getRoot());
 	EXPECT_EQ(0, File::getSize(target("empty.bin")));
+}
+
+TEST_F(QueueTTHIndexTest, senseless_numbers_in_the_saved_queue_are_left_out)
+{
+	auto queue = QueueManager::getInstance();
+	{
+		File file(queue->getQueueFile(), File::WRITE, File::CREATE | File::TRUNCATE);
+		string escaped;
+		file.write(SimpleXML::utf8Header);
+		file.write("<Downloads Version=\"" + versionString + "\">\r\n");
+		const auto download = [&](const string& name, const string& size, const string& more, const string& priority = "3") {
+			file.write("<Download Target=\"" + SimpleXML::escape(target(name), escaped, true) + "\" Size=\"" + size +
+				"\" Priority=\"" + priority + "\" Added=\"1\" TTH=\"" + makeTTH(5).toBase32() + "\">" + more + "</Download>\r\n");
+		};
+		download("endless.bin", "9223372036854775807", "");
+		download("negative.bin", "-1", "");
+		download("lowest.bin", "-9223372036854775808", "");
+		download("good.bin", "4096", "<Segment Start=\"9223372036854775807\" Size=\"1024\"/><Segment Start=\"1\" Size=\"9223372036854775807\"/>"
+			"<Segment Start=\"-1\" Size=\"1024\"/><Segment Start=\"3073\" Size=\"1024\"/><Segment Start=\"3072\" Size=\"1024\"/>");
+		// A priority that there isn't is chosen as for a new download. The queue of each user is found with it.
+		const auto source = "<Source CID=\"" + makeUser(1)->getCID().toBase32() + "\" Hub=\"adc://queue-index.example.invalid\"/>";
+		for(const string priority: { "-2147483648", "-2", "-1", "6", "2147483647", "99999999999999999999" }) {
+			download("priority" + priority + ".bin", "4096", source, priority);
+		}
+		download("low.bin", "4096", source, "2");
+		file.write(LIT("</Downloads>\r\n"));
+	}
+	queue->loadQueue([](float) { });
+	queue->lockedOperation([&](const QueueItem::StringMap& items) {
+		EXPECT_EQ(8U, items.size());
+		for(const auto& [name, item]: items) {
+			if(*name == target("good.bin")) {
+				ASSERT_EQ(1U, item->getDone().size());
+				EXPECT_EQ(Segment(3072, 1024), *item->getDone().begin());
+			} else {
+				EXPECT_EQ(*name == target("low.bin") ? QueueItem::LOW : QueueItem::HIGHEST, item->getPriority()) << *name;
+				EXPECT_EQ(1U, item->getSources().size()) << *name;
+			}
+		}
+	});
+}
+
+TEST_F(QueueTTHIndexTest, one_bad_letter_does_not_end_the_saved_queue)
+{
+	auto queue = QueueManager::getInstance();
+	{
+		File file(queue->getQueueFile(), File::WRITE, File::CREATE | File::TRUNCATE);
+		string escaped;
+		file.write(SimpleXML::utf8Header);
+		file.write("<Downloads Version=\"" + versionString + "\">\r\n");
+		for(const string name: { "first", "second", "third" }) {
+			file.write("<Download Target=\"" + SimpleXML::escape(target(name), escaped, true) + "\" Size=\"4096\" Priority=\"3\" Added=\"1\" TTH=\"" +
+				makeTTH(5).toBase32() + "\"><Source CID=\"" + makeUser(1)->getCID().toBase32() + "\" Hub=\"dchub://hub.example.invalid/\xc3\"/></Download>\r\n");
+		}
+		file.write(LIT("</Downloads>\r\n"));
+	}
+	queue->loadQueue([](float) { });
+	queue->lockedOperation([&](const QueueItem::StringMap& items) {
+		EXPECT_EQ(3U, items.size());
+		for(const auto& [name, item]: items) {
+			ASSERT_EQ(1U, item->getSources().size()) << *name;
+			EXPECT_TRUE(Text::validateUtf8(item->getSources().begin()->getUser().hint));
+		}
+	});
+}
+
+TEST_F(QueueTTHIndexTest, hub_addresses_cannot_change_the_saved_queue)
+{
+	SettingsManager::getInstance()->set(SettingsManager::KEEP_LISTS, true);
+	auto queue = QueueManager::getInstance();
+	const auto planted = target("planted.bin");
+	const string hash = makeTTH(66).toBase32();
+	const string addresses[] = {
+		"adcs://hub.example.invalid:1511/?kp=SHA256/ABC&other=1",
+		"dchub://hub.example.invalid:411/\"/></Download><Download Target=\"" + planted + "\" Size=\"4096\" Priority=\"5\" Added=\"1\" TTH=\"" + hash +
+			"\"><Source CID=\"" + makeUser(6)->getCID().toBase32() + "\" Hub=\"dchub://x",
+		"dchub://hub.example.invalid:411/<'>&amp;&#65;",
+		"dchub://hub.example.invalid:411/" + string(100000, 'x')
+	};
+	for(const auto& address: addresses) {
+		SCOPED_TRACE(address.substr(0, 100));
+		const auto file = target("file.bin");
+		queue->add(file, 4096, makeTTH(5), HintedUser(makeUser(1), address));
+		queue->saveQueue(true);
+		QueueManager::deleteInstance();
+		QueueManager::newInstance();
+		queue = QueueManager::getInstance();
+		queue->loadQueue([](float) { });
+		EXPECT_EQ(4096, queue->getSize(file));
+		EXPECT_EQ(-1, queue->getSize(planted));
+		queue->lockedOperation([&](const QueueItem::StringMap& items) {
+			EXPECT_EQ(1U, items.size());
+			for(const auto& [name, item]: items) {
+				ASSERT_EQ(1U, item->getSources().size()) << *name;
+				// (An address of that length is no use to anyone.)
+				EXPECT_EQ(address.size() > 65535 ? string() : address, item->getSources().begin()->getUser().hint);
+			}
+		});
+		queue->remove(file);
+	}
 }
 
 TEST_F(QueueTTHIndexTest, preserves_duplicate_tths_across_add_remove_and_move)

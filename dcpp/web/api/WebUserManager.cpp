@@ -287,8 +287,9 @@ void WebUserManager::save() {
 		{
 			File f(temp, File::WRITE, File::CREATE | File::TRUNCATE);
 			f.write(dumpJson(data, 2));
+			f.flush();
 		}
-		File::renameFile(temp, path);
+		File::replaceFile(temp, path);
 	} catch(const std::exception& e) {
 		dirty = true;
 		log("Failed to save the web users to " + path + ": " + e.what());

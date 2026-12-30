@@ -35,14 +35,14 @@ namespace dcpp {
 
 std::atomic_long Client::counts[COUNT_UNCOUNTED];
 
-uint32_t idCounter = 0;
+static std::atomic<uint32_t> idCounter { 0 };
 
 Client::Client(const string& hubURL, char separator_, bool secure_) :
 	pluginId(newPluginId(PluginIdKind::Hub)),
 	myIdentity(ClientManager::getInstance()->getMe(), 0), uniqueId(++idCounter),
-	reconnDelay(120), registered(false), autoReconnect(false),
-	encoding(Text::systemCharset), state(STATE_DISCONNECTED), sock(0), lastActivity(GET_TICK()),
-	hubUrl(hubURL), connectionUrl(hubURL), separator(separator_),
+	state(STATE_DISCONNECTED), sock(0), lastActivity(GET_TICK()),
+	hubUrl(hubURL), connectionUrl(hubURL), encoding(Text::systemCharset),
+	reconnDelay(120), registered(false), autoReconnect(false), separator(separator_),
 	secure(secure_), failoverIndex(0), usingFailover(false), countType(COUNT_UNCOUNTED)
 {
 	string file, proto, query, fragment;
@@ -66,74 +66,83 @@ void Client::reconnect() {
 }
 
 void Client::shutdown() {
-	if(sock) {
-		BufferedSocket::putSocket(sock);
-		sock = 0;
+	// First of all no more automatic reconnects: one could make a new connection while this one is given back.
+	TimerManager::getInstance()->removeListener(this);
+
+	Lock l(connectCS);
+	releaseSocket();
+}
+
+void Client::releaseSocket() {
+	// (Without a lock: only this and connectImpl change it, and both have connectCS.)
+	if(auto* const old = sock) {
+		// Waits for a callback that is running, which may use the socket until it ends.
+		old->removeListeners();
+		{
+			Lock l(stateCS);
+			sock = nullptr;
+		}
+		// From here on it can be gone at any moment.
+		BufferedSocket::putSocket(old);
 	}
 }
 
 void Client::reloadSettings(bool updateNick) {
-	/// @todo update the nick in ADC hubs?
-	string prevNick;
-	if(!updateNick)
-		prevNick = get(Nick);
-	const auto showJoins = get(ShowJoins), favShowJoins = get(FavShowJoins);
-
-	*static_cast<HubSettings*>(this) = SettingsManager::getInstance()->getHubSettings();
-	setFailoverUrls(StringList());
+	// Put together apart: other threads go on reading the settings meanwhile.
+	auto next = SettingsManager::getInstance()->getHubSettings();
+	StringList failovers;
 
 	// Start from the default so clearing a favorite's encoding takes effect.
 	string newEncoding = SETTING(NMDC_ENCODING);
 	if(newEncoding.empty())
 		newEncoding = Text::systemCharset;
 
-	auto fav = FavoriteManager::getInstance()->getFavoriteHubEntry(getHubUrl());
-	if(fav) {
-		FavoriteManager::getInstance()->mergeHubSettings(*fav, *this);
+	string password;
+	FavoriteManager::getInstance()->readFavoriteHub(getHubUrl(), [&](const FavoriteHubEntry& fav) {
+		FavoriteManager::getInstance()->mergeHubSettings(fav, next);
 
-		if(!fav->getPassword().empty())
-			setPassword(fav->getPassword());
+		password = fav.getPassword();
 
-		if(!fav->getEncoding().empty())
-			newEncoding = fav->getEncoding();
+		if(!fav.getEncoding().empty())
+			newEncoding = fav.getEncoding();
 
-		setFailoverUrls(fav->getFailoverServers());
-	}
+		failovers = fav.getFailoverServers();
+	});
+	if(!password.empty())
+		setPassword(password);
+	setFailoverUrls(failovers);
+
+	if(updateNick)
+		checkNick(next.get(HubSettings::Nick));
+
+	Lock l(stateCS);
+	/// @todo update the nick in ADC hubs?
+	if(!updateNick)
+		next.get(HubSettings::Nick) = settings.get(HubSettings::Nick);
 
 	// What /showjoins and /favshowjoins chose in the window of the hub lasts until the settings change: this runs
 	// each time our information is sent, once a minute at least.
-	const auto keepChoice = [this](HubBoolSetting setting, tribool chosen, tribool& before) {
-		const auto now = get(setting);
+	const auto keepChoice = [&](HubSettings::HubBoolSetting setting, tribool& before) {
+		const auto now = next.get(setting);
 		if(toInt(now) == toInt(before))
-			get(setting) = chosen;
+			next.get(setting) = settings.get(setting);
 		before = now;
 	};
-	keepChoice(ShowJoins, showJoins, settingsShowJoins);
-	keepChoice(FavShowJoins, favShowJoins, settingsFavShowJoins);
+	keepChoice(HubSettings::ShowJoins, settingsShowJoins);
+	keepChoice(HubSettings::FavShowJoins, settingsFavShowJoins);
 
-	// This runs on every NMDC info refresh while other threads read the encoding,
-	// so only replace the string when it actually changes.
-	if(encoding != newEncoding)
-		setEncoding(newEncoding);
-
-	if(updateNick)
-		checkNick(get(Nick));
-	else
-		get(Nick) = prevNick;
+	settings = std::move(next);
+	encoding = std::move(newEncoding);
 }
 
-const string& Client::getUserIp4() const {
-	if(!get(UserIp).empty()) {
-		return get(UserIp);
-	}
-	return CONNSETTING(EXTERNAL_IP);
+string Client::getUserIp4() const {
+	const auto ip = get(HubSettings::UserIp);
+	return ip.empty() ? CONNSETTING(EXTERNAL_IP) : ip;
 }
 
-const string& Client::getUserIp6() const {
-	if(!get(UserIp6).empty()) {
-		return get(UserIp6);
-	}
-	return CONNSETTING(EXTERNAL_IP6);
+string Client::getUserIp6() const {
+	const auto ip = get(HubSettings::UserIp6);
+	return ip.empty() ? CONNSETTING(EXTERNAL_IP6) : ip;
 }
 
 bool Client::isActive() const {
@@ -149,14 +158,20 @@ bool Client::isActiveV6() const {
 }
 
 void Client::connect() {
+	Lock l(connectCS);
 	connectImpl(true);
 }
 
 void Client::connectWithCredentials(const string& nick, const string& password) {
+	Lock l(connectCS);
 	connectImpl(true, &nick, &password);
 }
 
+/** Needs connectCS. */
 void Client::connectImpl(bool resetAttemptedHubUrls, const string* nick, const string* password) {
+	// The previous connection goes first: its callbacks use what is changed below.
+	releaseSocket();
+
 	if(resetAttemptedHubUrls) {
 		attemptedHubUrls.clear();
 		setConnectionUrl(hubUrl, false);
@@ -166,26 +181,22 @@ void Client::connectImpl(bool resetAttemptedHubUrls, const string* nick, const s
 	updateActivity();
 	keyprintMismatch = false;
 
-	if(sock) {
-		BufferedSocket::putSocket(sock);
-		sock = 0;
-	}
-
 	// The previous session no longer contributes while reconnecting or failing over.
-	// Detach its socket callbacks before changing the count.
 	state = STATE_CONNECTING;
 	updateCounts(true);
 
 	setAutoReconnect(true);
 	setReconnDelay(120 + Util::rand(0, 60));
 	reloadSettings(true);
-	if(nick && !nick->empty()) get(HubSettings::Nick) = *nick;
+	if(nick && !nick->empty()) set(HubSettings::Nick, *nick);
 	if(password) setPassword(*password);
 	setRegistered(false);
 	setMyIdentity(Identity(ClientManager::getInstance()->getMe(), 0));
 	setHubIdentity(Identity());
 
 	try {
+		// (Others see it only when it is on its way.)
+		Lock l(stateCS);
 		sock = BufferedSocket::getSocket(separator, v4only());
 		sock->addListener(this);
 		sock->connect(address, port, secure, SETTING(ALLOW_UNTRUSTED_HUBS), true, keyprint);
@@ -257,7 +268,7 @@ bool Client::isEncryptedUrl(const string& url) noexcept {
 }
 
 bool Client::isDowngrade(const string& target) const noexcept {
-	return (isEncryptedUrl(hubUrl) || isEncryptedUrl(connectionUrl)) && !isEncryptedUrl(target);
+	return (isEncryptedUrl(hubUrl) || isEncryptedUrl(getConnectionUrl())) && !isEncryptedUrl(target);
 }
 
 void Client::setHubFailovers(const StringList& urls) {
@@ -277,8 +288,9 @@ void Client::setHubFailovers(const StringList& urls) {
 	hubFailoverUrls = accepted;
 
 	if(!accepted.empty()) {
-		auto fav = FavoriteManager::getInstance()->getFavoriteHubEntry(getHubUrl());
-		if(fav && fav->getFailoverServers().empty()) {
+		bool none = false;
+		FavoriteManager::getInstance()->readFavoriteHub(getHubUrl(), [&none](const FavoriteHubEntry& fav) { none = fav.getFailoverServers().empty(); });
+		if(none) {
 			FavoriteManager::getInstance()->setFailoverServers(getHubUrl(), accepted);
 		}
 	}
@@ -297,6 +309,7 @@ bool Client::setConnectionUrl(const string& hubURL, bool validateProtocol) {
 	if(address_.empty() || port_.empty())
 		return false;
 
+	Lock l(stateCS);
 	connectionUrl = hubURL;
 	address = address_;
 	port = port_;
@@ -337,21 +350,21 @@ bool Client::hasAttemptedHubUrl(const string& hubURL) const {
 
 void Client::info(Holder h) {
 	if(isConnected()) {
-		sock->callAsync([this, h = std::move(h)] { infoImpl(); });
+		callAsync([this, h = std::move(h)] { infoImpl(); });
 	}
 }
 
 void Client::callAsync(std::function<void ()> f) {
-	if(auto* const socket = sock) {
+	withSocket([this, &f](BufferedSocket& connection) {
 		// The function runs as a callback of this hub, like the lines of the hub do: closing the hub (shutdown) waits for it,
 		// and it is not run once the hub has stopped listening to its socket, so it may use the hub.
-		socket->callAsync([socket, this, f = std::move(f)] { socket->callListener(this, f); });
-	}
+		connection.callAsync([socket = &connection, this, f = std::move(f)] { socket->callListener(this, f); });
+	});
 }
 
 void Client::send(const char* aMessage, size_t aLen, bool binary) {
+	// (The connection can end at any moment, whatever the caller found out just before.)
 	if(!isConnected()) {
-		dcassert(0);
 		return;
 	}
 
@@ -363,18 +376,34 @@ void Client::send(const char* aMessage, size_t aLen, bool binary) {
 			return;
 		if(verdict.replaced()) {
 			updateActivity();
-			sock->write(verdict.data.data(), verdict.data.size());
+			withSocket([&verdict](BufferedSocket& socket) { socket.write(verdict.data.data(), verdict.data.size()); });
 			return;
 		}
 	}
 
 	updateActivity();
-	sock->write(aMessage, aLen);
+	withSocket([aMessage, aLen](BufferedSocket& socket) { socket.write(aMessage, aLen); });
+}
+
+void Client::noteConnection() {
+	ConnectionInfo now;
+	now.ip = sock->getIp();
+	now.localIp = sock->getLocalIp();
+	now.localPort = sock->getLocalPort();
+	now.v6 = sock->isV6Valid();
+	now.secure = sock->isSecure();
+	now.trusted = sock->isTrusted();
+	now.cipherName = sock->getCipherName();
+	now.tlsInfo = sock->getTlsInfo();
+	now.keyprint = sock->getKeyprint();
+
+	Lock l(stateCS);
+	connection = std::move(now);
 }
 
 void Client::on(Connected) noexcept {
 	updateActivity();
-	ip = sock->getIp();
+	noteConnection();
 
 	fire(ClientListener::Connected(), this);
 	state = STATE_PROTOCOL;
@@ -396,16 +425,19 @@ void Client::on(Failed, const string& aLine) noexcept {
 	updateCounts(true);
 	updateActivity();
 	FavoriteManager::getInstance()->removeUserCommand(getHubUrl());
-	if(getAutoReconnect() && advanceFailoverUrl()) {
-		connectImpl(false);
-		return;
+	{
+		// (Somebody who is just connecting or closing the hub may be waiting for this to end.)
+		std::unique_lock<CriticalSection> l(connectCS, std::try_to_lock);
+		if(l && getAutoReconnect() && advanceFailoverUrl()) {
+			connectImpl(false);
+			return;
+		}
 	}
 	fire(ClientListener::Failed(), this, aLine);
 }
 
 void Client::disconnect(bool graceLess) {
-	if(sock)
-		sock->disconnect(graceLess);
+	withSocket([graceLess](BufferedSocket& socket) { socket.disconnect(graceLess); });
 }
 
 bool Client::isConnected() const {
@@ -414,23 +446,28 @@ bool Client::isConnected() const {
 }
 
 bool Client::isSecure() const {
-	return isConnected() && sock->isSecure();
+	Lock l(stateCS);
+	return isConnected() && connection.secure;
 }
 
 bool Client::isTrusted() const {
-	return isConnected() && sock->isTrusted();
+	Lock l(stateCS);
+	return isConnected() && connection.trusted;
 }
 
 string Client::getCipherName() const {
-	return isConnected() ? sock->getCipherName() : Util::emptyString;
+	Lock l(stateCS);
+	return isConnected() ? connection.cipherName : Util::emptyString;
 }
 
 string Client::getTlsInfo() const {
-	return isConnected() ? sock->getTlsInfo() : Util::emptyString;
+	Lock l(stateCS);
+	return isConnected() ? connection.tlsInfo : Util::emptyString;
 }
 
 ByteVector Client::getKeyprint() const {
-	return isConnected() ? sock->getKeyprint() : vector<uint8_t>();
+	Lock l(stateCS);
+	return isConnected() ? connection.keyprint : ByteVector();
 }
 
 void Client::updateCounts(bool aRemove) {
@@ -460,7 +497,17 @@ string Client::getCounts() {
 
 void Client::updateUsers() {
 	// this is a public call, can come from any thread. bring it to this hub's thread.
-	if(sock) sock->callAsync([this] { auto users = getUsers(); updated(users); });
+	callAsync([this] { auto users = getUsers(); updated(users); });
+}
+
+void Client::checkCrowd(size_t count) noexcept {
+	// (Only once: until the connection ends, what came with it can add a few more.)
+	if(count == MAX_USERS + 1) {
+		setAutoReconnect(false);
+		fire(ClientListener::StatusMessage(), this, str(F_("This hub lists more than %1% users. No real hub has as many, so the connection was closed; "
+			"automatic reconnect has been disabled.") % MAX_USERS), ClientListener::FLAG_NORMAL);
+		disconnect(false);
+	}
 }
 
 void Client::updated(OnlineUser& user) {
@@ -481,8 +528,11 @@ void Client::on(Line, const string& aLine) noexcept {
 
 void Client::on(Second, uint64_t aTick) noexcept {
 	if(state == STATE_DISCONNECTED && getAutoReconnect() && (aTick > (getLastActivity() + getReconnDelay() * 1000)) ) {
-		// Try to reconnect...
-		connect();
+		// Try to reconnect... unless somebody is doing it at this moment.
+		std::unique_lock<CriticalSection> l(connectCS, std::try_to_lock);
+		if(l && state == STATE_DISCONNECTED) {
+			connect();
+		}
 	}
 }
 

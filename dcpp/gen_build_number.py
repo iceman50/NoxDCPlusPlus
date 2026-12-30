@@ -3,7 +3,20 @@
 
 import os
 import re
+import time
 from pathlib import Path
+
+
+def replace_file(source, target):
+    """Put a file in the place of another. On Windows that is refused while a third program (a virus scanner, an
+    editor) reads the old one, which it does for a moment only."""
+    for wait in (0.05, 0.1, 0.2, 0.4, 0.8, 1.6):
+        try:
+            source.replace(target)
+            return
+        except PermissionError:
+            time.sleep(wait)
+    source.replace(target)
 
 
 def next_build_number(counter):
@@ -27,7 +40,7 @@ def next_build_number(counter):
             number = previous + 1
             temporary = counter.with_suffix(".tmp")
             temporary.write_bytes(b"%d\n" % number)
-            temporary.replace(counter)
+            replace_file(temporary, counter)
             return number
         finally:
             if os.name == "nt":

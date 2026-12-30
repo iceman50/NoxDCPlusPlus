@@ -19,6 +19,7 @@
 #define DCPLUSPLUS_DCPP_WEB_TIMER_H
 
 #include <dcpp/core/thread/Thread.h>
+#include <dcpp/core/thread/ThreadId.h>
 
 #include <chrono>
 #include <condition_variable>
@@ -114,7 +115,7 @@ private:
 	bool running = false;
 	bool permanentlyStopped = false;
 	bool executing = false;
-	std::thread::id executingThread;
+	ThreadId executingThread {};
 	TimerService::clock::time_point due;
 };
 

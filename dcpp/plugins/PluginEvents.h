@@ -37,6 +37,7 @@
 #include <thread>
 #include <vector>
 
+#include <dcpp/core/thread/ThreadId.h>
 #include <dcpp/plugins/dcapi2.h>
 
 namespace dcpp {
@@ -227,7 +228,7 @@ private:
 		std::deque<Item> items;
 		size_t bytes = 0, maxItems = 20000, maxBytes = 8u << 20;
 		uint64_t running = 0;                 // the subscription whose callback is running (0: none)
-		std::atomic<std::thread::id> worker { std::thread::id() };   // the dispatcher thread; read by other threads without the lock
+		std::atomic<ThreadId> worker { ThreadId() };   // the dispatcher thread; read by other threads without the lock
 		bool closed = false, started = false, done = true;
 		uint64_t dropped = 0, droppedTotal = 0, delivered = 0;
 		dcapi2_observer_fn dropFn = nullptr;  // where to report drops: the observer that lost an event

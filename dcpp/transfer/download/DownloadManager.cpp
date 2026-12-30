@@ -463,10 +463,8 @@ void DownloadManager::endData(UserConnection* aSource) {
 	if(d->getType() == Transfer::TYPE_TREE) {
 		d->getOutput()->flush();
 
-		int64_t bl = 1024;
-		while(bl * (int64_t)d->getTigerTree().getLeaves().size() < d->getTigerTree().getFileSize())
-			bl *= 2;
-		d->getTigerTree().setBlockSize(bl);
+		d->getTigerTree().setBlockSize(TigerTree::calcBlockSizeFor(d->getTigerTree().getFileSize(),
+			static_cast<int64_t>(d->getTigerTree().getLeaves().size())));
 		d->getTigerTree().calcRoot();
 
 		if(!(d->getTTH() == d->getTigerTree().getRoot())) {

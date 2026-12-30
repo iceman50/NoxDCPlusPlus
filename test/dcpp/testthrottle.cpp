@@ -7,7 +7,10 @@
 #include <dcpp/connection/ThrottleManager.h>
 #include <dcpp/transfer/upload/UploadManager.h>
 
+#include <atomic>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <future>
 #include <thread>
 
@@ -116,6 +119,63 @@ TEST_F(ThrottleManagerTest, concurrent_transfers_exhaust_one_shared_budget_and_r
 	transfer(socket, 17179869184LL);
 	EXPECT_EQ(34359738368LL, socket.sent.load());
 	EXPECT_EQ(34359738368LL, socket.received.load());
+}
+
+// The timer has a thread of its own, which has ended by the time another one lets go of the transfers: the program never came
+// to its end while a transfer waited here.
+TEST_F(ThrottleManagerTest, shutdown_from_another_thread_than_the_timer_releases_waiting_transfers)
+{
+	setRate(1);
+	std::thread([this] { refill(); refill(); }).join();
+	CountingSocket socket;
+	const auto limiter = ThrottleManager::getInstance();
+	size_t budget = 1024;
+	EXPECT_EQ(1024, limiter->read(&socket, nullptr, budget, true));
+	EXPECT_EQ(1024, limiter->write(&socket, nullptr, budget, true));
+
+	auto read = std::async(std::launch::async, [&] { return limiter->read(&socket, nullptr, 1024, true); });
+	auto write = std::async(std::launch::async, [&] {
+		size_t len = 1024;
+		return limiter->write(&socket, nullptr, len, true);
+	});
+	EXPECT_EQ(std::future_status::timeout, read.wait_for(50ms));
+	EXPECT_EQ(std::future_status::timeout, write.wait_for(50ms));
+	limiter->shutdown();
+	if(read.wait_for(5s) != std::future_status::ready || write.wait_for(5s) != std::future_status::ready) {
+		// Nothing can get them back: waiting for them would keep the tests from ending, too.
+		std::puts("The transfers still wait after shutdown()");
+		std::fflush(stdout);
+		std::_Exit(1);
+	}
+	EXPECT_EQ(-1, read.get());
+	EXPECT_EQ(0, write.get());
+	// From now on nothing is limited.
+	EXPECT_EQ(100000, limiter->read(&socket, nullptr, 100000, true));
+	size_t len = 100000;
+	EXPECT_EQ(100000, limiter->write(&socket, nullptr, len, true));
+}
+
+TEST_F(ThrottleManagerTest, refills_in_another_thread_do_not_hold_up_the_transfers)
+{
+	setRate(1);
+	refill();
+	CountingSocket socket;
+	const auto limiter = ThrottleManager::getInstance();
+	// Another thread refills all the time: a transfer that finds nothing left goes on with the next refill.
+	std::atomic<bool> stop { false };
+	std::thread timer([&] { while(!stop) refill(); });
+	const auto start = std::chrono::steady_clock::now();
+	for(int i = 0; i < 2000; ++i) {
+		limiter->read(&socket, nullptr, 1024, true);
+		size_t len = 1024;
+		limiter->write(&socket, nullptr, len, true);
+	}
+	const auto taken = std::chrono::steady_clock::now() - start;
+	stop = true;
+	timer.join();
+	EXPECT_LT(taken, 5s);
+	EXPECT_GT(socket.received.load(), 0);
+	EXPECT_GT(socket.sent.load(), 0);
 }
 
 TEST_F(ThrottleManagerTest, maximum_rate_keeps_individual_socket_calls_within_int_range)

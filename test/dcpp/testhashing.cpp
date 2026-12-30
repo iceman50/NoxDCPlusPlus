@@ -205,6 +205,33 @@ TEST(TigerTreeHasherTest, rejects_invalid_sizes_and_tree_block_layouts) {
 	}
 }
 
+TEST(TigerTreeTest, block_sizes_end_for_any_size_that_somebody_claims) {
+	constexpr auto largest = std::numeric_limits<int64_t>::max();
+	EXPECT_EQ(1U, TigerTree::calcBlocks(0, 1024));
+	EXPECT_EQ(1U, TigerTree::calcBlocks(-1, 1024));
+	EXPECT_EQ(1U, TigerTree::calcBlocks(std::numeric_limits<int64_t>::min(), 1024));
+	EXPECT_EQ(1U, TigerTree::calcBlocks(1024, 1024));
+	EXPECT_EQ(2U, TigerTree::calcBlocks(1025, 1024));
+	EXPECT_EQ(1ULL << 53, TigerTree::calcBlocks(largest, 1024));
+	EXPECT_EQ(1U, TigerTree::calcBlocks(largest, largest));
+
+	EXPECT_EQ(1024, TigerTree::calcBlockSize(0, 10));
+	EXPECT_EQ(1024, TigerTree::calcBlockSize(512 * 1024, 10));
+	EXPECT_EQ(2048, TigerTree::calcBlockSize(512 * 1024 + 1, 10));
+	EXPECT_EQ(1LL << 54, TigerTree::calcBlockSize(largest, 10));
+	EXPECT_EQ(1024, TigerTree::calcBlockSize(-1, 10));
+	EXPECT_EQ(1LL << 62, TigerTree::calcBlockSize(1LL << 62, 1));
+	// (No block is large enough for a single leaf here, but the search for one has to end.)
+	EXPECT_EQ(1LL << 62, TigerTree::calcBlockSize(largest, 1));
+
+	EXPECT_EQ(1024, TigerTree::calcBlockSizeFor(3 * 1024, 3));
+	EXPECT_EQ(2048, TigerTree::calcBlockSizeFor(3 * 1024, 2));
+	EXPECT_EQ(4096, TigerTree::calcBlockSizeFor(3 * 1024, 1));
+	EXPECT_EQ(4096, TigerTree::calcBlockSizeFor(3 * 1024, 0));
+	EXPECT_EQ(1LL << 62, TigerTree::calcBlockSizeFor(largest, 0));
+	EXPECT_EQ(1024, TigerTree::calcBlockSizeFor(largest, largest));
+}
+
 TEST(TigerTreeHasherBenchmark, DISABLED_compare_serial_and_parallel_file_hashing) {
 	const auto data = makeHashData(128 * 1024 * 1024);
 	TemporaryHashFile temporary(data);

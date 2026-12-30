@@ -386,9 +386,8 @@ bool SimpleXMLReader::declEncodingValue() {
 			advancePos(1);
 			return true;
 		} else if(c == '&') {
-			if(!entref(encoding)) {
-				return false;
-			}
+			// This is true as well when the rest of the reference has not come yet, so process() has to see whether it went on.
+			return entref(encoding);
 		} else {
 			append(encoding, MAX_VALUE_SIZE, c);
 			advancePos(1);
@@ -706,6 +705,7 @@ bool SimpleXMLReader::process() {
 		case STATE_DECL_ENCODING_NAME_QUOT:
 			declEncodingValue()
 			|| spaceOrError("Expecting encoding value");
+			break;
 		case STATE_DECL_STANDALONE:
 			literal(LITN("standalone"), false, STATE_DECL_STANDALONE_EQ)
 			|| literal(LITN("?>"), false, STATE_CONTENT)

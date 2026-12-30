@@ -22,8 +22,11 @@
 #include <dcpp/core/header/typedefs.h>
 
 #include <dcpp/core/crypto/CryptoManager.h>
+#include <optional>
+
 #include <dcpp/connection/socket/Socket.h>
 #include <dcpp/core/Singleton.h>
+#include <dcpp/core/thread/CriticalSection.h>
 
 #include <dcpp/core/crypto/SSL.h>
 
@@ -68,6 +71,7 @@ public:
 
 	virtual bool isSecure() const noexcept { return true; }
 
+	// What is known of the connection between the end of its handshake and its own end; other threads may ask, too.
 	bool isPrivateTransferSecure() const noexcept override;
 	virtual bool isTrusted() const noexcept;
 	bool getExpiredCertificate(time_t& notAfter) const noexcept override;
@@ -93,9 +97,27 @@ protected:
 	void noteFailedFirstAnswer(bool timedOut) noexcept;
 
 private:
+	/** What the library says about a finished handshake. Its own objects belong to the thread of the connection, where it may replace or
+	free them at any time (a session ticket that arrives makes it put another session in the place of the one in use), so others get
+	this copy. */
+	struct Details {
+		bool trusted = false;
+		bool privateTransfer = false;	// good enough for Private Send, whatever the user requires beyond that
+		bool postQuantum = false;
+		std::optional<time_t> expired;	// the end of the certificate's time, if that was the only thing wrong with it
+		string cipherName;
+		string tlsInfo;
+		ByteVector keyprint;
+	};
+
+	/** On the thread of the connection, after each change of what Details keeps. */
+	void noteDetails() noexcept;
 	bool hasPendingRead();
 	/** The negotiated key exchange group, such as "X25519MLKEM768"; empty when there is none (TLS 1.2 with an RSA key exchange) or it can't be told. */
 	string getKeyExchangeGroup() const noexcept;
+
+	mutable CriticalSection detailsCS;
+	Details details;
 
 	SSL_CTX* ctx;
 	ssl::SSL ssl;

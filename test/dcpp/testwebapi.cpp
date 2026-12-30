@@ -1564,17 +1564,17 @@ TEST_F(webhubs, hubs_opened_through_the_api_are_listed_and_closed) {
 	json statusEvent = s.event("hub_status");
 	ASSERT_FALSE(statusEvent.is_null());
 	EXPECT_EQ(id, statusEvent["id"]);
-	auto messages = s.call("GET", path + "/messages/50");
-	ASSERT_EQ(200, messages["code"]);
-	ASSERT_FALSE(messages["data"].empty());
-	bool sawError = false;
-	for(const auto& m: messages["data"]) {
-		ASSERT_TRUE(m.contains("log_message"));
-		if(m["log_message"]["severity"] == "error") {
-			sawError = true;
+	// (An instant after it counts as disconnected.)
+	EXPECT_TRUE(waitUntil([&] {
+		const auto messages = s.call("GET", path + "/messages/50");
+		EXPECT_EQ(200, messages["code"]);
+		bool sawError = false;
+		for(const auto& m: messages["data"]) {
+			EXPECT_TRUE(m.contains("log_message"));
+			sawError = sawError || m["log_message"]["severity"] == "error";
 		}
-	}
-	EXPECT_TRUE(sawError);
+		return sawError;
+	}));
 
 	// Reconnecting works on the hub, and the viewer can look but not touch.
 	WebClient h;

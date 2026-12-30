@@ -5,6 +5,7 @@
 #include "stdinc.h"
 #include <dcpp/private_chat/MessageOutbox.h>
 #include <dcpp/util/text/Text.h>
+#include <algorithm>
 #include <set>
 
 namespace dcpp {

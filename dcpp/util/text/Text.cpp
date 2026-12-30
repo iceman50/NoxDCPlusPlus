@@ -166,43 +166,38 @@ string iconvCharset(const string& charset) {
 } // namespace
 #endif
 
-int utf8ToWc(const char* str, wchar_t& c) {
-	const auto c0 = static_cast<uint8_t>(str[0]);
-	const auto bytes = 2 + !!(c0 & 0x20) + ((c0 & 0x30) == 0x30);
-
-	if((c0 & 0xc0) == 0xc0) {                  // 11xx xxxx
-		// # bytes of leading 1's; check for 0 next
-		const auto check_bit = 1 << (7 - bytes);
-		if (c0 & check_bit)
-			return -1;
-
-		c = (check_bit - 1) & c0;
-
-		// 2-4 total, or 1-3 additional, bytes
-		// Can't run off end of str so long as has sub-0x80-terminator
-		for (auto i = 1; i < bytes; ++i) {
-			const auto ci = static_cast<uint8_t>(str[i]);
-			if ((ci & 0xc0) != 0x80)
-				return -i;
-			c = (c << 6) | (ci & 0x3f);
-		}
-
-		// Invalid UTF-8 code points
-		if (c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)) {
-			// "REPLACEMENT CHARACTER": used to replace an incoming character
-			// whose value is unknown or unrepresentable in Unicode
-			c = 0xfffd;
-			return -bytes;
-		}
-
-		return bytes;
-	} else if ((c0 & 0x80) == 0) {             // 0xxx xxxx
-		c = static_cast<unsigned char>(str[0]);
+int utf8ToCodePoint(const char* str, char32_t& c) noexcept {
+	const auto first = static_cast<uint8_t>(str[0]);
+	if(first < 0x80) {                         // 0xxx xxxx
+		c = first;
 		return 1;
-	} else {                                   // 10xx xxxx
+	}
+
+	c = 0xfffd;
+	if(first < 0xc0 || first >= 0xf8) {        // 10xx xxxx (the middle of a character) or 1111 1xxx
 		return -1;
 	}
-	dcassert(0);
+
+	const int bytes = first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4;
+	char32_t value = first & (0x7f >> bytes);
+	for(int i = 1; i < bytes; ++i) {
+		// The null at the end of the text is no 10xx xxxx either, so nothing behind it is read.
+		const auto next = static_cast<uint8_t>(str[i]);
+		if((next & 0xc0) != 0x80) {
+			return -i;
+		}
+		value = (value << 6) | (next & 0x3f);
+	}
+
+	// A character has one valid form, the shortest: a "/" or "." in more bytes than it needs would get past
+	// everything that looks for one.
+	const char32_t least = bytes == 2 ? 0x80 : bytes == 3 ? 0x800 : 0x10000;
+	if(value < least || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) {
+		return -bytes;
+	}
+
+	c = value;
+	return bytes;
 }
 
 void wcToUtf8(wchar_t c, string& str) {
@@ -336,8 +331,8 @@ const string& wideToAcp(const wstring& str, string& tmp, const string& toCharset
 bool validateUtf8(const string& str) noexcept {
 	string::size_type i = 0;
 	while(i < str.length()) {
-		wchar_t dummy = 0;
-		int j = utf8ToWc(&str[i], dummy);
+		char32_t dummy;
+		int j = utf8ToCodePoint(&str[i], dummy);
 		if(j < 0)
 			return false;
 		i += j;
@@ -462,16 +457,10 @@ const wstring& utf8ToWide(const string& str, wstring& tgt) noexcept {
 	tgt.reserve(str.length());
 	string::size_type n = str.length();
 	for(string::size_type i = 0; i < n; ) {
-		wchar_t c = 0;
-		int x = utf8ToWc(str.c_str() + i, c);
-		if(x < 0) {
-			// As on Windows, whose conversion puts U+FFFD, "REPLACEMENT CHARACTER", where the bytes are no UTF-8.
-			tgt += L'\xFFFD';
-			i += abs(x);
-		} else {
-			i += x;
-			tgt += c;
-		}
+		// As on Windows, whose conversion puts U+FFFD, "REPLACEMENT CHARACTER", where the bytes are no UTF-8.
+		char32_t c;
+		i += abs(utf8ToCodePoint(str.c_str() + i, c));
+		tgt += static_cast<wchar_t>(c);
 	}
 	return tgt;
 #endif
@@ -502,14 +491,18 @@ const string& toLower(const string& str, string& tmp) noexcept {
 	tmp.reserve(str.length());
 	const char* end = &str[0] + str.length();
 	for(const char* p = &str[0]; p < end;) {
-		wchar_t c = 0;
-		int n = utf8ToWc(p, c);
+		char32_t c;
+		int n = utf8ToCodePoint(p, c);
 		if(n < 0) {
 			tmp += '_';
 			p += abs(n);
 		} else {
 			p += n;
-			wcToUtf8(toLower(c), tmp);
+			// Where wchar_t has 16 bits this cuts off the rest of a character beyond U+FFFF. That stays: the
+			// identities of the users of NMDC hubs, which favorites and the queue keep, are made of the result.
+			// Only a null, which would end the text, must not come of it.
+			const auto wide = static_cast<wchar_t>(c);
+			wcToUtf8(!wide && c ? static_cast<wchar_t>(0xfffd) : toLower(wide), tmp);
 		}
 	}
 	return tmp;
@@ -570,25 +563,29 @@ const string& convert(const string& str, string& tmp, const string& fromCharset,
 		const char *inbuf = str.data();
 		char *outbuf = (char *)tmp.data();
 
+		const bool ofUtf8 = isUtf8Charset(fromCharset);
 		while (inleft > 0) {
 			rv = iconv(cd, (ICONV_CONST char **)&inbuf, &inleft, &outbuf, &outleft);
 			if (rv == (size_t)-1) {
-				size_t used = outbuf - tmp.data();
-				if (errno == E2BIG) {
-					len *= 2;
-					tmp.resize(len);
-					outbuf = (char *)tmp.data() + used;
-					outleft = len - used;
+				if (errno != E2BIG) {
+					// Bytes that are no text in the one charset, or a character that the other one doesn't have: "_"
+					// takes its place. It must not just go missing: a folder named "." + such a character + "."
+					// would become "..", the folder above.
+					const char* mark = "_";
+					size_t markleft = 1;
+					if (iconv(cd, (ICONV_CONST char **)&mark, &markleft, &outbuf, &outleft) != (size_t)-1 || errno != E2BIG) {
+						do {
+							++inbuf;
+							--inleft;
+						} while (ofUtf8 && inleft > 0 && (static_cast<uint8_t>(*inbuf) & 0xc0) == 0x80);
+						continue;
+					}
 				}
-				else if (errno == EILSEQ) {
-					++inbuf;
-					--inleft;
-					tmp[used] = '_';
-				}
-				else {
-					tmp.replace(used, inleft, string(inleft, '_'));
-					inleft = 0;
-				}
+				const size_t used = outbuf - tmp.data();
+				len *= 2;
+				tmp.resize(len);
+				outbuf = (char *)tmp.data() + used;
+				outleft = len - used;
 			}
 		}
 		iconv_close(cd);
@@ -604,46 +601,32 @@ const string& convert(const string& str, string& tmp, const string& fromCharset,
 }
 } // namespace Text
 
-string Text::toDOS(string tmp) {
-	if(tmp.empty())
-		return Util::emptyString;
-
-	if(tmp[0] == '\r' && (tmp.size() == 1 || tmp[1] != '\n')) {
-		tmp.insert(1, "\n");
-	}
-	for(string::size_type i = 1; i < tmp.size() - 1; ++i) {
-		if(tmp[i] == '\r' && tmp[i+1] != '\n') {
-			// Mac ending
-			tmp.insert(i+1, "\n");
-			i++;
-		} else if(tmp[i] == '\n' && tmp[i-1] != '\r') {
-			// Unix encoding
-			tmp.insert(i, "\r");
-			i++;
+namespace {
+	/** Mac (\r) and Unix (\n) line breaks as those of DOS. */
+	template<typename string_t>
+	string_t dosLineBreaks(const string_t& text) {
+		string_t ret;
+		ret.reserve(text.size() + 64);
+		for(size_t i = 0; i < text.size(); ++i) {
+			const auto c = text[i];
+			if(c == '\n' && (i == 0 || text[i - 1] != '\r')) {
+				ret += '\r';
+			}
+			ret += c;
+			if(c == '\r' && (i + 1 == text.size() || text[i + 1] != '\n')) {
+				ret += '\n';
+			}
 		}
+		return ret;
 	}
-	return tmp;
 }
 
-wstring Text::toDOS(wstring tmp) {
-	if(tmp.empty())
-		return Util::emptyStringW;
+string Text::toDOS(const string& text) {
+	return dosLineBreaks(text);
+}
 
-	if(tmp[0] == L'\r' && (tmp.size() == 1 || tmp[1] != L'\n')) {
-		tmp.insert(1, L"\n");
-	}
-	for(string::size_type i = 1; i < tmp.size() - 1; ++i) {
-		if(tmp[i] == L'\r' && tmp[i+1] != L'\n') {
-			// Mac ending
-			tmp.insert(i+1, L"\n");
-			i++;
-		} else if(tmp[i] == L'\n' && tmp[i-1] != L'\r') {
-			// Unix encoding
-			tmp.insert(i, L"\r");
-			i++;
-		}
-	}
-	return tmp;
+wstring Text::toDOS(const wstring& text) {
+	return dosLineBreaks(text);
 }
 
 } // namespace dcpp

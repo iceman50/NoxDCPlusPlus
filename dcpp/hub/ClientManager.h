@@ -19,6 +19,7 @@
 #ifndef DCPLUSPLUS_DCPP_CLIENT_MANAGER_H
 #define DCPLUSPLUS_DCPP_CLIENT_MANAGER_H
 
+#include <atomic>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -185,11 +186,14 @@ private:
 	NickMap nicks;
 
 	UserPtr me;
+	/// Set as soon as \a me is complete: any thread may ask for it first.
+	std::atomic<bool> meReady { false };
 
 	Socket udp;
 	CriticalSection udpCs;
 
 	CID pid;
+	std::atomic<bool> pidReady { false };
 
 	friend class Singleton<ClientManager>;
 	friend class PluginHostApi;      // sends datagrams for plugins (udp_send)

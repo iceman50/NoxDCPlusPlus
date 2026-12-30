@@ -47,7 +47,7 @@ string sourceStamp(const string& source) {
 	if(ec) throw Exception("Unable to stat file list");
 	const auto time = std::filesystem::last_write_time(path, ec);
 	if(ec) throw Exception("Unable to stat file list");
-	return source + ":" + std::to_string(size) + ":" + std::to_string(time.time_since_epoch().count()) + ":" + std::to_string(SETTING(MAX_FILELIST_SIZE));
+	return source + ":" + std::to_string(size) + ":" + std::to_string(static_cast<int64_t>(time.time_since_epoch().count())) + ":" + std::to_string(SETTING(MAX_FILELIST_SIZE));
 }
 
 int collate(void*, int an, const void* a, int bn, const void* b) {
@@ -150,7 +150,7 @@ void FilelistCache::addFile(DirectoryListing::Directory* dir, const DirectoryLis
 	string indent, tmp;
 	file.save(output, indent, tmp);
 	++dir->cachedFileCount;
-	dir->cachedSize += file.getSize();
+	dir->cachedSize = Util::addSizes(dir->cachedSize, file.getSize());
 	if(chunk.size() >= 512 * 1024) flushChunk();
 }
 

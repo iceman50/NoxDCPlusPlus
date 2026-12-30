@@ -129,7 +129,7 @@ public:
 		insertFile(db, orphanFile, timeStamp + 1, tree.getFileSize(), makeRoot(33));
 	}
 
-	static void writeLegacyStore(const string& configPath, const string& fileName, uint32_t timeStamp, const TigerTree& tree) {
+	static void writeLegacyStore(const string& configPath, const string& fileName, uint32_t timeStamp, const TigerTree& tree, const string& moreTrees = string()) {
 		const auto dataPath = configPath + "HashData.dat";
 		const auto indexPath = configPath + "HashIndex.xml";
 
@@ -145,7 +145,7 @@ public:
 		index << "<HashStore Version=\"3\">\r\n";
 		index << "\t<Trees>\r\n";
 		index << "\t\t<Hash Type=\"TTH\" Index=\"" << leafOffset << "\" BlockSize=\"" << tree.getBlockSize() <<
-			"\" Size=\"" << tree.getFileSize() << "\" Root=\"" << tree.getRoot().toBase32() << "\"/>\r\n";
+			"\" Size=\"" << tree.getFileSize() << "\" Root=\"" << tree.getRoot().toBase32() << "\"/>\r\n" << moreTrees;
 		index << "\t</Trees>\r\n\t<Files>\r\n";
 		index << "\t\t<File Name=\"" << fileName << "\" TimeStamp=\"" << timeStamp <<
 			"\" Root=\"" << tree.getRoot().toBase32() << "\"/>\r\n";
@@ -427,6 +427,39 @@ TEST_F(HashStoreTest, migrates_legacy_xml_and_dat_store_without_renaming) {
 	EXPECT_TRUE(std::filesystem::exists(configPath + "HashData.dat"));
 	EXPECT_FALSE(std::filesystem::exists(configPath + "HashIndex.xml.migrated"));
 	EXPECT_FALSE(std::filesystem::exists(configPath + "HashData.dat.migrated"));
+}
+
+TEST_F(HashStoreTest, damaged_legacy_trees_do_not_keep_the_others_from_being_migrated) {
+	const auto fileName = path("legacy-file.bin");
+	const uint32_t timeStamp = 67890;
+	const auto tree = makeTree(4097);
+	string damaged;
+	size_t number = 0;
+	const auto add = [&](const string& index, const string& blockSize, const string& size) {
+		damaged += "\t\t<Hash Type=\"TTH\" Index=\"" + index + "\" BlockSize=\"" + blockSize + "\" Size=\"" + size + "\" Root=\"" +
+			makeRoot(5000 + number++).toBase32() + "\"/>\r\n";
+	};
+	for(const string size: { "9223372036854775807", "4611686018427387905", "1099511627776", "-1", "-9223372036854775808" }) {
+		for(const string index: { "8", "-1", "9223372036854775807", "4096", "128" }) {
+			for(const string blockSize: { "1024", "9223372036854775807", "65536" }) {
+				add(index, blockSize, size);
+			}
+		}
+	}
+	add("7", "1024", "1");
+	add("8", "0", "1");
+	add("8", "-1024", "1");
+	add("", "", "");
+	writeLegacyStore(configPath, fileName, timeStamp, tree, damaged);
+
+	HashManager::HashStore store;
+	store.load([](float) {});
+	const auto root = store.getTTH(fileName, tree.getFileSize(), timeStamp);
+	ASSERT_TRUE(root);
+	EXPECT_EQ(tree.getRoot(), *root);
+	TigerTree stored;
+	ASSERT_TRUE(store.getTree(tree.getRoot(), stored));
+	EXPECT_EQ(tree.getLeaves(), stored.getLeaves());
 }
 
 TEST_F(HashStoreTest, completed_empty_sqlite_store_does_not_import_later_legacy_files) {

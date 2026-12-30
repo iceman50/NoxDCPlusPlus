@@ -40,6 +40,8 @@ public:
 	enum Area { CHAT, PM, DOWNLOAD, FINISHED_DOWNLOAD, UPLOAD, SYSTEM, STATUS, LAST };
 	enum { FILE, FORMAT };
 	enum { MIN_HISTORY_ITEMS = 1, MAX_HISTORY_ITEMS = 1000 };
+	/** The longest message (in bytes). */
+	static constexpr size_t MAX_MESSAGE = 16 * 1024;
 
 	void log(Area area, ParamMap& params) noexcept;
 	void message(const string& msg, LogMessage::Severity severity, const string& area) noexcept;
