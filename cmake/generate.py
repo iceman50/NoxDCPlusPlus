@@ -30,8 +30,13 @@ def main():
         # a build here and a build there number one sequence. An application build takes the next number; the
         # test programs reuse the current one, so building them does not renumber or relink anything.
         from gen_build_number import next_build_number, version_string
+        # NOX_BUILD_NUMBER is for one version in several builds (the packages of linux/tools/package-all.py): whoever runs them
+        # has taken the number.
         counter = root / "build-number.txt"
-        if args.reuse:
+        given = os.environ.get("NOX_BUILD_NUMBER")
+        if given and not args.reuse:
+            number = int(given)
+        elif args.reuse:
             number = int(counter.read_text(encoding="ascii").strip()) if counter.exists() else 0
         else:
             number = next_build_number(counter)

@@ -32,6 +32,28 @@ set(THREADS_PREFER_PTHREAD_FLAG ON)
 
 option(NOX_TESTS "Build the core's GoogleTest suite (target nox_core_tests)" OFF)
 
+# What distributions build programs with that talk to the network: at no fixed address, with guards on the stack and on the
+# functions of the C library, and with the tables of the linker read-only once the program runs. The sanitizers have their own
+# checks, which these are in the way of.
+option(NOX_HARDENING "Build with the hardening flags that distributions use" ON)
+if(NOX_HARDENING AND NOT "${CMAKE_CXX_FLAGS} ${CMAKE_EXE_LINKER_FLAGS}" MATCHES "-fsanitize")
+    include(CheckPIESupported)
+    check_pie_supported(LANGUAGES C CXX)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    add_compile_options(-fstack-protector-strong -fstack-clash-protection)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|i[3-6]86)$")
+        add_compile_options(-fcf-protection)
+    endif()
+    if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+        add_compile_options(-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3)
+    endif()
+    add_link_options(LINKER:-z,relro,-z,now)
+endif()
+
+# Only the libraries that are used (Qt's targets bring those of OpenGL along), and no folder of the build machine in the programs.
+add_link_options(LINKER:--as-needed)
+add_compile_options("-ffile-prefix-map=${NOX_ROOT}/=")
+
 find_package(Threads REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(OpenSSL 3.0 REQUIRED)
@@ -172,6 +194,16 @@ foreach(data_folder IN LISTS NOX_DATA_FOLDERS)
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${NOX_ROOT}/${data_folder}" "${CMAKE_BINARY_DIR}/share/noxdcpp/${data_folder}")
 endforeach()
 
+# The translations of the Windows program and of the core, for both programs, there as well.
+file(GLOB catalog_sources CONFIGURE_DEPENDS "${NOX_ROOT}/win32/po/*.po" "${NOX_ROOT}/dcpp/po/*.po")
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/catalogs.stamp"
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen-catalogs.py" "${CMAKE_BINARY_DIR}/share/noxdcpp/locale" "${NOX_ROOT}"
+    COMMAND "${CMAKE_COMMAND}" -E touch "${CMAKE_BINARY_DIR}/catalogs.stamp"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen-catalogs.py" ${catalog_sources}
+    COMMENT "Making the translations from win32/po and dcpp/po")
+add_custom_target(nox_catalogs ALL DEPENDS "${CMAKE_BINARY_DIR}/catalogs.stamp")
+add_dependencies(noxdcppd nox_catalogs)
+
 include(GNUInstallDirs)
 # The desktop interface, when Qt 6 is installed.
 option(NOX_QT "Build the Qt 6 desktop interface (nox-qt) when Qt 6 Widgets is installed" ON)
@@ -186,24 +218,21 @@ install(DIRECTORY "${NOX_ROOT}/web-resources" DESTINATION "${CMAKE_INSTALL_DATAD
 foreach(data_folder IN LISTS NOX_DATA_FOLDERS)
     install(DIRECTORY "${NOX_ROOT}/${data_folder}" DESTINATION "${CMAKE_INSTALL_DATADIR}/noxdcpp")
 endforeach()
+install(DIRECTORY "${CMAKE_BINARY_DIR}/share/noxdcpp/locale" DESTINATION "${CMAKE_INSTALL_DATADIR}/noxdcpp")
 # systemd looks for user units in <prefix>/lib/systemd/user, whatever multiarch name GNUInstallDirs gives the libraries.
 install(FILES "${CMAKE_BINARY_DIR}/noxdcppd.service" DESTINATION "lib/systemd/user")
-# What a package carries as documentation: the licenses, and the change log (compressed, as Debian wants it).
+# What a package carries as documentation: the licenses, and the change log (compressed, as Debian wants it). Debian has the
+# licenses with the documentation, the first one under a name it prescribes; other distributions have a folder for them.
 set(NOX_DOCDIR "${CMAKE_INSTALL_DATADIR}/doc/noxdcpp")
+set(NOX_LICENSEDIR "" CACHE STRING "Where the licenses are installed (relative to the prefix); with the documentation when empty")
 file(ARCHIVE_CREATE OUTPUT "${CMAKE_BINARY_DIR}/changelog.gz" PATHS "${NOX_ROOT}/changelog-bfe.txt" FORMAT raw COMPRESSION GZip)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NOX_ROOT}/changelog-bfe.txt")
-install(FILES "${NOX_ROOT}/COPYING.TXT" DESTINATION "${NOX_DOCDIR}" RENAME copyright)
-install(FILES "${NOX_ROOT}/ThirdPartyLicenses.txt" DESTINATION "${NOX_DOCDIR}")
-# The translations of the Windows program and of the core, for both programs, there as well.
-file(GLOB catalog_sources CONFIGURE_DEPENDS "${NOX_ROOT}/win32/po/*.po" "${NOX_ROOT}/dcpp/po/*.po")
-add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/catalogs.stamp"
-    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen-catalogs.py" "${CMAKE_BINARY_DIR}/share/noxdcpp/locale" "${NOX_ROOT}"
-    COMMAND "${CMAKE_COMMAND}" -E touch "${CMAKE_BINARY_DIR}/catalogs.stamp"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen-catalogs.py" ${catalog_sources}
-    COMMENT "Making the translations from win32/po and dcpp/po")
-add_custom_target(nox_catalogs ALL DEPENDS "${CMAKE_BINARY_DIR}/catalogs.stamp")
-add_dependencies(noxdcppd nox_catalogs)
-
+if(NOX_LICENSEDIR)
+    install(FILES "${NOX_ROOT}/COPYING.TXT" "${NOX_ROOT}/License.txt" "${NOX_ROOT}/ThirdPartyLicenses.txt" DESTINATION "${NOX_LICENSEDIR}")
+else()
+    install(FILES "${NOX_ROOT}/COPYING.TXT" DESTINATION "${NOX_DOCDIR}" RENAME copyright)
+    install(FILES "${NOX_ROOT}/License.txt" "${NOX_ROOT}/ThirdPartyLicenses.txt" DESTINATION "${NOX_DOCDIR}")
+endif()
 install(FILES "${CMAKE_BINARY_DIR}/changelog.gz" DESTINATION "${NOX_DOCDIR}")
 
 # --- tests ----------------------------------------------------------------------------------------
@@ -218,7 +247,6 @@ if(NOX_TESTS)
     target_compile_options(nox_gtest PRIVATE -w)
     target_include_directories(nox_gtest PUBLIC "${tests_dir}/googletest/include" "${tests_dir}/support"
         PRIVATE "${tests_dir}/googletest")
-install(DIRECTORY "${CMAKE_BINARY_DIR}/share/noxdcpp/locale" DESTINATION "${CMAKE_INSTALL_DATADIR}/noxdcpp")
     target_link_libraries(nox_gtest PUBLIC Threads::Threads)
 
     set(opt_in_list "${tests_dir}/dcpp/opt-in.txt")
