@@ -29,6 +29,7 @@
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
 #include "UserModel.h"
+#include "WorkQueue.h"
 #include "frames/ListFilter.h"
 #include "frames/TableState.h"
 #include "plugins/PluginUiQt.h"
@@ -43,6 +44,7 @@
 #include <QClipboard>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QElapsedTimer>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHash>
@@ -78,6 +80,7 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 
 	chat = new ChatView(this);
 	chat->setAccessibleName(tr("Chat"));
+	chat->setRoute([this] { return ChatView::Route { this->url(), QString() }; });
 	// A double click on the name of a user in the chat does what one on the list of users does.
 	chat->setNickHandler([this](const QString& nick) {
 		const auto* row = model->findByNick(nick);
@@ -231,6 +234,8 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	usersPane->setVisible(showUsersBox->isChecked());
 	placeBbsButton();
 	// The numbers follow what happens to the list a little later, so that a hub that lists its users does not count them for each one.
+	comings = new WorkQueue(this);
+	connect(comings, &WorkQueue::linesLeftOut, this, [this](const QString&, quint64 count) { note(ChatLine::Status, tr("... and %1 more").arg(count)); });
 	statusTimer = new QTimer(this);
 	statusTimer->setSingleShot(true);
 	statusTimer->setInterval(200);
@@ -559,15 +564,15 @@ void HubWidget::refreshStatus() {
 	usersCell->setToolTip(before + (total == 1 ? tr("%1 user") : tr("%1 users")).arg(total));
 
 	// The share of the users that are chosen, when there are several, else of the ones that are listed.
-	qint64 shared = 0;
+	quint64 shared = 0;
 	qsizetype count = 0;
 	if(!some && listed == total) {
-		shared = model->totalShared();
+		shared = static_cast<quint64>(model->totalShared());
 		count = total;
 	} else {
 		const auto add = [&](const QModelIndex& index) {
 			if(const auto* row = model->at(proxy->mapToSource(index).row())) {
-				shared += row->shared;
+				shared += static_cast<quint64>(row->shared);
 				++count;
 			}
 		};
@@ -681,8 +686,24 @@ void HubWidget::onUsers(const QVector<UserOp>& operations) {
 		}
 	}
 	model->apply(operations);
-	for(const auto& text : joins) {
-		note(ChatLine::Status, text);
+	// (Thousands can come at once, when hubs lose each other or by malice, and each is a line in the log on the disk too: those that there
+	// is no time for follow little by little.)
+	QElapsedTimer spent;
+	spent.start();
+	ChatLine line;
+	line.kind = ChatLine::Status;
+	line.time = QDateTime::currentSecsSinceEpoch();
+	for(const auto& text : std::as_const(joins)) {
+		line.text = text;
+		if(spent.hasExpired(WorkQueue::Slice) || comings->busy()) {
+			comings->addLine(std::string(), static_cast<size_t>(text.size()), [this, line] {
+				addLine(line);
+				Q_EMIT activity();
+			});
+		} else {
+			addLine(line);
+			Q_EMIT activity();
+		}
 	}
 	refreshHeader();
 	if(!statusTimer->isActive()) {

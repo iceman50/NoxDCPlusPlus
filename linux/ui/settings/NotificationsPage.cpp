@@ -11,7 +11,7 @@
 
 #include "NotificationsPage.h"
 
-#include "DesktopNotifier.h"
+#include "FileDialogs.h"
 #include "Icons.h"
 #include "Notifications.h"
 
@@ -19,7 +19,6 @@
 
 #include <QApplication>
 #include <QCheckBox>
-#include <QFileDialog>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -73,9 +72,7 @@ void showBalloon(QWidget* parent, const QString& title, const QString& text) {
 		// the icon is only there for the balloon
 		QTimer::singleShot(10000, tray, [tray] { tray->hide(); tray->deleteLater(); });
 	};
-	if(auto* desktop = notifications::desktop()) {
-		desktop->show(title, text, resIcon("Balloon"), nullptr, otherwise);
-	} else {
+	if(!notifications::showOnDesktop(title, text, resIcon("Balloon"), nullptr, otherwise)) {
 		otherwise();
 	}
 }
@@ -267,7 +264,7 @@ void NotificationsPage::handleSoundChanged() {
 }
 
 void NotificationsPage::handleBrowseClicked() {
-	const auto x = QFileDialog::getOpenFileName(this, QString(), soundFile->text());
+	const auto x = filedialogs::openFile(this, QString(), soundFile->text());
 	if(!x.isEmpty()) {
 		soundFile->setText(x);
 		handleSoundChanged();

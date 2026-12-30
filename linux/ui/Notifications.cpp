@@ -11,13 +11,22 @@
 
 #include "Core.h"
 #include "Convert.h"
-#include "DesktopNotifier.h"
 
 #include <QApplication>
 #include <QCoreApplication>
+
+#ifdef _WIN32
+#include "Paths.h"
+
+#include <mmsystem.h>
+#else
+#include "DesktopNotifier.h"
+
+#include <QDBusConnection>
 #include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
+#endif
 
 #include <dcpp/settings/SettingsManager.h>
 
@@ -44,7 +53,9 @@ const Event events[] = {
 
 Balloon showBalloon;
 std::function<bool ()> foreground;
+#ifndef _WIN32
 QPointer<DesktopNotifier> desktopNotifier;
+#endif
 
 } // namespace
 
@@ -54,6 +65,9 @@ void playSound(const QString& sound) {
 		return;
 	}
 
+#ifdef _WIN32
+	::PlaySoundW(reinterpret_cast<const wchar_t*>(systemPath(sound).utf16()), nullptr, SND_FILENAME | SND_ASYNC);
+#else
 	// there is no sound API in Qt Widgets: hand the file to the player the system has
 	for(const char* player : { "pw-play", "paplay", "aplay", "play" }) {
 		const auto program = QStandardPaths::findExecutable(QString::fromLatin1(player));
@@ -63,12 +77,24 @@ void playSound(const QString& sound) {
 		}
 	}
 	QApplication::beep();
+#endif
 }
 
 void setBalloon(Balloon balloon, std::function<bool ()> inForeground) {
 	showBalloon = std::move(balloon);
 	foreground = std::move(inForeground);
 }
+
+#ifdef _WIN32
+
+void useDesktop(QObject*) {
+}
+
+bool showOnDesktop(const QString&, const QString&, const QIcon&, const std::function<void ()>&, const std::function<void ()>&) {
+	return false;
+}
+
+#else
 
 void setDesktop(DesktopNotifier* notifier) {
 	desktopNotifier = notifier;
@@ -77,6 +103,22 @@ void setDesktop(DesktopNotifier* notifier) {
 DesktopNotifier* desktop() {
 	return desktopNotifier;
 }
+
+void useDesktop(QObject* owner) {
+	setDesktop(new DesktopNotifier(QDBusConnection::sessionBus(), owner));
+}
+
+bool showOnDesktop(const QString& title, const QString& text, const QIcon& icon, const std::function<void ()>& clicked,
+	const std::function<void ()>& failed)
+{
+	if(!desktopNotifier) {
+		return false;
+	}
+	desktopNotifier->show(title, text, icon, clicked, failed);
+	return true;
+}
+
+#endif
 
 QString title(Type type) {
 	return QCoreApplication::translate("notifications", events[type].title);

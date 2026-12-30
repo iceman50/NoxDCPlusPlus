@@ -3,137 +3,116 @@
 """A real ADCH++ hub on loopback and two nox-qt: a private chat through the hub, then over a direct channel (with the
 typing indicator and the "seen" message that go over it).
 
-Needs a build of ADCH++ (the ADCHPPD program and the folder ADCHPP_ETC with its adchpp.xml); both default to the
-places of the build in ~/adchpp-trial. Nothing leaves the machine: the hub and both programs are on 127.0.0.1.
+Needs a build of ADCH++ (the ADCHPPD program and the folder ADCHPP_ETC with its adchpp.xml; see program.py for the places
+they have by default). Nothing leaves the machine: the hubs and the programs are on 127.0.0.1.
 Run: python3 pm_trial.py   (NOX_QT names the nox-qt to try)"""
-import json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
 
-HOME = os.path.expanduser("~")
-HUB = os.environ.get("ADCHPPD", HOME + "/adchpp-trial/build/experimental/release-default-x64/bin/adchppd")
-ETC = os.environ.get("ADCHPP_ETC", HOME + "/adchpp-trial/etc")
-EXE = os.environ.get("NOX_QT", HOME + "/nox-build/bin/nox-qt")
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import program  # noqa: E402
+from daemon_smoke import Checks  # noqa: E402
+
+EXE = os.path.abspath(os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/nox-qt"))
 
 
-def free_port():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
+class Pair:
+    """Alice (passive) and Bob (active) on a hub of their own."""
 
+    def __init__(self, root, label, fonts):
+        self.root, self.label, self.fonts = os.path.join(root, label), label, fonts
+        self.checks = Checks()
+        os.makedirs(os.path.join(self.root, "home"))
 
-root = tempfile.mkdtemp(prefix="nox-pm-trial-")
-cfg = root + "/hub"
-shutil.copytree(ETC, cfg)
-port = free_port()
-xml = open(cfg + "/adchpp.xml", encoding="utf-8").read()
-xml = re.sub(r"<Servers>.*?</Servers>", '<Servers><Server Port="%d" BindAddress4="127.0.0.1"/></Servers>' % port, xml, count=1, flags=re.S)
-xml = re.sub(r"<Plugins>.*?</Plugins>", "<Plugins/>", xml, count=1, flags=re.S)
-open(cfg + "/adchpp.xml", "w", encoding="utf-8").write(xml)
-os.makedirs(cfg + "/logs", exist_ok=True)
-hub = subprocess.Popen([HUB, "-c", cfg], cwd=cfg, stdout=open(root + "/hub.out", "w"), stderr=subprocess.STDOUT)
-for _ in range(50):
-    try:
-        socket.create_connection(("127.0.0.1", port), 1).close()
-        break
-    except OSError:
-        time.sleep(0.2)
-else:
-    print("the hub did not start"); print(open(root + "/hub.out").read()); hub.kill(); sys.exit(1)
-url = "adc://127.0.0.1:%d" % port
-print("hub on", url)
+    def check(self, ok, what, detail=""):
+        self.checks.check(ok, self.label + ": " + what, detail)
 
-failed = 0
-def check(ok, what, detail=""):
-    global failed
-    print(("PASS  " if ok else "FAIL  ") + what + ("" if ok else "  [%s]" % detail))
-    if not ok:
-        failed += 1
+    def start(self, name, url, *args):
+        env = program.environment(os.path.join(self.root, "home"), QT_QPA_PLATFORM="offscreen", **self.fonts)
+        return program.start([EXE, "--config", os.path.join(self.root, name) + os.sep, "--smoke-report", os.path.join(self.root, name + ".json"),
+                              "--smoke-hub", url, "--smoke-users", "2", "--smoke-timeout", "60", *args], env,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
-def write_profile(path, nick, active, settings=""):
-    os.makedirs(path, exist_ok=True)
-    extra = settings
-    if active:
-        extra += ('<AutoDetectIncomingConnection type="int">0</AutoDetectIncomingConnection><IncomingConnections type="int">0</IncomingConnections>'
-                 '<InPort type="int">%d</InPort><UDPPort type="int">%d</UDPPort><TLSPort type="int">%d</TLSPort>' % (free_port(), free_port(), free_port()))
-    open(path + "/NoxDCPlusPlus.xml", "w", encoding="utf-8").write(
-        '<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n<NoxDCPlusPlus><Settings><Nick type="string">%s</Nick>'
-        '<ConfigVersion type="string">0.1.1</ConfigVersion>%s</Settings></NoxDCPlusPlus>\n' % (nick, extra))
-
-def run_pair(label, a_args, b_args, a_settings=""):
-    a_prof, b_prof = root + "/A-" + label + "/", root + "/B-" + label + "/"
-    write_profile(a_prof, "Alice", False, a_settings)
-    write_profile(b_prof, "Bob", True)
-    env = dict(os.environ, HOME=root + "/home", LANGUAGE="en", QT_QPA_PLATFORM="offscreen")
-    os.makedirs(env["HOME"], exist_ok=True)
-    common = ["--smoke-hub", url, "--smoke-users", "2", "--smoke-timeout", "60"]
-    b = subprocess.Popen([EXE, "--config", b_prof, "--smoke-report", root + "/B-" + label + ".json", *common, *b_args], env=env,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    time.sleep(3)
-    a = subprocess.Popen([EXE, "--config", a_prof, "--passive", "--smoke-report", root + "/A-" + label + ".json", *common, *a_args], env=env,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    out = {}
-    for name, proc in (("A", a), ("B", b)):
+    def run(self, a_args, b_args, a_settings=""):
+        """What came of both: the first private chat of each, with its text."""
+        program.profile(os.path.join(self.root, "A"), "Alice", a_settings)
+        program.profile(os.path.join(self.root, "B"), "Bob", program.active())
+        hub = program.AdchHub(os.path.join(self.root, "hub"))
         try:
-            code = proc.wait(timeout=90)
-        except subprocess.TimeoutExpired:
-            proc.kill(); code = None
-        err = proc.stderr.read()
-        path = root + "/%s-%s.json" % (name, label)
-        report = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
-        out[name] = (code, report, err)
-    return out
+            b = self.start("B", hub.url, *b_args)
+            time.sleep(3)
+            a = self.start("A", hub.url, "--passive", *a_args)
+            result = {}
+            for name, process in (("A", a), ("B", b)):
+                code = program.wait_or_kill(process, 90)
+                said = process.stderr.read()
+                path = os.path.join(self.root, name + ".json")
+                report = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
+                chats = report.get("privateChats", [])
+                chat = dict(chats[0], text="\n".join(chats[0]["chat"])) if chats else {"text": ""}
+                self.check(code == 0 and report.get("ok") is True, name + " finished ok", "exit %s why=%s err=%s" % (code, report.get("why"), said[-300:]))
+                self.check(len(chats) == 1, name + " has one private chat", str(len(chats)))
+                errors = [line for line in report.get("log", []) if " ERROR " in line]
+                self.check(not errors, name + " has no errors in the log", "; ".join(errors[:4]))
+                result[name] = chat
+            return result["A"], result["B"]
+        finally:
+            hub.close()
 
-try:
-    # 1. Through the hub.
-    r = run_pair("hub", ["--smoke-peer", "Bob", "--smoke-pm", "hubping", "--smoke-expect", "hubpong", "--smoke-linger", "2"],
-                 ["--smoke-expect", "hubping", "--smoke-reply", "hubpong", "--smoke-linger", "3"])
-    for name in "AB":
-        code, report, err = r[name]
-        chats = report.get("privateChats", [])
-        text = "\n".join(chats[0]["chat"]) if chats else ""
-        check(code == 0 and report.get("ok") is True, name + " finished ok", "exit %s why=%s err=%s" % (code, report.get("why"), err[-300:]))
-        check(len(chats) == 1 and "hubping" in text and "hubpong" in text, name + " has both messages in one private chat", text[-300:])
-        check(chats and chats[0].get("directMessages") == 0, name + ": all of it went through the hub", str(chats[0].get("directMessages") if chats else None))
-    nicks = [c.get("nick") for c in r["A"][1].get("privateChats", [])] + [c.get("nick") for c in r["B"][1].get("privateChats", [])]
-    check(nicks == ["Bob", "Alice"], "each chat is with the other", str(nicks))
 
-    # 2. Over a direct channel: A (passive) opens it to B (active).
-    r = run_pair("direct", ["--smoke-peer", "Bob", "--smoke-direct", "--smoke-pm", "ping", "--smoke-expect", "pong", "--smoke-type", "typing now", "--smoke-linger", "3"],
-                 ["--smoke-expect", "ping", "--smoke-reply", "pong", "--smoke-linger", "8"])
-    for name in "AB":
-        code, report, err = r[name]
-        chats = report.get("privateChats", [])
-        text = "\n".join(chats[0]["chat"]) if chats else ""
-        check(code == 0 and report.get("ok") is True, name + " finished ok", "exit %s why=%s err=%s" % (code, report.get("why"), err[-300:]))
-        check(len(chats) == 1 and "ping" in text and "pong" in text, name + " has both messages in one private chat", text[-400:])
-        check(chats and chats[0].get("directMessages", 0) >= 2, name + ": the messages went over the direct channel", str(chats[0].get("directMessages") if chats else None))
-    a_text = "\n".join(r["A"][1].get("privateChats", [{}])[0].get("chat", []))
-    check("A direct encrypted channel has been established" in a_text, "A was told the channel is open", a_text[:400])
-    a_chat = r["A"][1].get("privateChats", [{}])[0]
-    b_chat = r["B"][1].get("privateChats", [{}])[0]
-    check(a_chat.get("seenEvents", 0) >= 1 and "Message seen" in a_text, "A was told that B saw the message", str(a_chat.get("seenEvents")))
-    check(b_chat.get("typingEvents", 0) >= 1, "B was told that A was typing", str(b_chat.get("typingEvents")))
-    errs = [l for rr in r.values() for l in rr[1].get("log", []) if " ERROR " in l]
-    check(not errs, "no errors in the logs", "; ".join(errs[:4]))
+def through_the_hub(pair):
+    a, b = pair.run(["--smoke-peer", "Bob", "--smoke-pm", "hubping", "--smoke-expect", "hubpong", "--smoke-linger", "2"],
+                    ["--smoke-expect", "hubping", "--smoke-reply", "hubpong", "--smoke-linger", "3"])
+    for name, chat in (("A", a), ("B", b)):
+        pair.check("hubping" in chat["text"] and "hubpong" in chat["text"], name + " has both messages", chat["text"][-300:])
+        pair.check(chat.get("directMessages") == 0, name + ": all of it went through the hub", str(chat.get("directMessages")))
+    pair.check((a.get("nick"), b.get("nick")) == ("Bob", "Alice"), "each chat is with the other", "%s %s" % (a.get("nick"), b.get("nick")))
 
-    # 3. "Always attempt to establish direct encrypted private message channels": nobody asks for the channel, it opens by itself.
-    r = run_pair("always", ["--smoke-peer", "Bob", "--smoke-pm", "ping", "--smoke-expect", "pong", "--smoke-linger", "6"],
-                 ["--smoke-expect", "ping", "--smoke-reply", "pong", "--smoke-linger", "10"], a_settings='<AlwaysCCPM type="int">1</AlwaysCCPM>')
-    texts = {}
-    for name in "AB":
-        code, report, err = r[name]
-        chats = report.get("privateChats", [])
-        texts[name] = "\n".join(chats[0]["chat"]) if chats else ""
-        check(code == 0 and report.get("ok") is True, name + " finished ok", "exit %s why=%s err=%s" % (code, report.get("why"), err[-300:]))
-        check(len(chats) == 1 and "ping" in texts[name] and "pong" in texts[name], name + " has both messages in one private chat", texts[name][-400:])
-        check(texts[name].count("A direct encrypted channel has been established") == 1, name + " was told, once, that a channel is open", texts[name][:400])
-    check("Establishing a direct encrypted channel..." not in texts["A"], "and nothing is said while the program tries by itself", texts["A"][:400])
-finally:
-    hub.send_signal(signal.SIGTERM)
-    try:
-        hub.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        hub.kill()
-    print("work folder kept for a look:", root) if failed else shutil.rmtree(root, ignore_errors=True)
-print("FAILED" if failed else "OK", failed)
+
+def over_a_direct_channel(pair):
+    """A (passive) opens it to B (active)."""
+    a, b = pair.run(["--smoke-peer", "Bob", "--smoke-direct", "--smoke-pm", "ping", "--smoke-expect", "pong", "--smoke-type", "typing now", "--smoke-linger", "3"],
+                    ["--smoke-expect", "ping", "--smoke-reply", "pong", "--smoke-linger", "8"])
+    for name, chat in (("A", a), ("B", b)):
+        pair.check("ping" in chat["text"] and "pong" in chat["text"], name + " has both messages", chat["text"][-400:])
+        pair.check(chat.get("directMessages", 0) >= 2, name + ": the messages went over the direct channel", str(chat.get("directMessages")))
+    pair.check("A direct encrypted channel has been established" in a["text"], "A was told the channel is open", a["text"][:400])
+    pair.check(a.get("seenEvents", 0) >= 1 and "Message seen" in a["text"], "A was told that B saw the message", str(a.get("seenEvents")))
+    pair.check(b.get("typingEvents", 0) >= 1, "B was told that A was typing", str(b.get("typingEvents")))
+
+
+def a_channel_that_opens_by_itself(pair):
+    """"Always attempt to establish direct encrypted private message channels": nobody asks for the channel."""
+    a, b = pair.run(["--smoke-peer", "Bob", "--smoke-pm", "ping", "--smoke-expect", "pong", "--smoke-linger", "6"],
+                    ["--smoke-expect", "ping", "--smoke-reply", "pong", "--smoke-linger", "10"], a_settings='<AlwaysCCPM type="int">1</AlwaysCCPM>')
+    for name, chat in (("A", a), ("B", b)):
+        pair.check("ping" in chat["text"] and "pong" in chat["text"], name + " has both messages", chat["text"][-400:])
+        pair.check(chat["text"].count("A direct encrypted channel has been established") == 1, name + " was told, once, that a channel is open", chat["text"][:400])
+    pair.check("Establishing a direct encrypted channel..." not in a["text"], "nothing is said while the program tries by itself", a["text"][:400])
+
+
+def main():
+    root = tempfile.mkdtemp(prefix="nox-pm-trial-")
+    os.makedirs(os.path.join(root, "fonts"))
+    fonts = program.fonts(os.path.join(root, "fonts"))
+    pairs = [(Pair(root, label, fonts), part) for label, part in (("hub", through_the_hub), ("direct", over_a_direct_channel), ("always", a_channel_that_opens_by_itself))]
+    broken = program.at_the_same_time([(pair.label, lambda pair=pair, part=part: part(pair)) for pair, part in pairs], len(pairs))
+    for name, problem in broken:
+        print("FAIL  the part \"%s\" ends: %s: %s" % (name, type(problem).__name__, problem))
+    failed = sum(pair.checks.failed for pair, _ in pairs) + len(broken)
+    if failed:
+        print("work folder kept for a look:", root)
+    else:
+        shutil.rmtree(root, ignore_errors=True)
+    print("FAILED" if failed else "OK", failed)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

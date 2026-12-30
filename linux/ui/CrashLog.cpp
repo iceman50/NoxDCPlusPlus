@@ -28,6 +28,7 @@
 #include <link.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <ucontext.h>
 #include <unistd.h>
 
 #if __has_include(<execinfo.h>)
@@ -182,9 +183,32 @@ private:
 	size_t stringsSize = 0;
 };
 
-void writeStack(Output& out, int fd) {
+/** Where the call came from when the program went to a place that has no code (a pointer to a function that is null, say): a
+stack trace ends there. Null after any other crash. */
+void* callerOf(const siginfo_t* info, const void* context) {
+	const auto& machine = static_cast<const ucontext_t*>(context)->uc_mcontext;
+	const auto address = reinterpret_cast<uintptr_t>(info->si_addr);
+#if defined(__x86_64__)
+	if(info->si_signo == SIGSEGV && static_cast<uintptr_t>(machine.gregs[REG_RIP]) == address) {
+		return *reinterpret_cast<void* const*>(machine.gregs[REG_RSP]);
+	}
+#elif defined(__aarch64__)
+	if(info->si_signo == SIGSEGV && machine.pc == address) {
+		return reinterpret_cast<void*>(machine.regs[30]);
+	}
+#else
+	static_cast<void>(machine);
+	static_cast<void>(address);
+#endif
+	return nullptr;
+}
+
+void writeStack(Output& out, int fd, void* caller) {
 	void* frames[128];
-	const int count = ::backtrace(frames, 128);
+	int count = ::backtrace(frames, 127);
+	if(caller) {
+		frames[count++] = caller;
+	}
 	const Symbols symbols;
 	for(int i = 0; i < count; ++i) {
 		const auto address = reinterpret_cast<uintptr_t>(frames[i]);
@@ -203,7 +227,7 @@ void writeStack(Output& out, int fd) {
 
 #endif
 
-void writeCrash(int number, const siginfo_t* info) {
+void writeCrash(int number, const siginfo_t* info, [[maybe_unused]] const void* context) {
 	const int fd = ::open(file, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
 	if(fd < 0) {
 		return;
@@ -221,7 +245,7 @@ void writeCrash(int number, const siginfo_t* info) {
 	out << "\n" << platformInfo;
 #ifdef NOX_BACKTRACE
 	out << "\nWriting the stack trace...\n\n";
-	writeStack(out, fd);
+	writeStack(out, fd, callerOf(info, context));
 #else
 	out << "\nStack trace unavailable: this program hasn't been compiled with backtrace support\n";
 #endif
@@ -230,12 +254,12 @@ void writeCrash(int number, const siginfo_t* info) {
 	Output(STDERR_FILENO) << "nox-qt: " << nameOf(number) << "; what is known of the crash is in " << file << "\n";
 }
 
-void onCrash(int number, siginfo_t* info, void*) {
+void onCrash(int number, siginfo_t* info, void* context) {
 	static std::atomic<pid_t> writer { 0 };
 	const pid_t self = ::gettid();
 	pid_t first = 0;
 	if(writer.compare_exchange_strong(first, self)) {
-		writeCrash(number, info);
+		writeCrash(number, info, context);
 	} else if(first != self) {
 		// Another thread crashed just before this one: the program ends when that is written.
 		for(;;) {

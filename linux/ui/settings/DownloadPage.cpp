@@ -11,7 +11,9 @@
 
 #include "DownloadPage.h"
 
+#include "Convert.h"
 #include "Dialogs.h"
+#include "Paths.h"
 
 #include <dcpp/favorites/FavoriteManager.h>
 #include <dcpp/settings/SettingsManager.h>
@@ -184,13 +186,12 @@ void DownloadPage::write() {
 	}
 
 	// the folders end with a separator
-	const std::string& s = SETTING(DOWNLOAD_DIRECTORY);
-	if(s.length() > 0 && s[s.length() - 1] != '/') {
-		SettingsManager::getInstance()->set(SettingsManager::DOWNLOAD_DIRECTORY, s + '/');
-	}
-	const std::string& t = SETTING(TEMP_DOWNLOAD_DIRECTORY);
-	if(t.length() > 0 && t[t.length() - 1] != '/') {
-		SettingsManager::getInstance()->set(SettingsManager::TEMP_DOWNLOAD_DIRECTORY, t + '/');
+	for(const auto setting : { SettingsManager::DOWNLOAD_DIRECTORY, SettingsManager::TEMP_DOWNLOAD_DIRECTORY }) {
+		const auto written = SettingsManager::getInstance()->get(setting);
+		const auto folder = ss(systemFolder(qs(written)));
+		if(folder != written) {
+			SettingsManager::getInstance()->set(setting, folder);
+		}
 	}
 }
 

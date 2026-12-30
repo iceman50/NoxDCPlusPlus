@@ -16,6 +16,9 @@
 
 #include <QString>
 
+class QIcon;
+class QObject;
+
 namespace nox {
 
 class DesktopNotifier;
@@ -40,9 +43,18 @@ typedef std::function<void (const QString& title, const QString& text, const std
 "only in the background" is not shown while it is in the front). */
 void setBalloon(Balloon balloon, std::function<bool ()> inForeground);
 
+#ifndef _WIN32
 /** The notifications of the desktop; null when the program does not use them (in the self-test). */
 void setDesktop(DesktopNotifier* notifier);
 DesktopNotifier* desktop();
+#endif
+/** From now on the notifications are those of the desktop, where that has any besides the balloons of the icon in the tray (Windows
+makes its notifications out of those). `owner` is what they end with. */
+void useDesktop(QObject* owner);
+/** Shows a notification of the desktop: `clicked` is what a click on it does, `failed` what happens when the desktop shows none
+(both are called later, never from here). False when the program does not use them: then the balloon of the tray is the way. */
+bool showOnDesktop(const QString& title, const QString& text, const QIcon& icon, const std::function<void ()>& clicked,
+	const std::function<void ()>& failed);
 
 /** An event happened: plays its sound and shows its balloon, as the settings say. `clicked` is what a click on the
 balloon does (the window it is about). */

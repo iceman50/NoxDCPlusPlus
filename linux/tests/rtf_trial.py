@@ -9,12 +9,20 @@ private message, and the box is empty afterwards.
 
 Nothing leaves the machine: the hub and the program are on 127.0.0.1, and the program runs passive (no port mapping).
 Run: python3 rtf_trial.py --ui ~/nox-build/bin/nox-qt   (NOX_SHOTS names a folder for pictures of the windows)"""
-import argparse, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
+import argparse
+import json
+import os
+import shutil
+import socket
+import sys
+import tempfile
+import threading
 
-HOME = os.path.expanduser("~")
-_parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-_parser.add_argument("--ui", default=os.environ.get("NOX_QT", HOME + "/nox-build/bin/nox-qt"), help="the nox-qt program")
-EXE = os.path.abspath(_parser.parse_args().ui)
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import program  # noqa: E402
+from daemon_smoke import Checks  # noqa: E402
+
 ANNA_CID = ("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567" * 2)[:39]
 RICH = "**rtfbold** and more"
 
@@ -28,7 +36,6 @@ class FakeAdcHub:
         self.received = []
         self.lock = threading.Lock()
         self.listener = socket.socket()
-        self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.listener.bind(("127.0.0.1", 0))
         self.listener.listen(5)
         self.port = self.listener.getsockname()[1]
@@ -76,61 +83,79 @@ class FakeAdcHub:
             return [l for l in self.received if l.startswith(kind + " ")]
 
 
-def run(root, label, url, *args, timeout=60):
-    profile = os.path.join(root, "profile-" + label) + os.sep
-    os.makedirs(profile)
-    open(profile + "NoxDCPlusPlus.xml", "w", encoding="utf-8").write(
-        '<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n<NoxDCPlusPlus><Settings><Nick type="string">Bob</Nick>'
-        '<ConfigVersion type="string">0.1.1</ConfigVersion></Settings></NoxDCPlusPlus>\n')
-    home = os.path.join(root, "home-" + label)
-    os.makedirs(home)
-    path = os.path.join(root, label + ".json")
-    env = dict(os.environ, HOME=home, LANGUAGE="en", QT_QPA_PLATFORM="offscreen")
-    # NOX_SHOTS names a folder to keep a picture of each window in, for a look.
-    shots = ["--smoke-shot", os.path.join(os.environ["NOX_SHOTS"], label + ".png")] if os.environ.get("NOX_SHOTS") else []
-    done = subprocess.run([EXE, "--config", profile, "--passive", "--smoke-hub", url, "--smoke-users", "2", "--smoke-report", path,
-                           "--smoke-timeout", str(timeout - 10), *shots, *args], env=env, capture_output=True, text=True, timeout=timeout)
-    return done, (json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {})
+class Trial:
+    """One run of the program on a hub of its own."""
+
+    def __init__(self, exe, root, fonts, label, part, rtf):
+        self.exe, self.root, self.fonts, self.label, self.part = exe, root, fonts, label, part
+        self.hub = FakeAdcHub(rtf)
+        self.checks = Checks()
+
+    def check(self, ok, what, detail=""):
+        self.checks.check(ok, self.label + ": " + what, detail)
+
+    def run(self, *args):
+        """What the program says of its windows."""
+        profile, home = os.path.join(self.root, "profile"), os.path.join(self.root, "home")
+        program.profile(profile, "Bob")
+        os.makedirs(home)
+        path = os.path.join(self.root, "report.json")
+        # NOX_SHOTS names a folder to keep a picture of each window in, for a look.
+        shots = ["--smoke-shot", os.path.join(os.environ["NOX_SHOTS"], self.label.replace(" ", "-") + ".png")] if os.environ.get("NOX_SHOTS") else []
+        done = program.run([self.exe, "--config", profile + os.sep, "--passive", "--smoke-hub", "adc://127.0.0.1:%d" % self.hub.port, "--smoke-users", "2",
+                            "--smoke-report", path, "--smoke-timeout", "50", *shots, *args],
+                           program.environment(home, QT_QPA_PLATFORM="offscreen", **self.fonts), 60)
+        report = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
+        self.check(done.returncode == 0 and report.get("ok") is True, "the run finished ok", "exit %s why=%s err=%s" % (done.returncode, report.get("why"), done.stderr[-300:]))
+        return report
 
 
-failed = 0
-def check(ok, what, detail=""):
-    global failed
-    print(("PASS  " if ok else "FAIL  ") + what + ("" if ok else "  [%s]" % detail))
-    if not ok:
-        failed += 1
+def in_a_hub(trial):
+    """The chat of a hub that takes RTF0."""
+    rtf = trial.run("--smoke-rtf", RICH).get("rtf", {})
+    trial.check(rtf.get("button") is True and rtf.get("buttonText") == "RTF...", "the RTF... button is there", str(rtf))
+    trial.check(rtf.get("editor") is True and rtf.get("initialText") == "draft kept", "the editor opens with the draft, without the /rtf", str(rtf))
+    trial.check(rtf.get("sendCaption") == "Send" and rtf.get("ready") is True and rtf.get("accepted") is True, "the editor's button sends", str(rtf))
+    trial.check(rtf.get("inputAfter") == "", "the box is emptied after sending", str(rtf.get("inputAfter")))
+    sent = [line for line in trial.hub.lines("BMSG") if "rtfbold" in line]
+    trial.check(len(sent) == 1 and " RT1" in sent[0], "the hub got one message with the RT flag", str(sent))
 
 
-root = tempfile.mkdtemp(prefix="nox-rtf-trial-")
-try:
-    # 1. The chat of a hub that takes RTF0.
-    hub = FakeAdcHub(rtf=True)
-    done, report = run(root, "hub", "adc://127.0.0.1:%d" % hub.port, "--smoke-rtf", RICH)
-    rtf = report.get("rtf", {})
-    check(done.returncode == 0 and report.get("ok") is True, "hub chat: the run finished ok", "exit %s why=%s err=%s" % (done.returncode, report.get("why"), done.stderr[-300:]))
-    check(rtf.get("button") is True and rtf.get("buttonText") == "RTF...", "hub chat: the RTF... button is there", str(rtf))
-    check(rtf.get("editor") is True and rtf.get("initialText") == "draft kept", "hub chat: the editor opens with the draft, without the /rtf", str(rtf))
-    check(rtf.get("sendCaption") == "Send" and rtf.get("ready") is True and rtf.get("accepted") is True, "hub chat: the editor's button sends", str(rtf))
-    check(rtf.get("inputAfter") == "", "hub chat: the box is emptied after sending", str(rtf.get("inputAfter")))
-    sent = [l for l in hub.lines("BMSG") if "rtfbold" in l]
-    check(len(sent) == 1 and " RT1" in sent[0], "hub chat: the hub got one message with the RT flag", str(sent))
+def in_a_private_chat(trial):
+    """A private chat with a user who takes RTF0."""
+    rtf = trial.run("--smoke-peer", "Anna", "--smoke-rtf", RICH).get("rtf", {})
+    trial.check(rtf.get("button") is True and rtf.get("accepted") is True and rtf.get("inputAfter") == "", "the button is there, the editor sends, the box is emptied", str(rtf))
+    sent = [line for line in trial.hub.lines("EMSG") if "rtfbold" in line]
+    trial.check(len(sent) == 1 and " RT1" in sent[0] and "PMAAAB" in sent[0], "the hub got one private message with the RT flag", str(sent))
 
-    # 2. A private chat with a user who takes RTF0.
-    hub2 = FakeAdcHub(rtf=True)
-    done, report = run(root, "pm", "adc://127.0.0.1:%d" % hub2.port, "--smoke-peer", "Anna", "--smoke-rtf", RICH)
-    rtf = report.get("rtf", {})
-    check(done.returncode == 0 and report.get("ok") is True, "private chat: the run finished ok", "exit %s why=%s err=%s" % (done.returncode, report.get("why"), done.stderr[-300:]))
-    check(rtf.get("button") is True and rtf.get("accepted") is True and rtf.get("inputAfter") == "", "private chat: the button is there, the editor sends, the box is emptied", str(rtf))
-    sent = [l for l in hub2.lines("EMSG") if "rtfbold" in l]
-    check(len(sent) == 1 and " RT1" in sent[0] and "PMAAAB" in sent[0], "private chat: the hub got one private message with the RT flag", str(sent))
 
-    # 3. A hub that does not take RTF0: no button, in the chat of the hub or in a private chat.
-    hub3 = FakeAdcHub(rtf=False)
-    done, report = run(root, "plain", "adc://127.0.0.1:%d" % hub3.port, "--smoke-peer", "Anna", "--smoke-linger", "4")
-    check(done.returncode == 0 and report.get("ok") is True, "plain hub: the run finished ok", "exit %s why=%s err=%s" % (done.returncode, report.get("why"), done.stderr[-300:]))
-    check(report.get("rtfButtonVisible") is False and report.get("privateChats", [{}])[0].get("rtfButtonVisible") is False,
-          "plain hub: no RTF... button in the hub or in the private chat", "hub %s chat %s" % (report.get("rtfButtonVisible"), report.get("privateChats", [{}])[0].get("rtfButtonVisible")))
-finally:
-    print("work folder kept for a look:", root) if failed else shutil.rmtree(root, ignore_errors=True)
-print("FAILED" if failed else "OK", failed)
-sys.exit(1 if failed else 0)
+def without_rtf(trial):
+    """A hub that does not take RTF0: no button, in the chat of the hub or in a private chat."""
+    report = trial.run("--smoke-peer", "Anna", "--smoke-linger", "4")
+    hub, chat = report.get("rtfButtonVisible"), (report.get("privateChats") or [{}])[0].get("rtfButtonVisible")
+    trial.check(hub is False and chat is False, "no RTF... button in the hub or in the private chat", "hub %s chat %s" % (hub, chat))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--ui", default=os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/nox-qt"), help="the nox-qt program")
+    exe = os.path.abspath(parser.parse_args().ui)
+    root = tempfile.mkdtemp(prefix="nox-rtf-trial-")
+    os.makedirs(os.path.join(root, "fonts"))
+    fonts = program.fonts(os.path.join(root, "fonts"))
+    trials = [Trial(exe, os.path.join(root, label.replace(" ", "-")), fonts, label, part, rtf)
+              for label, part, rtf in (("hub chat", in_a_hub, True), ("private chat", in_a_private_chat, True), ("plain hub", without_rtf, False))]
+    broken = program.at_the_same_time([(trial.label, lambda trial=trial: trial.part(trial)) for trial in trials], len(trials))
+    for name, problem in broken:
+        print("FAIL  the part \"%s\" ends: %s: %s" % (name, type(problem).__name__, problem))
+    failed = sum(trial.checks.failed for trial in trials) + len(broken)
+    if failed:
+        print("work folder kept for a look:", root)
+    else:
+        shutil.rmtree(root, ignore_errors=True)
+    print("FAILED" if failed else "OK", failed)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

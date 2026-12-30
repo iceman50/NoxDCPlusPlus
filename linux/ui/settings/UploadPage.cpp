@@ -11,7 +11,9 @@
 
 #include "UploadPage.h"
 
+#include "Convert.h"
 #include "Dialogs.h"
+#include "FileDialogs.h"
 #include "HashProgressDialog.h"
 
 #include <dcpp/connection/ConnectionManager.h>
@@ -22,7 +24,6 @@
 #include <dcpp/util/Util.h>
 
 #include <QDir>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -44,10 +45,6 @@ namespace {
 
 const int realPathRole = Qt::UserRole;
 const int virtualPathRole = Qt::UserRole + 1;
-
-QString qs(const std::string& text) {
-	return QString::fromStdString(text);
-}
 
 }
 
@@ -231,7 +228,7 @@ void UploadPage::handleAddClicked() {
 	if(start.isEmpty()) {
 		start = QDir::homePath();
 	}
-	const auto target = QFileDialog::getExistingDirectory(this, QString(), start);
+	const auto target = filedialogs::folder(this, QString(), start);
 	if(!target.isEmpty()) {
 		askAndAdd(target);
 		// the files that were added are indexed before they are shared
@@ -383,12 +380,10 @@ void UploadPage::offerProfileShare(const std::string& virtualName, const std::st
 }
 
 void UploadPage::askAndAdd(QString path) {
-	if(!path.endsWith(QLatin1Char('/'))) {
-		path += QLatin1Char('/');
-	}
+	path = systemFolder(path);
 	auto sm = ShareManager::getInstance();
 	try {
-		QString suggestion = qs(sm->validateVirtual(QDir(path).dirName().toStdString()));
+		QString suggestion = qs(sm->validateVirtual(Util::getLastDir(ss(path))));
 		while(true) {
 			ParamDialog dialog(this, tr("Virtual name"), tr("Name under which the others see the directory"), suggestion);
 			if(dialog.exec() == QDialog::Accepted) {

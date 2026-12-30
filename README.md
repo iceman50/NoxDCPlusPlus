@@ -1,13 +1,16 @@
-# NoxDC++
+# NoxDC-Qt
 
-NoxDC++ is a Windows client for the Direct Connect (NMDC) and Advanced Direct Connect (ADC) networks. It is based on
+NoxDC-Qt is [NoxDC++](https://github.com/iceman50/NoxDCPlusPlus) with one interface, in Qt 6, for Windows 10 and 11 and
+for Linux. NoxDC++ is a client for the Direct Connect (NMDC) and Advanced Direct Connect (ADC) networks. It is based on
 [DC++](https://dcplusplus.sourceforge.io/) 0.884 by the DC++ Project, and continues the DC++ Experimental fork: it
 adds new ADC protocol features, a web server, a dark theme and appearance customization, an SQLite hash database and
 extensive protocol hardening.
 
-It is young software. Expect rough edges, and back up your settings before you try it.
+This repository starts at NoxDC++ `a59732a` and has its whole history. The program is `nox-qt` (`linux/ui`, on both
+systems). The older interface for Windows (`win32/` and `dwt/`) is still here and still builds. Both use the same
+settings files.
 
-Downloads (x64 portable and installer): [GitHub releases](https://github.com/iceman50/NoxDCPlusPlus/releases)
+It is young software. Expect rough edges, and back up your settings before you try it.
 
 ## Coming from DC++
 
@@ -80,6 +83,28 @@ Several new protocol features are off by default or opt-in. Most of the new limi
 - Tests live under `test/<component>` and use GoogleTest 1.18.0.
 
 ## Building
+
+### The Qt program on Windows
+
+Needs Windows 10 or 11 (x64), CMake 3.25 or later, Python 3, Git for Windows and a Perl for Windows such as Strawberry
+Perl. Everything else is fetched into a folder of its own, and checked by SHA-256:
+
+```
+python scripts/get-qt-toolchain.py ../toolchain
+python scripts/build-qt-libraries.py ../toolchain
+python scripts/build-qt.py
+```
+
+The program is in `../build/qt/bin`. `--target component_tests` builds the tests of the core, and `--checks` a program
+with AddressSanitizer and UndefinedBehaviorSanitizer. The tests of the program are in `linux/tests`: start with
+`python linux/tests/ui_smoke.py --ui ../build/qt/bin/nox-qt.exe --logs <folder>`.
+
+### The Qt program on Linux
+
+`linux/tools/install-build-tools.sh` installs what is needed on Debian, Fedora and Arch Linux; then
+`cmake -S linux -B build && cmake --build build`. `linux/tools/package-all.py` makes the packages.
+
+### The older program for Windows
 
 See [Compile.txt](Compile.txt) for the required tools. With them on your `PATH`:
 

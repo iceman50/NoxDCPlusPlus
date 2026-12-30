@@ -36,6 +36,10 @@ const ScreenSaver screenSavers[] = {
 SessionLock::SessionLock(QObject* parent) : QObject(parent) {
 }
 
+void SessionLock::start() {
+	start(QDBusConnection::sessionBus());
+}
+
 void SessionLock::start(const QDBusConnection& bus) {
 	if(!bus.isConnected()) {
 		return;

@@ -24,6 +24,9 @@
 #include <QSortFilterProxyModel>
 #include <QVector>
 
+#include <algorithm>
+#include <limits>
+
 namespace nox {
 
 class UserModel : public QAbstractTableModel {
@@ -48,7 +51,7 @@ public:
 	/** The first user with this nick, or null. */
 	const UserRow* findByNick(const QString& nick) const;
 	/** The total of what the users that are listed share. */
-	qint64 totalShared() const { return total; }
+	qint64 totalShared() const { return static_cast<qint64>(std::min<quint64>(total, std::numeric_limits<qint64>::max())); }
 	/** The users that are listed (not the hidden ones). */
 	int userCount() const { return visible; }
 
@@ -71,7 +74,8 @@ private:
 
 	QVector<UserRow> rows;
 	QHash<QString, int> byId;
-	qint64 total = 0;
+	/** (What a user claims to share can be any number: the sum starts over from zero, and comes back, when it is too large.) */
+	quint64 total = 0;
 	int visible = 0;
 };
 

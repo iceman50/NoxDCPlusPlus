@@ -20,10 +20,12 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
+#include <QSaveFile>
 #include <QStringDecoder>
 #include <QTextBlock>
 #include <QVBoxLayout>
 
+#include <dcpp/events/LogManager.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/util/Util.h>
 
@@ -121,6 +123,8 @@ NotepadFrame::NotepadFrame(QWidget* parent) : Frame(QString::fromLatin1(id), par
 		} else {
 			status->setText(tr("Error loading the notepad file: %1").arg(file.errorString()));
 			status->show();
+			// What is typed now would replace the notes that are in the file.
+			view->setReadOnly(true);
 		}
 	}
 	view->document()->setModified(false);
@@ -140,10 +144,33 @@ void NotepadFrame::save() {
 	if(!view->document()->isModified()) {
 		return;
 	}
-	QFile file(qs(dcpp::Util::getNotepadFile()));
-	if(file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-		file.write(view->toPlainText().toUtf8());
+	const auto path = qs(dcpp::Util::getNotepadFile());
+	auto text = view->toPlainText();
+#ifdef _WIN32
+	// The current program, which can use the same profile, shows a line break only where both characters are.
+	text.replace(QStringLiteral("\n"), QStringLiteral("\r\n"));
+#endif
+	const auto bytes = text.toUtf8();
+	const auto write = [&bytes](QFileDevice& file) { return file.write(bytes) == bytes.size() && file.flush(); };
+
+	// The old notes stay until all of the new ones are written.
+	QSaveFile whole(path);
+	if(whole.open(QIODevice::WriteOnly) && write(whole) && whole.commit()) {
 		view->document()->setModified(false);
+		return;
+	}
+	auto error = whole.errorString();
+	if(whole.error() != QFileDevice::WriteError && whole.error() != QFileDevice::ResourceError) {
+		// It is not for want of room: no new file can be made there, or the old one cannot be replaced (another program has it open).
+		QFile file(path);
+		if(file.open(QIODevice::WriteOnly | QIODevice::Truncate) && write(file)) {
+			view->document()->setModified(false);
+			return;
+		}
+		error = file.errorString();
+	}
+	if(auto* log = dcpp::LogManager::getInstance()) {
+		log->message(ss(tr("The notepad could not be saved: %1").arg(error)), dcpp::LogMessage::SEV_ERROR, ss(tr("Notepad")));
 	}
 }
 

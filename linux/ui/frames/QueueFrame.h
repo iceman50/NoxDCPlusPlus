@@ -59,7 +59,7 @@ public:
 
 	/** The files in the queue, and the sizes of the ones that are not file lists (the counters of the status bar). */
 	int itemCount() const { return totalItems; }
-	qint64 totalSize() const { return totalBytes; }
+	qint64 totalSize() const;
 	/** The files shown on the right now. */
 	int shownCount() const;
 	/** The text of a status bar item ("Items: 1", "Size: 2 KiB", "Files: 3", "Size: 4 KiB", then the message), for the self-test. */
@@ -154,7 +154,7 @@ private:
 	bool totalDirty = true;
 	bool usingDirs = false;
 	int totalItems = 0;
-	qint64 totalBytes = 0;
+	quint64 totalBytes = 0;
 	std::unique_ptr<Listener> listener;
 };
 

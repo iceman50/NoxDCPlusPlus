@@ -11,6 +11,8 @@
 
 #include "SettingsPage.h"
 
+#include "FileDialogs.h"
+
 #include <dcpp/settings/SettingsManager.h>
 
 #include <QAbstractItemView>
@@ -19,7 +21,6 @@
 #include <QComboBox>
 #include <QDragEnterEvent>
 #include <QMimeData>
-#include <QFileDialog>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -47,7 +48,12 @@ QString textOf(const QWidget* widget) {
 		return line->text();
 	}
 	if(auto plain = qobject_cast<const QPlainTextEdit*>(widget)) {
-		return plain->toPlainText();
+		auto text = plain->toPlainText();
+#ifdef _WIN32
+		// The current program, which can use the same profile, shows a line break only where both characters are.
+		text.replace(QStringLiteral("\n"), QStringLiteral("\r\n"));
+#endif
+		return text;
 	}
 	return QString();
 }
@@ -237,7 +243,7 @@ void Table::dropEvent(QDropEvent* event) {
 	QStringList paths;
 	for(const auto& url : event->mimeData()->urls()) {
 		if(url.isLocalFile()) {
-			paths << url.toLocalFile();
+			paths << systemPath(url.toLocalFile());
 		}
 	}
 	if(!paths.isEmpty()) {
@@ -394,7 +400,7 @@ void SettingsPage::browseDirectory(QLineEdit* box, int setting) {
 	if(dir.isEmpty()) {
 		dir = QString::fromStdString(SettingsManager::getInstance()->get(static_cast<SettingsManager::StrSetting>(setting)));
 	}
-	dir = QFileDialog::getExistingDirectory(this, QString(), dir);
+	dir = filedialogs::folder(this, QString(), dir);
 	if(!dir.isEmpty()) {
 		box->setText(dir);
 	}
@@ -405,7 +411,7 @@ void SettingsPage::browseFile(QLineEdit* box, int setting) {
 	if(target.isEmpty()) {
 		target = QString::fromStdString(SettingsManager::getInstance()->get(static_cast<SettingsManager::StrSetting>(setting)));
 	}
-	target = QFileDialog::getOpenFileName(this, QString(), target);
+	target = filedialogs::openFile(this, QString(), target);
 	if(!target.isEmpty()) {
 		box->setText(target);
 	}

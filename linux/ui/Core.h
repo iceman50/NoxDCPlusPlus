@@ -11,6 +11,14 @@
 
 #pragma once
 
+#ifdef _WIN32
+// The core's headers want this one before the others of Windows.
+#include <dcpp/core/header/w.h>
+#endif
+
+// (libintl.h gives snprintf another name for all that comes after it, so the standard library has to come first.)
+#include <cstdio>
+
 #include <libintl.h>
 
 // Some core headers use _() and leave its meaning to the program. The windows have texts of their own (tr()), so

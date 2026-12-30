@@ -153,6 +153,18 @@ class FakeNmdcHub:
                             conn.sendall(("$Quit %s|" % said[6:]).encode("latin-1"))
                         elif said.startswith("!redirect "):
                             conn.sendall(("$ForceMove %s|" % said[10:]).encode("latin-1"))
+                        # A hub with bad intentions: "!flood 1000" (so many lines at once), "!long 1000" (one line with so many
+                        # characters), "!names 1000" (so many new names of the hub), "!describe Nick 1000" (a user with a
+                        # description of so many characters).
+                        elif said.startswith("!flood "):
+                            conn.sendall("".join("<FakeBot> flood line %d with some words|" % i for i in range(int(said[7:]))).encode())
+                        elif said.startswith("!long "):
+                            conn.sendall(b"<FakeBot> " + (b"words and " * (int(said[6:]) // 10)) + b"the end|")
+                        elif said.startswith("!names "):
+                            conn.sendall("".join("$HubName Name %d %s|" % (i, "long " * 200) for i in range(int(said[7:]))).encode() + b"$HubName FakeHub|")
+                        elif said.startswith("!describe "):
+                            who, _, many = said[10:].partition(" ")
+                            conn.sendall(("$MyINFO $ALL %s %s$ $LAN(T3)\x01$$1000$|" % (who, "long " * (int(many) // 5))).encode("latin-1"))
         except OSError:
             return
 

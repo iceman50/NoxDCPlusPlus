@@ -14,6 +14,7 @@
 #include "Convert.h"
 #include "HubSession.h"
 #include "HubWidget.h"
+#include "WorkQueue.h"
 
 #include <QDateTime>
 #include <QPointer>
@@ -118,7 +119,7 @@ private:
 
 	template<typename F>
 	void post(F&& work) {
-		QMetaObject::invokeMethod(widget, std::forward<F>(work), Qt::QueuedConnection);
+		owner->queue->addLine(std::string(), 0, std::forward<F>(work));
 	}
 
 	HubBbs* owner;
@@ -126,7 +127,7 @@ private:
 	std::string url;
 };
 
-HubBbs::HubBbs(HubWidget* widget) : widget(widget), data(new Data) {
+HubBbs::HubBbs(HubWidget* widget) : widget(widget), data(new Data), queue(std::make_unique<WorkQueue>(nullptr)) {
 	listener = std::make_unique<Listener>(this, widget);
 	updateAvailability();
 }

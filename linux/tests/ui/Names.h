@@ -31,6 +31,8 @@
 #include <QSet>
 #include <QStringList>
 #include <QTextEdit>
+#include <QToolBar>
+#include <QToolButton>
 
 namespace nox {
 
@@ -87,7 +89,14 @@ protected:
 private:
 	static bool isControl(QWidget* widget) {
 		// A control that is a window by itself is one the test made to try something on.
-		if(widget->focusPolicy() == Qt::NoFocus || widget->isWindow()) {
+		if(widget->isWindow()) {
+			return false;
+		}
+		// These are not reached with the Tab key, and a screen reader finds them all the same: a toolbar, and a button inside a text box.
+		if(qobject_cast<QToolBar*>(widget) || (qobject_cast<QToolButton*>(widget) && qobject_cast<QLineEdit*>(widget->parentWidget()))) {
+			return true;
+		}
+		if(widget->focusPolicy() == Qt::NoFocus) {
 			return false;
 		}
 		if(auto* parent = widget->parentWidget()) {

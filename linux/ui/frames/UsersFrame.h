@@ -36,6 +36,7 @@ class InfoTree;
 class ListFilter;
 struct UsersEntry;
 class UsersModel;
+class WorkQueue;
 
 class UsersFrame : public Frame {
 	Q_OBJECT
@@ -124,6 +125,8 @@ private:
 	QTimer* layoutTimer;
 	struct Data;
 	std::unique_ptr<Data> data;
+	/** From the threads of the core to the one of the window. */
+	WorkQueue* queue;
 	std::unique_ptr<Listener> listener;
 
 	/** The user the details show (by CID), what is known of them, and the rows that makes. */

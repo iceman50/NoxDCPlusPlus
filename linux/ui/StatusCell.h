@@ -9,7 +9,8 @@
 
 // One cell of a status bar, as the status bars of the Windows program have them: a 16 pixel icon and a text, which tell when
 // they are clicked, clicked with the right button, or double clicked. A cell is as wide as the widest text it has had, so
-// that a number that changes does not move the cells next to it all the time.
+// that a number that changes does not move the cells next to it all the time. A screen reader says what the tool tip says,
+// because an icon and a number alone do not tell what the number is of.
 
 #pragma once
 
@@ -19,6 +20,7 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QTextDocumentFragment>
 #include <QWidget>
 
 namespace nox {
@@ -59,6 +61,7 @@ public:
 		}
 		textLabel->setVisible(widest > 0);
 		updateShown();
+		updateName();
 	}
 
 	QString text() const { return textLabel->text(); }
@@ -87,6 +90,13 @@ Q_SIGNALS:
 	void doubleClicked();
 
 protected:
+	bool event(QEvent* event) override {
+		if(event->type() == QEvent::ToolTipChange) {
+			updateName();
+		}
+		return QWidget::event(event);
+	}
+
 	void paintEvent(QPaintEvent* event) override {
 		QWidget::paintEvent(event);
 		if(separator) {
@@ -123,6 +133,14 @@ protected:
 	}
 
 private:
+	void updateName() {
+		const auto tip = toolTip();
+		const auto name = tip.isEmpty() ? text() : Qt::mightBeRichText(tip) ? QTextDocumentFragment::fromHtml(tip).toPlainText() : tip;
+		if(accessibleName() != name) {
+			setAccessibleName(name);
+		}
+	}
+
 	void updateShown() {
 		if(hiddenWhenEmpty) {
 			setVisible(hasIcon() || !text().isEmpty());

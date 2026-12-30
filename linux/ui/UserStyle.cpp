@@ -16,6 +16,7 @@
 #include <cmath>
 
 #include <QColor>
+#include <QFontInfo>
 #include <QGuiApplication>
 #include <QHash>
 #include <QPalette>
@@ -46,7 +47,7 @@ QFont fontOfSetting(const QString& text) {
 			font.setFamily(face);
 		}
 		// The height is in pixels of a 96 dpi screen, and negative for the height of the characters.
-		const int height = std::abs(fields[1].toInt());
+		const auto height = std::min<qlonglong>(std::abs(fields[1].toInt() + 0LL), 200);
 		if(height > 0) {
 			font.setPointSizeF(height * 72.0 / 96.0);
 		}
@@ -81,8 +82,12 @@ void applyFontEffects(QTextCharFormat& format, const QString& setting) {
 	}
 }
 
+qreal pointSize(const QFont& font) {
+	return font.pointSizeF() > 0 ? font.pointSizeF() : QFontInfo(font).pointSizeF();
+}
+
 QString settingOfFont(const QFont& font) {
-	const int height = -static_cast<int>(std::floor(font.pointSizeF() * 96.0 / 72.0 + 0.5));
+	const int height = -static_cast<int>(std::floor(pointSize(font) * 96.0 / 72.0 + 0.5));
 	const auto fields = font.family() + QLatin1Char(',') + QString::number(height) + QLatin1Char(',') +
 		QString::number(static_cast<int>(font.weight())) + QLatin1Char(',') + QString::number(font.italic() ? 1 : 0) +
 		QStringLiteral(",1");

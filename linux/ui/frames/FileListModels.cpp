@@ -45,7 +45,7 @@ int64_t computeSizes(const dcpp::DirectoryListing& listing, ListDirectory* direc
 	int64_t total = directory->getSize();
 	for(auto* child : directory->directories) {
 		const int64_t childTotal = computeSizes(listing, child, sizes);
-		total += childTotal;
+		total = dcpp::Util::addSizes(total, childTotal);
 		sizes[child] = child->getComplete() ? childTotal : child->getRemoteSize();
 	}
 	return total;

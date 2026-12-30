@@ -19,10 +19,12 @@
 
 #include "Convert.h"
 #include "Core.h"
+#include "FileDialogs.h"
 #include "MagnetDialog.h"
 #include "MenuTitle.h"
 #include "StatusRow.h"
 #include "TableState.h"
+#include "WorkQueue.h"
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
 
@@ -32,7 +34,6 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QCoreApplication>
-#include <QFileDialog>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -91,13 +92,6 @@ QString display(const std::string& text) {
 
 QString nicksOf(const dcpp::HintedUser& user) {
 	return display(dcpp::Util::toString(dcpp::ClientManager::getInstance()->getNicks(user.user->getCID())));
-}
-
-QString withSeparator(QString folder) {
-	if(!folder.isEmpty() && !folder.endsWith(QLatin1Char(PATH_SEPARATOR))) {
-		folder += QLatin1Char(PATH_SEPARATOR);
-	}
-	return folder;
 }
 
 } // namespace
@@ -579,14 +573,15 @@ private:
 /** The core's side: files that come, go and change, and what a check of a file found. */
 class QueueFrame::Listener : public dcpp::QueueManagerListener {
 public:
-	explicit Listener(QueueFrame* owner) : owner(owner) { }
+	explicit Listener(QueueFrame* owner) : owner(owner), queue(new WorkQueue(owner)) { }
 	~Listener() override { dcpp::QueueManager::getInstance()->removeListener(this); }
 
 	void attach() { dcpp::QueueManager::getInstance()->addListener(this); }
 
 private:
 	void post(std::function<void (QueueFrame*)> work) {
-		QMetaObject::invokeMethod(owner, [o = owner, work = std::move(work)] { work(o); }, Qt::QueuedConnection);
+		// (A folder with a hundred thousand files can come at once: the window goes on answering meanwhile.)
+		queue->add([o = owner, work = std::move(work)] { work(o); });
 	}
 
 	void updated(dcpp::QueueItem* qi) {
@@ -628,6 +623,7 @@ private:
 	void on(dcpp::QueueManagerListener::RecheckDone, const std::string& target) noexcept override { recheck(target, QT_TRANSLATE_NOOP("nox::QueueFrame", "Done.")); }
 
 	QueueFrame* owner;
+	WorkQueue* queue;
 };
 
 QueueFrame::QueueFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent) {
@@ -640,6 +636,7 @@ QueueFrame::QueueFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 	outer->setContentsMargins(0, 0, 0, 0);
 
 	toolbar = new QToolBar(this);
+	toolbar->setAccessibleName(tr("Toolbar"));
 	toolbar->setObjectName(QStringLiteral("queueToolbar"));
 	toolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
 	startAction = toolbar->addAction(resIcon("Play"), tr("Start"), this, [this] { setPriority(dcpp::QueueItem::NORMAL); });
@@ -853,7 +850,7 @@ void QueueFrame::addEntry(const std::shared_ptr<QueueEntry>& entry, bool single)
 	auto* raw = entry.get();
 	entries.insert(raw->target, entry);
 	if(!raw->isList()) {
-		totalBytes += raw->countedSize();
+		totalBytes += static_cast<quint64>(raw->countedSize());
 	}
 	++totalItems;
 	totalDirty = statusDirty = true;
@@ -897,7 +894,7 @@ void QueueFrame::onRemoved(const QString& target) {
 	const auto hold = entries.value(target);
 	filesModel->remove(entry);
 	if(!entry->isList()) {
-		totalBytes -= entry->countedSize();
+		totalBytes -= static_cast<quint64>(entry->countedSize());
 	}
 	--totalItems;
 	totalDirty = statusDirty = true;
@@ -1019,33 +1016,42 @@ void QueueFrame::updateFiles() {
 	reEvaluateToolbar();
 }
 
+/** Others can claim any size for their files, so a sum can be more than a number for a size holds. */
+static qint64 shownSize(quint64 bytes) {
+	return static_cast<qint64>(std::min<quint64>(bytes, std::numeric_limits<qint64>::max()));
+}
+
+qint64 QueueFrame::totalSize() const {
+	return shownSize(totalBytes);
+}
+
 void QueueFrame::updateStatus() {
 	if(statusDirty || totalDirty) {
 		statusDirty = false;
 		const auto selection = files->selectionModel()->selectedRows();
 		int count = static_cast<int>(selection.size());
-		qint64 bytes = 0;
+		quint64 bytes = 0;
 		if(count < 2) {
 			count = filesModel->rowCount();
 			if(showTree->isChecked()) {
 				for(int i = 0; i < count; ++i) {
-					bytes += filesModel->entry(filesModel->index(i, 0))->countedSize();
+					bytes += static_cast<quint64>(filesModel->entry(filesModel->index(i, 0))->countedSize());
 				}
 			} else {
 				bytes = totalBytes;
 			}
 		} else {
 			for(const auto& index : selection) {
-				bytes += filesModel->entry(proxy->mapToSource(index))->countedSize();
+				bytes += static_cast<quint64>(filesModel->entry(proxy->mapToSource(index))->countedSize());
 			}
 		}
 		partialCount->setText(tr("Items: %1").arg(count));
-		partialBytes->setText(tr("Size: %1").arg(qs(dcpp::Util::formatBytes(bytes))));
+		partialBytes->setText(tr("Size: %1").arg(qs(dcpp::Util::formatBytes(shownSize(bytes)))));
 	}
 	if(totalDirty) {
 		totalDirty = false;
 		totalCount->setText(tr("Files: %1").arg(totalItems));
-		totalBytesLabel->setText(tr("Size: %1").arg(qs(dcpp::Util::formatBytes(totalBytes))));
+		totalBytesLabel->setText(tr("Size: %1").arg(qs(dcpp::Util::formatBytes(totalSize()))));
 	}
 }
 
@@ -1185,7 +1191,7 @@ void QueueFrame::moveSelectedTo(const QString& target) {
 	if(chosen.size() == 1) {
 		queue->move(ss(chosen.front()->target), ss(target));
 	} else {
-		const auto folder = withSeparator(target);
+		const auto folder = systemFolder(target);
 		for(const auto* entry : chosen) {
 			queue->move(ss(entry->target), ss(folder + entry->name));
 		}
@@ -1208,7 +1214,7 @@ void QueueFrame::moveDirEntries(const QString& dir, const QString& target) {
 
 void QueueFrame::moveDirTo(const QString& target) {
 	if(!curDir.isEmpty()) {
-		moveDirEntries(curDir, withSeparator(target));
+		moveDirEntries(curDir, systemFolder(target));
 	}
 }
 
@@ -1217,7 +1223,7 @@ void QueueFrame::moveChosen() {
 		if(curDir.isEmpty()) {
 			return;
 		}
-		const auto folder = QFileDialog::getExistingDirectory(this, tr("Move/Rename"), curDir);
+		const auto folder = filedialogs::folder(this, tr("Move/Rename"), curDir);
 		if(!folder.isEmpty()) {
 			moveDirTo(folder);
 		}
@@ -1225,12 +1231,12 @@ void QueueFrame::moveChosen() {
 	}
 	const auto chosen = selectedFiles();
 	if(chosen.size() == 1) {
-		const auto name = QFileDialog::getSaveFileName(this, tr("Move/Rename"), chosen.front()->target);
+		const auto name = filedialogs::saveFile(this, tr("Move/Rename"), chosen.front()->target);
 		if(!name.isEmpty()) {
 			moveSelectedTo(name);
 		}
 	} else if(chosen.size() > 1) {
-		const auto folder = QFileDialog::getExistingDirectory(this, tr("Move/Rename"), showTree->isChecked() ? curDir : QString());
+		const auto folder = filedialogs::folder(this, tr("Move/Rename"), showTree->isChecked() ? curDir : QString());
 		if(!folder.isEmpty()) {
 			moveSelectedTo(folder);
 		}

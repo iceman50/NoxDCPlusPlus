@@ -212,6 +212,7 @@ private:
 
 MainToolBar::MainToolBar(QWidget* parent) : QToolBar(parent) {
 	setObjectName(QStringLiteral("toolbar"));
+	setAccessibleName(tr("Toolbar"));
 	setMovable(false);
 	setFloatable(false);
 	setToolButtonStyle(Qt::ToolButtonIconOnly);

@@ -57,11 +57,6 @@ void setFileOpener(std::function<bool (const QString& path)> opener);
  * Throws dcpp::Exception. */
 void resetTemplates();
 
-/** The name of the graphics adapter with this PCI vendor and device number, from a list of PCI devices (pci.ids; by
- * default the system's), such as "NVIDIA GeForce RTX 3070"; a name made of the vendor and the number when the list has
- * no such device. */
-std::string pciDeviceName(unsigned vendor, unsigned device, const std::string& idsPath = std::string());
-
 }
 
 }

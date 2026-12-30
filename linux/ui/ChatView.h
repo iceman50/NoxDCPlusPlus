@@ -35,15 +35,12 @@ class ChatView : public QTextBrowser {
 public:
 	explicit ChatView(QWidget* parent = nullptr);
 
-	/** What the chat draws images with: the pictures of the emoticons, of the icons and of the media of the lines. */
-	struct ImageSource {
-		std::function<QImage (const std::string& name, int size)> emoticon;
-		std::function<QImage (const std::string& name, int size)> icon;
-		std::function<QImage (const std::string& uri, const std::string& hubUrl)> media;
+	/** Where the chat takes place: the address of the hub and, in a private chat, the CID of the other user. A picture can be shared only there. */
+	struct Route {
+		QString hub, cid;
 	};
-	void setImageSource(std::shared_ptr<ImageSource> source);
-	/** The address of the hub the chat belongs to, for the media that only it may show. */
-	void setHub(const QString& address) { hub = address; }
+	/** Asked for each line that is drawn: a chat can go on in another hub. */
+	void setRoute(std::function<Route ()> where) { route = std::move(where); }
 
 	void add(const ChatLine& line);
 	/** A line in the markup the core makes for messages (its vocabulary is in ChatMarkup.h), as it is, in the styles of the settings. */
@@ -53,8 +50,6 @@ public:
 	/** A line of the program's own (an error, a note), stamped with the time. */
 	void addNote(ChatLine::Kind kind, const QString& text);
 
-	/** A block of HTML (a line a window made itself) after the others; the view stays at the end when it was there. */
-	void addHtml(const QString& html);
 	/** The last `lines` lines of a log file, as the chat of a window starts (the file may not be there). */
 	void addLogTail(const QString& path, int lines);
 	/** The most lines the view keeps (the older ones go). */
@@ -113,6 +108,8 @@ protected:
 	and Esc ends that. */
 	void keyPressEvent(QKeyEvent* event) override;
 	void showEvent(QShowEvent* event) override;
+	/** What is copied has the text of an emoticon in its place. */
+	QMimeData* createMimeDataFromSelection() const override;
 
 private:
 	MarkupOptions markupOptions() const;
@@ -122,14 +119,32 @@ private:
 	void addLinkMenu(QMenu* menu);
 	static std::string markupOf(const ChatLine& line);
 	void appendLine(const std::string& markup);
-	void paint(const std::string& markup);
+
+	/** What a line takes, or all of them: the characters of the markup and the tags in it, and the characters and the blocks of the
+	document (each paragraph is a block, and each cell of a table). */
+	struct Extent {
+		size_t markup = 0, tags = 0;
+		int characters = 0, blocks = 0;
+	};
+	/** A line of the chat, with what draws it again. */
+	struct Line {
+		std::string markup;
+		Extent extent;
+	};
+	/** Puts a line at the end of the document, and notes what it takes there. */
+	void paint(Line& line);
+	/** Takes the oldest lines out when there are too many, or when they are too much; the height that they had. */
+	int trim();
 	/** Draws everything again, in the look the settings have now. */
 	void redraw();
 
-	std::deque<std::string> history;
+	/** What the document shows, line by line. */
+	std::deque<Line> shown;
+	Extent total;
 	int maxLines;
-	QString hub;
-	std::shared_ptr<ImageSource> imageSource;
+	/** With more looks of text than this in its document, the chat is drawn anew. */
+	qsizetype formatLimit;
+	std::function<Route ()> route;
 	QPoint menuPoint;
 	std::function<void (QMenu*)> menuFiller;
 	std::function<QMenu* (const QPoint&)> menuBuilder;

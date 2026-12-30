@@ -547,7 +547,9 @@ void FavHubGroupsDialog::done(int code) {
 		}
 		changed = true;
 		dcpp::ConnectionManager::getInstance()->disconnectUploads(hub->getServer());
-		for(const auto& failover : hub->getFailoverServers()) {
+		// (The hub itself can name others at this moment.)
+		const auto failovers = [favorites, hub] { const auto lock = favorites->lock(); return hub->getFailoverServers(); }();
+		for(const auto& failover : failovers) {
 			dcpp::ConnectionManager::getInstance()->disconnectUploads(failover);
 		}
 	}

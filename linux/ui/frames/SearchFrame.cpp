@@ -19,6 +19,7 @@
 
 #include "Convert.h"
 #include "Core.h"
+#include "FileDialogs.h"
 #include "FilePickers.h"
 #include "FormArea.h"
 #include "ListFilter.h"
@@ -29,6 +30,7 @@
 #include "UserActions.h"
 #include "UserCommands.h"
 #include "UserMenu.h"
+#include "WorkQueue.h"
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
 
@@ -38,7 +40,6 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QCoreApplication>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -58,6 +59,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <set>
@@ -178,7 +180,7 @@ struct SearchEntry {
 		if(srs.size() > 1) {
 			countryCode.clear();
 			std::set<std::string> nicks, hubs;
-			int freeSlots = 0, slots = 0;
+			qint64 freeSlots = 0, slots = 0;
 			for(auto& hit : srs) {
 				const auto names = dcpp::ClientManager::getInstance()->getNicks(hit->getUser().user->getCID());
 				nicks.insert(names.empty() ? std::string() : names.front());
@@ -214,7 +216,7 @@ struct SearchEntry {
 		case Size:
 		case ExactSize: return QString::number(sr->getSize());
 		case Slots: {
-			int freeSlots = 0;
+			qint64 freeSlots = 0;
 			for(const auto& hit : srs) {
 				freeSlots += hit->getFreeSlots();
 			}
@@ -237,7 +239,7 @@ struct SearchEntry {
 				freeSlots += hit->getFreeSlots();
 				slots += hit->getSlots();
 			}
-			return freeSlots * 1000000 + slots;
+			return std::min<qint64>(freeSlots, 1000000000000) * 1000000 + slots;
 		}
 		}
 		return columns[column];
@@ -453,22 +455,25 @@ public:
 
 private:
 	void post(std::function<void (SearchFrame*)> work) {
-		QMetaObject::invokeMethod(owner, [o = owner, work = std::move(work)] { work(o); }, Qt::QueuedConnection);
+		owner->queue->add([o = owner, work = std::move(work)] { work(o); });
 	}
 
 	void on(dcpp::SearchManagerListener::SR, const dcpp::SearchResultPtr& result) noexcept override {
-		post([result](SearchFrame* frame) { frame->addResult(result); });
+		owner->queue->addLine(std::string(), result->getFile().size(), [o = owner, result] { o->addResult(result); });
 	}
 
 	void on(dcpp::ClientManagerListener::ClientConnected, dcpp::Client* client) noexcept override {
+		++connections;
 		const auto data = hubData(client);
 		post([data](SearchFrame* frame) { frame->hubAdded(data); });
 	}
 	void on(dcpp::ClientManagerListener::ClientUpdated, dcpp::Client* client) noexcept override {
+		// Only as the hub is in the end: it can send new names without end. (After it left and came back it is told anew, behind those two.)
 		const auto data = hubData(client);
-		post([data](SearchFrame* frame) { frame->hubChanged(data); });
+		owner->queue->addLast(client->getHubUrl() + ' ' + std::to_string(connections), [o = owner, data] { o->hubChanged(data); });
 	}
 	void on(dcpp::ClientManagerListener::ClientDisconnected, dcpp::Client* client) noexcept override {
+		++connections;
 		const auto url = qs(client->getHubUrl());
 		post([url](SearchFrame* frame) { frame->hubRemoved(url); });
 	}
@@ -478,6 +483,8 @@ private:
 	}
 
 	SearchFrame* owner;
+	/** How often a hub has come or gone. */
+	std::atomic<unsigned> connections { 0 };
 };
 
 SearchFrame::SearchFrame(const QString& text, int type, const QString& hub, QWidget* parent) : Frame(QString::fromLatin1(id), parent), scope(hub), initialType(type) {
@@ -683,6 +690,8 @@ SearchFrame::SearchFrame(const QString& text, int type, const QString& hub, QWid
 			hubAdded(data);
 		}
 	}
+	queue = new WorkQueue(this);
+	connect(queue, &WorkQueue::linesLeftOut, this, [this](const QString&, quint64 count) { addDropped(static_cast<int>(std::min<quint64>(count, 1000000000))); });
 	listener = std::make_unique<Listener>(this);
 
 	if(!text.isEmpty()) {
@@ -975,8 +984,8 @@ void SearchFrame::eachSecond() {
 	setTitle(tr("Search - Ready to search..."));
 }
 
-void SearchFrame::addDropped() {
-	++dropped;
+void SearchFrame::addDropped(int count) {
+	dropped = std::min(dropped, 1000000000) + count;
 	droppedLabel->setText(tr("%1 dropped").arg(dropped));
 }
 
@@ -1107,10 +1116,7 @@ void SearchFrame::download(Download how, const QString& target) {
 	int total = 0, ignored = 0;
 	QString error;
 	const bool shift = QGuiApplication::keyboardModifiers() & Qt::ShiftModifier;
-	QString folder = target;
-	if(how != Download::Target && !folder.isEmpty() && !folder.endsWith(QLatin1Char('/'))) {
-		folder += QLatin1Char('/');
-	}
+	const auto folder = how == Download::Target ? target : systemFolder(target);
 
 	auto addFile = [&](SearchEntry* entry, const QString& path) {
 		for(const auto& sr : entry->srs) {
@@ -1151,14 +1157,14 @@ void SearchFrame::download(Download how, const QString& target) {
 void SearchFrame::downloadTo() {
 	const auto items = selected();
 	if(items.size() == 1 && !items.front()->isDirectory()) {
-		const auto path = QFileDialog::getSaveFileName(this, tr("Download to..."), filepickers::downloadToFolder() + items.front()->columns[File]);
+		const auto path = filedialogs::saveFile(this, tr("Download to..."), filepickers::downloadToFolder() + items.front()->columns[File]);
 		if(!path.isEmpty()) {
 			filepickers::addLastDir(QFileInfo(path).absolutePath());
 			download(Download::Target, path);
 		}
 		return;
 	}
-	const auto folder = QFileDialog::getExistingDirectory(this, tr("Download to..."), filepickers::downloadToFolder());
+	const auto folder = filedialogs::folder(this, tr("Download to..."), filepickers::downloadToFolder());
 	if(!folder.isEmpty()) {
 		filepickers::addLastDir(folder);
 		download(Download::Folder, folder);
@@ -1166,7 +1172,7 @@ void SearchFrame::downloadTo() {
 }
 
 void SearchFrame::downloadWholeTo() {
-	const auto folder = QFileDialog::getExistingDirectory(this, tr("Download whole directory to..."), filepickers::downloadToFolder());
+	const auto folder = filedialogs::folder(this, tr("Download whole directory to..."), filepickers::downloadToFolder());
 	if(!folder.isEmpty()) {
 		filepickers::addLastDir(folder);
 		download(Download::Whole, folder);

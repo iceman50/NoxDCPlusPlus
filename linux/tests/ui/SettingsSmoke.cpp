@@ -16,6 +16,7 @@
 #include "HashProgressDialog.h"
 #include "HelpViewer.h"
 #include "Names.h"
+#include "Picture.h"
 #include "SearchTypesPage.h"
 #include "SettingsDialog.h"
 #include "SettingsPage.h"
@@ -256,7 +257,9 @@ static QJsonArray runInteractionSmoke(QWidget* parent, int& failed) {
 			}
 			for(const auto& entry : device.addressEntries()) {
 				if(entry.ip().protocol() == (v6 ? QAbstractSocket::IPv6Protocol : QAbstractSocket::IPv4Protocol)) {
-					found << device.name() + QStringLiteral(" - ") + entry.ip().toString();
+					// (The name of the device on Linux, the one that the user can give it on Windows. An address that is good on one network only has
+					// the network behind a %, by its number or by its name.)
+					found << device.humanReadableName() + QStringLiteral(" - ") + entry.ip().toString().section(QLatin1Char('%'), 0, 0);
 				}
 			}
 		}
@@ -269,7 +272,7 @@ static QJsonArray runInteractionSmoke(QWidget* parent, int& failed) {
 			auto* box = page->findChild<QComboBox*>(v6 ? QStringLiteral("bind6") : QStringLiteral("bind4"));
 			QStringList offered;
 			for(int i = 1; box && i < box->count(); ++i) {
-				offered << box->itemText(i);
+				offered << box->itemText(i).section(QLatin1Char('%'), 0, 0);
 			}
 			offered.sort();
 			const auto expected = addresses(v6);
@@ -341,7 +344,7 @@ int runSettingsSmoke(QWidget* parent, const QString& folder) {
 			++failed;
 		}
 
-		const auto picture = dialog.grab().toImage();
+		const auto picture = pictureOf(&dialog);
 		const auto frame = dialog.palette().color(QPalette::Highlight);
 		const int w = picture.width(), h = picture.height();
 		const QPoint edge[] = { { 0, 0 }, { w / 2, 0 }, { w - 1, h / 2 }, { w / 2, h - 1 }, { 0, h / 2 },

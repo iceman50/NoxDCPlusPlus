@@ -50,6 +50,7 @@ class StatusMessage;
 class ListFilter;
 class SearchModel;
 class SearchProxy;
+class WorkQueue;
 struct SearchEntry;
 
 class SearchFrame : public Frame {
@@ -101,7 +102,7 @@ private:
 
 	void fillFileType(const QString& select);
 	void addResult(const dcpp::SearchResultPtr& result);
-	void addDropped();
+	void addDropped(int count = 1);
 	void updateList();
 	void updateStatusCount();
 	void hubAdded(const HubData& data);
@@ -143,6 +144,8 @@ private:
 	bool isHash = false;
 	bool updatingHubs = false;
 	int dropped = 0;
+	/** From the threads of the core to the one of the window. */
+	WorkQueue* queue;
 	std::unique_ptr<Listener> listener;
 	bool restored = false;
 };

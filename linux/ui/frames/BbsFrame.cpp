@@ -16,9 +16,11 @@
 #include "Convert.h"
 #include "HubSession.h"
 #include "HubWidget.h"
+#include "LineEdit.h"
 #include "MenuTitle.h"
 #include "StatusRow.h"
 #include "TableState.h"
+#include "WorkQueue.h"
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
 
@@ -191,7 +193,7 @@ std::string myCidOf(dcpp::AdcHub* adc) {
 /** What the manager says of the boards: told to the window on its own thread. */
 class BbsFrame::Listener : public dcpp::BBSManagerListener {
 public:
-	Listener(BbsFrame* frame, std::string url) : frame(frame), url(std::move(url)) {
+	Listener(BbsFrame* frame, std::string url) : frame(frame), url(std::move(url)), queue(new WorkQueue(frame)) {
 		BBSManager::getInstance()->addListener(this);
 	}
 	~Listener() override {
@@ -216,7 +218,7 @@ public:
 	void on(Status, const std::string& hubUrl, const std::string& line) noexcept override {
 		if(mine(hubUrl)) {
 			const auto text = qs(line);
-			QMetaObject::invokeMethod(frame, [frame = frame, text] { frame->say(text); }, Qt::QueuedConnection);
+			queue->addLine(std::string(), line.size(), [frame = frame, text] { frame->say(text); });
 		}
 	}
 	void on(SupportUpdated, const std::string& hubUrl, bool) noexcept override {
@@ -232,6 +234,7 @@ private:
 
 	BbsFrame* frame;
 	std::string url;
+	WorkQueue* queue;
 };
 
 BbsFrame::BbsFrame(const QString& url, HubWidget* hub, QWidget* parent) :
@@ -250,6 +253,7 @@ BbsFrame::BbsFrame(const QString& url, HubWidget* hub, QWidget* parent) :
 		auto* row = new QHBoxLayout;
 		row->setContentsMargins(0, 0, 0, 0);
 		toolbar = new QToolBar(this);
+		toolbar->setAccessibleName(tr("Toolbar"));
 		toolbar->setObjectName(QStringLiteral("bbsToolBar"));
 		toolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
 		toolbar->setMovable(false);
@@ -275,7 +279,7 @@ BbsFrame::BbsFrame(const QString& url, HubWidget* hub, QWidget* parent) :
 		filter->setAccessibleName(tr("Filter posts"));
 		filter->setObjectName(QStringLiteral("filter"));
 		filter->setPlaceholderText(tr("Filter posts"));
-		filter->setClearButtonEnabled(true);
+		addClearButton(filter);
 		row->addWidget(filter, 1);
 		outer->addLayout(row);
 	}
@@ -341,7 +345,7 @@ BbsFrame::BbsFrame(const QString& url, HubWidget* hub, QWidget* parent) :
 		document->setAccessibleName(tr("Post"));
 		document->setObjectName(QStringLiteral("document"));
 		document->setOpenLinks(false);
-		document->setHub(url);
+		document->setRoute([url] { return ChatView::Route { url, QString() }; });
 		document->setMaxLines(1000000);
 		setHelp(document, "IDH_HUB");
 		inner->addWidget(documentTitleLabel);

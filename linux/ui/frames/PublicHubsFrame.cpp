@@ -329,7 +329,7 @@ void PublicHubsFrame::updateList() {
 	const auto preparation = filter->prepare();
 	QVector<HubRow> rows;
 	rows.reserve(static_cast<qsizetype>(entries.size()));
-	int users = 0;
+	qint64 users = 0;
 	for(const auto& entry : entries) {
 		HubRow row;
 		row.name = qs(entry.getName());

@@ -9,6 +9,8 @@
 
 #include "LockPanel.h"
 
+#include "UserStyle.h"
+
 #include <QFont>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -37,7 +39,7 @@ LockPanel::LockPanel(QWidget* parent) : QWidget(parent) {
 	// The theme's font, bold and 60% larger (as the Windows panel has it).
 	QFont big = title->font();
 	big.setBold(true);
-	big.setPointSizeF(big.pointSizeF() * 1.6);
+	big.setPointSizeF(pointSize(big) * 1.6);
 	title->setFont(big);
 	hint = centered(tr("Enter the lock password to use NoxDC++ again."));
 

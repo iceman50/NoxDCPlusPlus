@@ -18,6 +18,8 @@
 
 #include <memory>
 
+class QWidget;
+
 namespace nox {
 
 class ConnectivityBridge : public QObject {
@@ -47,11 +49,23 @@ public:
 	};
 	static QList<Address> addresses(bool v6);
 
+	/** What Windows Firewall does to the connections of other users, in words, and whether the program can be allowed in it. */
+	struct Firewall {
+		QString text;
+		bool canAllow = false;
+	};
+	static Firewall firewall();
+	/** Looks at the firewall again, away from the window; firewallChanged tells of what it finds. */
+	static void checkFirewall();
+	/** Allows the program in the firewall: Windows asks for the permission of an administrator, in front of the window. */
+	static void allowInFirewall(const QWidget* window);
+
 Q_SIGNALS:
 	void message(const QString& text);
 	void started();
 	void finished();
 	void settingChanged();
+	void firewallChanged();
 
 private:
 	class Listener;

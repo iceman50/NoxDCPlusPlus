@@ -133,6 +133,14 @@ public:
 	/** The tab that was in front before this one (the most recent that is still there), or -1. */
 	int previousTab() const;
 
+Q_SIGNALS:
+	/** A page was added or taken away. */
+	void pagesChanged();
+
+protected:
+	void tabInserted(int index) override;
+	void tabRemoved(int index) override;
+
 private:
 	void remember(int index);
 	/** Puts the tab in front that was before the one that is: what a click on the tab in front does with the setting on. */

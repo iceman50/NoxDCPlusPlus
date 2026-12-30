@@ -19,10 +19,10 @@
 #include "PrivateSendDialog.h"
 
 #include "Convert.h"
+#include "FileDialogs.h"
 #include "PrivateSendSource.h"
 #include "settings/Dialogs.h"
 
-#include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -386,7 +386,7 @@ void PrivateSendDialog::primaryAction() {
 	if(row.incoming && row.state == State::Offered) {
 		const auto suggested = qs(dcpp::pft::defaultDownloadPath(row.name));
 		const auto title = tr("Accept private file (%1) - Save As").arg(sizeText(row.size));
-		const auto target = prompts().saveAs ? prompts().saveAs(this, title, suggested) : QFileDialog::getSaveFileName(this, title, suggested);
+		const auto target = prompts().saveAs ? prompts().saveAs(this, title, suggested) : filedialogs::saveFile(this, title, suggested);
 		if(!target.isEmpty()) {
 			core->accept(row.id, ss(target));
 		}
@@ -420,7 +420,7 @@ void PrivateSendDialog::sendFile() {
 		return;
 	}
 	core->checkSend(data->peer);
-	const auto path = prompts().chooseFile ? prompts().chooseFile(this) : QFileDialog::getOpenFileName(this, tr("Choose a file to send privately"));
+	const auto path = prompts().chooseFile ? prompts().chooseFile(this) : filedialogs::openFile(this, tr("Choose a file to send privately"));
 	if(path.isEmpty()) {
 		return;
 	}

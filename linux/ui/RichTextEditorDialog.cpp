@@ -12,13 +12,13 @@
 
 #include "ChatInput.h"
 #include "ChatView.h"
+#include "FileDialogs.h"
 #include "theme/Appearance.h"
 #include "Convert.h"
 
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
-#include <QFileDialog>
 #include <QGridLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -190,7 +190,7 @@ RichTextEditorDialog::RichTextEditorDialog(QWidget* parent, const QString& hubUr
 	preview->setAccessibleName(tr("Live preview"));
 	preview->setObjectName(QStringLiteral("preview"));
 	preview->setPalette(Appearance::instance().contentPalette());
-	preview->setHub(hubUrl);
+	preview->setRoute([hubUrl, recipientCid] { return ChatView::Route { hubUrl, recipientCid }; });
 	preview->setMinimumHeight(120);
 	layout->addWidget(preview, 1);
 
@@ -411,7 +411,7 @@ void RichTextEditorDialog::insertBlock(const QString& block) {
 }
 
 void RichTextEditorDialog::attach(bool inlineMedia) {
-	const auto file = prompts().chooseFile ? prompts().chooseFile(this) : QFileDialog::getOpenFileName(this, tr("Attach file"));
+	const auto file = prompts().chooseFile ? prompts().chooseFile(this) : filedialogs::openFile(this, tr("Attach file"));
 	if(file.isEmpty()) {
 		return;
 	}
@@ -461,7 +461,7 @@ bool RichTextEditorDialog::eventFilter(QObject* watched, QEvent* event) {
 			QStringList files;
 			for(const auto& url : drop->mimeData()->urls()) {
 				if(url.isLocalFile()) {
-					files << url.toLocalFile();
+					files << systemPath(url.toLocalFile());
 				}
 			}
 			if(dropFiles(files)) {
@@ -477,9 +477,14 @@ bool RichTextEditorDialog::eventFilter(QObject* watched, QEvent* event) {
 	return QDialog::eventFilter(watched, event);
 }
 
-void RichTextEditorDialog::prepareAttachments(const QStringList& paths, const std::vector<bool>& inlineMedia) {
-	if(paths.isEmpty() || static_cast<size_t>(paths.size()) != inlineMedia.size()) {
+void RichTextEditorDialog::prepareAttachments(const QStringList& files, const std::vector<bool>& inlineMedia) {
+	if(files.isEmpty() || static_cast<size_t>(files.size()) != inlineMedia.size()) {
 		return;
+	}
+	// The core takes the name of a file from its path, with the separator of the system.
+	QStringList paths;
+	for(const auto& file: files) {
+		paths << systemPath(file);
 	}
 	auto batch = std::make_shared<Data::Batch>();
 	batch->remaining = static_cast<size_t>(paths.size());

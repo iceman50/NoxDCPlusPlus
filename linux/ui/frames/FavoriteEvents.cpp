@@ -19,6 +19,7 @@
 
 #include "Convert.h"
 #include "Core.h"
+#include "WorkQueue.h"
 
 #include <dcpp/favorites/FavoriteManager.h>
 #include <dcpp/hub/Client.h>
@@ -28,7 +29,7 @@ namespace nox {
 
 class FavoriteEvents::Listener : public dcpp::FavoriteManagerListener, public dcpp::ClientManagerListener {
 public:
-	explicit Listener(FavoriteEvents* owner) : owner(owner) {
+	explicit Listener(FavoriteEvents* owner) : owner(owner), queue(new WorkQueue(owner)) {
 		dcpp::FavoriteManager::getInstance()->addListener(this);
 		dcpp::ClientManager::getInstance()->addListener(this);
 	}
@@ -39,24 +40,21 @@ public:
 	}
 
 private:
-	void post(std::function<void ()> work) {
-		QMetaObject::invokeMethod(owner, std::move(work), Qt::QueuedConnection);
-	}
-
 	void changed() {
-		post([o = owner] { Q_EMIT o->favoritesChanged(); });
+		queue->addLast("favorites", [o = owner] { Q_EMIT o->favoritesChanged(); });
 	}
 
 	void status(dcpp::Client* client) {
 		if(!client) {
 			return;
 		}
-		const auto url = qs(client->getHubUrl());
-		post([o = owner, url] { Q_EMIT o->hubStatusChanged(url); });
+		// (Once for all that a hub changes until it is shown: it can send new names without end.)
+		const auto url = client->getHubUrl();
+		queue->addLast(url, [o = owner, url = qs(url)] { Q_EMIT o->hubStatusChanged(url); });
 	}
 
 	void finished(const QString& text, bool success, bool retryCached) {
-		post([o = owner, text, success, retryCached] { Q_EMIT o->hubListFinished(text, success, retryCached); });
+		queue->add([o = owner, text, success, retryCached] { Q_EMIT o->hubListFinished(text, success, retryCached); });
 	}
 
 	// FavoriteManagerListener
@@ -66,7 +64,7 @@ private:
 
 	void on(dcpp::FavoriteManagerListener::DownloadStarting, const std::string& list) noexcept override {
 		const auto text = qs(list);
-		post([o = owner, text] { Q_EMIT o->hubListStarting(text); });
+		queue->add([o = owner, text] { Q_EMIT o->hubListStarting(text); });
 	}
 	void on(dcpp::FavoriteManagerListener::DownloadFailed, const std::string& list, bool isCached) noexcept override {
 		finished(tr("Download failed: %1").arg(qs(list)), false, isCached);
@@ -95,6 +93,7 @@ private:
 	static QString tr(const char* text) { return FavoriteEvents::tr(text); }
 
 	FavoriteEvents* owner;
+	WorkQueue* queue;
 };
 
 FavoriteEvents::FavoriteEvents(QObject* parent) : QObject(parent), listener(std::make_unique<Listener>(this)) { }

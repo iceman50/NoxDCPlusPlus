@@ -27,7 +27,11 @@
 #include "LockPanel.h"
 #include "LockPassword.h"
 #include "MainToolBar.h"
+#include "Platform.h"
 #include "settings/Dialogs.h"
+#ifdef Q_OS_WIN
+#include "win/Taskbar.h"
+#endif
 
 #include <QAction>
 #include <QApplication>
@@ -90,10 +94,21 @@ bool MainWindow::lock() {
 	centralStack->setCurrentWidget(lockWidget);
 	// The caption shows on the taskbar and in the window lists; it does not name the hub or the user in view.
 	setWindowTitle(tr("NoxDC++ - Locked"));
+	platform::hideContents(this, true);
+#ifdef Q_OS_WIN
+	if(taskbar) {
+		taskbar->setLocked(true);
+	}
+#endif
 	// Taking the focus would activate a window that is hidden or in the background; the panel takes it when the window is
 	// next activated.
 	if(isActiveWindow()) {
 		lockWidget->focusPassword();
+	}
+	if(isVisible() && !isMinimized()) {
+		// The panel is painted now: when the window is minimized next, what is kept of it is what was painted last.
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+		repaint();
 	}
 	return true;
 }
@@ -147,6 +162,12 @@ void MainWindow::unlock() {
 	addActions(lockedActions);
 	lockedActions.clear();
 	locked = false;
+	platform::hideContents(this, false);
+#ifdef Q_OS_WIN
+	if(taskbar) {
+		taskbar->setLocked(false);
+	}
+#endif
 
 	// The title, and what was in front has been seen now.
 	onCurrentChanged();

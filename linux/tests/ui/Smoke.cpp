@@ -9,6 +9,7 @@
 
 #include "Smoke.h"
 
+#include "Clipboard.h"
 #include "HubWidget.h"
 #include "Language.h"
 #include "MainWindow.h"
@@ -345,8 +346,7 @@ void Smoke::checkMenu() {
 	if(auto* copy = find(menu.get(), QStringLiteral("Copy")); copy && copy->menu()) {
 		menuReport[QStringLiteral("copy")] = labels(copy->menu());
 		if(auto* nick = find(copy->menu(), QStringLiteral("Nick"))) {
-			nick->trigger();
-			menuReport[QStringLiteral("clipboard")] = QApplication::clipboard()->text();
+			menuReport[QStringLiteral("clipboard")] = copiedBy([nick] { nick->trigger(); });
 		}
 	}
 

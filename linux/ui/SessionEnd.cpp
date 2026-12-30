@@ -9,6 +9,8 @@
 
 #include "SessionEnd.h"
 
+#include "DesktopIntegration.h"
+
 #include <QCoreApplication>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
@@ -38,6 +40,14 @@ QDBusMessage call(const QString& service, const QString& path, const QString& in
 } // namespace
 
 SessionEnd::SessionEnd(QObject* parent) : QObject(parent), session(QString()), system(QString()) {
+}
+
+void SessionEnd::start() {
+	// (With a session manager of X11 Qt has registered the program already.)
+	if(desktop::onWayland() || qEnvironmentVariableIsEmpty("SESSION_MANAGER")) {
+		watchSession(QDBusConnection::sessionBus());
+	}
+	watchComputer(QDBusConnection::systemBus());
 }
 
 void SessionEnd::watchSession(const QDBusConnection& bus) {

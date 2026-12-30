@@ -33,6 +33,7 @@
 #include "ChatInput.h"
 #include "ChatMarkup.h"
 #include "TabBar.h"
+#include "SystemInfo.h"
 #include "SystemStats.h"
 #include "ChatView.h"
 #include "AboutDialog.h"
@@ -44,11 +45,13 @@
 #include "Convert.h"
 #include "CrashLog.h"
 #include "DesktopIntegration.h"
-#include "DesktopNotifier.h"
 #include "MenuTitle.h"
 #include "PageHeader.h"
+#include "Paths.h"
 #include "Notifications.h"
 #include "PlainText.h"
+#include "WebClient.h"
+#include "WorkQueue.h"
 #include "WhatsThis.h"
 #include "Core.h"
 #include "FavHubProperties.h"
@@ -63,6 +66,9 @@
 #include "MainWindow.h"
 #include "MessageOutboxDialog.h"
 #include "Names.h"
+#include "Clipboard.h"
+#include "Picture.h"
+#include "TestFolder.h"
 #include "PmWidget.h"
 #include "ProfileImportUi.h"
 #include "PrivateChats.h"
@@ -83,8 +89,10 @@
 #include "TransferUpdate.h"
 #include "TransferView.h"
 #include "UserActions.h"
+#include "UserCommands.h"
 #include "UserMenu.h"
 #include "UserModel.h"
+#include "UserStyle.h"
 #include "experimental/ExperimentalTab.h"
 #include "experimental/ExperimentalTabs.h"
 #include "experimental/EmoticonPackDialog.h"
@@ -110,6 +118,7 @@
 #include "theme/ThemeManager.h"
 
 #include <QApplication>
+#include <QBuffer>
 #include <QCheckBox>
 #include <QCoreApplication>
 #include <QDialogButtonBox>
@@ -119,13 +128,6 @@
 #include <QInputDialog>
 #include <QClipboard>
 #include <QComboBox>
-#include <QDBusArgument>
-#include <QDBusConnection>
-#include <QDBusError>
-#include <QDBusMessage>
-#include <QDBusObjectPath>
-#include <QDBusUnixFileDescriptor>
-#include <QDBusVirtualObject>
 #include <QDateTime>
 #include <QProcess>
 #include <QStandardPaths>
@@ -141,6 +143,7 @@
 #include <QGroupBox>
 #include <QHelpEvent>
 #include <QImage>
+#include <QImageReader>
 #include <QRadioButton>
 #include <QSlider>
 #include <QToolTip>
@@ -152,6 +155,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLoggingCategory>
 #include <QMap>
 #include <QMenu>
 #include <QMenuBar>
@@ -178,11 +182,7 @@
 #include <QVBoxLayout>
 #include <QTextBrowser>
 #include <QShortcut>
-#include <QTemporaryDir>
-#include <QCryptographicHash>
 #include <QHostAddress>
-#include <QSslConfiguration>
-#include <QSslSocket>
 #include <QTcpServer>
 #include <QStatusBar>
 #include <QSystemTrayIcon>
@@ -209,12 +209,27 @@
 #include <deque>
 #include <functional>
 #include <limits>
-
-#include <poll.h>
-#include <unistd.h>
 #include <memory>
 #include <stdexcept>
 #include <thread>
+
+#ifdef _WIN32
+#include "../../ui/win/HostUtil.h"
+#include "win/SystemSmoke.h"
+#else
+#include "DesktopNotifier.h"
+
+#include <QDBusArgument>
+#include <QDBusConnection>
+#include <QDBusError>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
+#include <QDBusUnixFileDescriptor>
+#include <QDBusVirtualObject>
+
+#include <poll.h>
+#include <unistd.h>
+#endif
 
 #include <dcpp/bbs/BBSManager.h>
 #include <dcpp/connection/ThrottleManager.h>
@@ -236,6 +251,7 @@
 #include <dcpp/modules/FinishedManager.h>
 #include <dcpp/private_chat/MessageOutboxManager.h>
 #include <dcpp/recents/WindowManager.h>
+#include <dcpp/message/RichText.h>
 #include <dcpp/queue/QueueManager.h>
 #include <dcpp/search/SearchManager.h>
 #include <dcpp/settings/HubSettings.h>
@@ -267,19 +283,40 @@ struct Report {
 			++failed;
 		}
 		checks.append(entry);
-		// With NOX_SMOKE_TRACE set, each check is told as it is made, which says where a crash was.
+		// With NOX_SMOKE_TRACE set, each check is told as it is made (and when), which says where a crash was, and what takes long.
 		static const bool trace = qEnvironmentVariableIsSet("NOX_SMOKE_TRACE");
 		if(trace) {
-			std::fprintf(stderr, "%s %s\n", ok ? "check ok  " : "check FAIL", name.toUtf8().constData());
+			static QElapsedTimer timer;
+			if(!timer.isValid()) {
+				timer.start();
+			}
+			std::fprintf(stderr, "%s %6lld ms  %s%s\n", ok ? "check ok  " : "check FAIL", static_cast<long long>(timer.elapsed()), name.toUtf8().constData(),
+				(ok ? QString() : QStringLiteral("  [%1]").arg(detail.left(300))).toUtf8().constData());
+			std::fflush(stderr);
 		}
 	}
 };
+
+/** The paths of this test are written as on Linux; this is the one of the system: "/dl/one.bin" is "C:\\dl\\one.bin" on Windows. */
+QString native(const QString& path) {
+#ifdef _WIN32
+	return (path.startsWith(QLatin1Char('/')) ? QStringLiteral("C:") : QString()) + systemPath(path);
+#else
+	return path;
+#endif
+}
+
+/** How many times longer than usual everything may take. (A program built with a sanitizer is told to take its time: ui_smoke.py --slower.) */
+qint64 slower() {
+	static const qint64 times = std::max(1, qEnvironmentVariableIntValue("NOX_SMOKE_SLOWER"));
+	return times;
+}
 
 bool waitFor(const std::function<bool ()>& condition, int milliseconds = 10000) {
 	QElapsedTimer timer;
 	timer.start();
 	while(!condition()) {
-		if(timer.elapsed() > milliseconds) {
+		if(timer.elapsed() > milliseconds * slower()) {
 			return false;
 		}
 		QApplication::processEvents(QEventLoop::AllEvents, 20);
@@ -826,14 +863,13 @@ void searchSection(MainWindow* window, HubWidget* hub, const QString& folder, Re
 		&& texts.contains(QStringLiteral("Get file list")) && texts.contains(QStringLiteral("Remove")) && texts.contains(QStringLiteral("Copy")), texts.join(QLatin1Char('|')));
 	report.check(QStringLiteral("search: and the commands of the hubs for results"),
 		menu && submenuNamed(menu.get(), QStringLiteral("Files")) && itemNamed(submenuNamed(menu.get(), QStringLiteral("Files")), QStringLiteral("Show")) && !submenuNamed(menu.get(), QStringLiteral("Pick")), texts.join(QLatin1Char('|')));
-	if(menu) {
-		for(auto* action : menu->actions()) {
+	const auto magnetText = copiedBy([&menu] {
+		for(auto* action : menu ? menu->actions() : QList<QAction*>()) {
 			if(action->text().remove(QLatin1Char('&')) == QStringLiteral("Copy magnet link to clipboard")) {
 				action->trigger();
 			}
 		}
-	}
-	const auto magnetText = QGuiApplication::clipboard()->text();
+	});
 	report.check(QStringLiteral("search: the magnet link of a file names its hash, size and name"),
 		magnetText == QStringLiteral("magnet:?xt=urn:tree:tiger:") + shared + QStringLiteral("&xl=1048576&dn=needle+song.mp3"), magnetText);
 
@@ -907,7 +943,7 @@ void searchSection(MainWindow* window, HubWidget* hub, const QString& folder, Re
 		!dcpp::QueueManager::getInstance()->getTargets(dcpp::TTHValue(ss(other))).empty() && window->frames().size() == frames2);
 	const auto targets = dcpp::QueueManager::getInstance()->getTargets(dcpp::TTHValue(ss(other)));
 	report.check(QStringLiteral("magnet: to the download folder, under the name of the link"),
-		!targets.empty() && QString::fromStdString(targets.front()).endsWith(QStringLiteral("/from magnet.bin")), targets.empty() ? QString() : QString::fromStdString(targets.front()));
+		!targets.empty() && QString::fromStdString(targets.front()).endsWith(QDir::separator() + QStringLiteral("from magnet.bin")), targets.empty() ? QString() : QString::fromStdString(targets.front()));
 	const int frames3 = window->frames().size();
 	pressInDialog(QStringLiteral("magnetDialog"), QStringLiteral("cancel"));
 	window->openLink(QUrl(QStringLiteral("magnet:?xt=urn:tree:tiger:") + (QString(38, QLatin1Char('G')) + QLatin1Char('A')) + QStringLiteral("&dn=canceled")), QString());
@@ -971,12 +1007,12 @@ void queueSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 	}
 	const dcpp::HintedUser first(dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(bot->cid))), ss(hub->url()));
 	const dcpp::HintedUser second(dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(helper->cid))), ss(hub->url()));
-	const QString base = QDir::cleanPath(folder + QStringLiteral("/queuetest")) + QLatin1Char('/');
+	const QString base = systemFolder(QDir::cleanPath(folder + QStringLiteral("/queuetest")));
 	auto tth = [](char c) { return dcpp::TTHValue(std::string(38, c) + "A"); };
 	auto add = [&](const QString& path, qint64 size, char hash, bool both) {
-		queue->add(ss(base + path), size, tth(hash), first);
+		queue->add(ss(base + native(path)), size, tth(hash), first);
 		if(both) {
-			queue->add(ss(base + path), size, tth(hash), second);
+			queue->add(ss(base + native(path)), size, tth(hash), second);
 		}
 	};
 	add(QStringLiteral("a/one.bin"), 1000, 'H', false);
@@ -985,7 +1021,7 @@ void queueSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 	add(QStringLiteral("c/four.bin"), 4096, 'K', false);
 	// Small files start with the highest priority; these start in the middle.
 	for(const auto& path : { QStringLiteral("a/one.bin"), QStringLiteral("a/b/two.bin"), QStringLiteral("a/b/three.bin"), QStringLiteral("c/four.bin") }) {
-		queue->setPriority(ss(base + path), dcpp::QueueItem::NORMAL);
+		queue->setPriority(ss(base + native(path)), dcpp::QueueItem::NORMAL);
 	}
 	int inQueue = 0;
 	queue->lockedOperation([&](const dcpp::QueueItem::StringMap& all) { inQueue = static_cast<int>(all.size()); });
@@ -1008,11 +1044,11 @@ void queueSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 	// The tree: one root for what the folders share, a node for each part below.
 	const auto texts = frame->dirTexts();
 	report.check(QStringLiteral("queue: the tree has a node for every folder"),
-		std::any_of(texts.begin(), texts.end(), [&](const QString& t) { return t.endsWith(QLatin1Char('|') + base + QStringLiteral("a/b/")); })
-		&& std::any_of(texts.begin(), texts.end(), [&](const QString& t) { return t == QStringLiteral("b|") + base + QStringLiteral("a/b/"); }), texts.join(QLatin1Char('\n')));
+		std::any_of(texts.begin(), texts.end(), [&](const QString& t) { return t.endsWith(QLatin1Char('|') + base + native(QStringLiteral("a/b/"))); })
+		&& std::any_of(texts.begin(), texts.end(), [&](const QString& t) { return t == QStringLiteral("b|") + base + native(QStringLiteral("a/b/")); }), texts.join(QLatin1Char('\n')));
 	report.check(QStringLiteral("queue: nothing is chosen in the tree, so nothing is listed"), frame->shownCount() == 0 && frame->currentDir().isEmpty());
 
-	report.check(QStringLiteral("queue: a folder can be chosen"), frame->selectDir(base + QStringLiteral("a/b/")));
+	report.check(QStringLiteral("queue: a folder can be chosen"), frame->selectDir(base + native(QStringLiteral("a/b/"))));
 	report.check(QStringLiteral("queue: and the list shows the files in it"), frame->shownCount() == 2 && fileRow(frame, QStringLiteral("two.bin")).isValid() && fileRow(frame, QStringLiteral("three.bin")).isValid(),
 		QString::number(frame->shownCount()));
 	frame->flush();
@@ -1027,7 +1063,7 @@ void queueSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 	report.check(QStringLiteral("queue: the size and the exact size"), cell(frame, QStringLiteral("two.bin"), 2) == QString::fromStdString(dcpp::Util::formatBytes(2048))
 		&& cell(frame, QStringLiteral("two.bin"), 7) == QString::fromStdString(dcpp::Util::formatExactSize(2048)), cell(frame, QStringLiteral("two.bin"), 2));
 	report.check(QStringLiteral("queue: the priority, the type and the folder"), cell(frame, QStringLiteral("two.bin"), 4) == QStringLiteral("Normal")
-		&& cell(frame, QStringLiteral("two.bin"), 11) == QStringLiteral("bin") && cell(frame, QStringLiteral("two.bin"), 6) == base + QStringLiteral("a/b/"), cell(frame, QStringLiteral("two.bin"), 4));
+		&& cell(frame, QStringLiteral("two.bin"), 11) == QStringLiteral("bin") && cell(frame, QStringLiteral("two.bin"), 6) == base + native(QStringLiteral("a/b/")), cell(frame, QStringLiteral("two.bin"), 4));
 	report.check(QStringLiteral("queue: the users and the state of one source"), cell(frame, QStringLiteral("two.bin"), 5) == QStringLiteral("FakeBot") && cell(frame, QStringLiteral("two.bin"), 1) == QStringLiteral("Waiting (User online)"),
 		cell(frame, QStringLiteral("two.bin"), 5) + QLatin1Char('|') + cell(frame, QStringLiteral("two.bin"), 1));
 	report.check(QStringLiteral("queue: and of two sources"), cell(frame, QStringLiteral("three.bin"), 1) == QStringLiteral("Waiting (2 of 2 users online)") && cell(frame, QStringLiteral("three.bin"), 5).contains(QStringLiteral("FakeBot")),
@@ -1055,17 +1091,17 @@ void queueSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 	view->selectionModel()->clearSelection();
 	report.check(QStringLiteral("queue: nothing chosen in the list, the toolbar is off"), (settle(), !frame->findChild<QAction*>(QStringLiteral("queueStart"))->isEnabled()));
 
-	frame->selectDir(base + QStringLiteral("a/"));
+	frame->selectDir(base + native(QStringLiteral("a/")));
 	frame->findChild<QAction*>(QStringLiteral("queueStart"))->trigger();
-	frame->selectDir(base + QStringLiteral("a/b/"));
+	frame->selectDir(base + native(QStringLiteral("a/b/")));
 	report.check(QStringLiteral("queue: a folder's priority goes to the files under it too"),
 		waitFor([&] { return cell(frame, QStringLiteral("two.bin"), 4) == QStringLiteral("Normal") && cell(frame, QStringLiteral("three.bin"), 4) == QStringLiteral("Normal"); }, 5000), cell(frame, QStringLiteral("two.bin"), 4));
-	frame->selectDir(base + QStringLiteral("a/"));
+	frame->selectDir(base + native(QStringLiteral("a/")));
 	frame->changePriority(false);
-	frame->selectDir(base + QStringLiteral("a/b/"));
+	frame->selectDir(base + native(QStringLiteral("a/b/")));
 	report.check(QStringLiteral("queue: and so does a step down"),
 		waitFor([&] { return cell(frame, QStringLiteral("two.bin"), 4) == QStringLiteral("Low") && cell(frame, QStringLiteral("three.bin"), 4) == QStringLiteral("Low"); }, 5000), cell(frame, QStringLiteral("two.bin"), 4));
-	frame->selectDir(base + QStringLiteral("a/b/"));
+	frame->selectDir(base + native(QStringLiteral("a/b/")));
 	choose(view, fileRow(frame, QStringLiteral("three.bin")));
 	frame->setPriority(dcpp::QueueItem::NORMAL);
 	waitFor([&] { return cell(frame, QStringLiteral("three.bin"), 4) == QStringLiteral("Normal"); }, 5000);
@@ -1102,7 +1138,7 @@ void queueSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 			getList->menu()->actions().first()->trigger();
 			actionNamed(menu.get(), QStringLiteral("Send private message"))->menu()->actions().first()->trigger();
 			actionNamed(menu.get(), QStringLiteral("Search for alternates"))->trigger();
-			actionNamed(menu.get(), QStringLiteral("Copy magnet link to clipboard"))->trigger();
+			const auto magnetLink = copiedBy([&menu] { actionNamed(menu.get(), QStringLiteral("Copy magnet link to clipboard"))->trigger(); });
 			report.check(QStringLiteral("queue: Get file list asks for the list of that user, in their hub"), listed.endsWith(QLatin1Char('@') + hub->url()) && !listed.startsWith(QLatin1Char('@')), listed);
 			// The window of the main window acts on it: the list is really in the queue, to be shown when it is there.
 			bool viewed = false;
@@ -1111,7 +1147,6 @@ void queueSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 			removeQueuedLists();
 			report.check(QStringLiteral("queue: so does Send private message"), messaged.endsWith(QLatin1Char('@') + hub->url()) && !messaged.startsWith(QLatin1Char('@')), messaged);
 			report.check(QStringLiteral("queue: Search for alternates searches the hash"), searched == QString(38, QLatin1Char('J')) + QStringLiteral("A/") + QString::number(dcpp::SearchManager::TYPE_TTH), searched);
-			const auto magnetLink = QGuiApplication::clipboard()->text();
 			report.check(QStringLiteral("queue: the magnet link has the hash, the size and the name"),
 				magnetLink == QStringLiteral("magnet:?xt=urn:tree:tiger:") + QString(38, QLatin1Char('J')) + QStringLiteral("A&xl=3072&dn=three.bin"), magnetLink);
 
@@ -1141,7 +1176,7 @@ void queueSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 		report.check(QStringLiteral("queue: and the status bar counts the chosen ones"), (frame->flush(), frame->statusText(0) == QStringLiteral("Items: 2")), frame->statusText(0));
 	}
 	{
-		frame->selectDir(base + QStringLiteral("a/b/"));
+		frame->selectDir(base + native(QStringLiteral("a/b/")));
 		std::unique_ptr<QMenu> menu(frame->makeDirMenu());
 		const auto dirNames = menu ? actionTexts(menu.get()) : QStringList();
 		report.check(QStringLiteral("queue: a folder has a menu of its own"), dirNames == QStringList({ QStringLiteral("b"), QStringLiteral("Set priority"), QStringLiteral("Move/Rename"), QString(), QStringLiteral("Remove") }), dirNames.join(QLatin1Char('|')));
@@ -1151,22 +1186,22 @@ void queueSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 
 	// Moving: a file, several files, a folder.
 	view = frame->filesView();
-	frame->selectDir(base + QStringLiteral("c/"));
+	frame->selectDir(base + native(QStringLiteral("c/")));
 	choose(view, fileRow(frame, QStringLiteral("four.bin")));
-	frame->moveSelectedTo(base + QStringLiteral("d/renamed.bin"));
+	frame->moveSelectedTo(base + native(QStringLiteral("d/renamed.bin")));
 	report.check(QStringLiteral("queue: a moved file leaves its folder"), waitFor([&] { return frame->shownCount() == 0; }, 5000), QString::number(frame->shownCount()));
-	report.check(QStringLiteral("queue: the folder is gone from the tree, the new one is there"), waitFor([&] { frame->flush(); return !frame->selectDir(base + QStringLiteral("c/")) && frame->selectDir(base + QStringLiteral("d/")); }, 5000), frame->dirTexts().join(QLatin1Char('\n')));
+	report.check(QStringLiteral("queue: the folder is gone from the tree, the new one is there"), waitFor([&] { frame->flush(); return !frame->selectDir(base + native(QStringLiteral("c/"))) && frame->selectDir(base + native(QStringLiteral("d/"))); }, 5000), frame->dirTexts().join(QLatin1Char('\n')));
 	report.check(QStringLiteral("queue: with the new name in it"), frame->shownCount() == 1 && fileRow(frame, QStringLiteral("renamed.bin")).isValid(), QString::number(frame->shownCount()));
-	report.check(QStringLiteral("queue: the core has it there too"), queue->getTargets(tth('K')) == std::vector<std::string>({ ss(base + QStringLiteral("d/renamed.bin")) }));
+	report.check(QStringLiteral("queue: the core has it there too"), queue->getTargets(tth('K')) == std::vector<std::string>({ ss(base + native(QStringLiteral("d/renamed.bin"))) }));
 
-	frame->selectDir(base + QStringLiteral("a/b/"));
+	frame->selectDir(base + native(QStringLiteral("a/b/")));
 	view->selectAll();
 	frame->moveSelectedTo(base + QStringLiteral("e"));
 	report.check(QStringLiteral("queue: several files move to a folder, keeping their names"), waitFor([&] { return frame->shownCount() == 0; }, 5000)
-		&& waitFor([&] { frame->flush(); return frame->selectDir(base + QStringLiteral("e/")) && frame->shownCount() == 2; }, 5000), QString::number(frame->shownCount()));
-	frame->selectDir(base + QStringLiteral("a/"));
+		&& waitFor([&] { frame->flush(); return frame->selectDir(base + native(QStringLiteral("e/"))) && frame->shownCount() == 2; }, 5000), QString::number(frame->shownCount()));
+	frame->selectDir(base + native(QStringLiteral("a/")));
 	frame->moveDirTo(base + QStringLiteral("moved"));
-	report.check(QStringLiteral("queue: a folder moves with what is in it"), waitFor([&] { frame->flush(); return frame->selectDir(base + QStringLiteral("moved/")) && frame->shownCount() == 1 && fileRow(frame, QStringLiteral("one.bin")).isValid(); }, 5000),
+	report.check(QStringLiteral("queue: a folder moves with what is in it"), waitFor([&] { frame->flush(); return frame->selectDir(base + native(QStringLiteral("moved/"))) && frame->shownCount() == 1 && fileRow(frame, QStringLiteral("one.bin")).isValid(); }, 5000),
 		frame->dirTexts().join(QLatin1Char('\n')));
 
 	// Recheck: the core says what it found.
@@ -1176,7 +1211,7 @@ void queueSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 		actionNamed(menu.get(), QStringLiteral("Recheck integrity"))->trigger();
 	}
 	report.check(QStringLiteral("queue: Recheck integrity tells what it found in the status bar"),
-		waitFor([&] { return frame->statusText(4).startsWith(QStringLiteral("Integrity check: ")) && frame->statusText(4).contains(base + QStringLiteral("moved/one.bin")); }, 5000), frame->statusText(4));
+		waitFor([&] { return frame->statusText(4).startsWith(QStringLiteral("Integrity check: ")) && frame->statusText(4).contains(base + native(QStringLiteral("moved/one.bin"))); }, 5000), frame->statusText(4));
 
 	// Without the tree every file is in one list.
 	frame->showTreeBox()->setChecked(false);
@@ -1213,18 +1248,18 @@ void queueSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 	}
 
 	// Removing: a file, a folder.
-	frame->selectDir(base + QStringLiteral("d/"));
+	frame->selectDir(base + native(QStringLiteral("d/")));
 	choose(view, fileRow(frame, QStringLiteral("renamed.bin")));
 	const int beforeRemove = frame->itemCount();
 	frame->removeChosen();
 	report.check(QStringLiteral("queue: Remove takes the file out of the queue and the window"), waitFor([&] { return frame->itemCount() == beforeRemove - 1 && frame->shownCount() == 0; }, 5000)
 		&& queue->getTargets(tth('K')).empty(), QString::number(frame->itemCount()));
 	report.check(QStringLiteral("queue: and the size of the queue goes down"), (frame->flush(), frame->statusText(2) == QStringLiteral("Files: %1").arg(frame->itemCount())), frame->statusText(2));
-	frame->selectDir(base + QStringLiteral("e/"));
+	frame->selectDir(base + native(QStringLiteral("e/")));
 	frame->dirsView()->setFocus();
 	frame->removeChosen();
 	report.check(QStringLiteral("queue: Remove on a folder removes what is under it"), waitFor([&] { return frame->itemCount() == beforeRemove - 3; }, 5000), QString::number(frame->itemCount()));
-	report.check(QStringLiteral("queue: and the folder from the tree"), waitFor([&] { frame->flush(); return !frame->selectDir(base + QStringLiteral("e/")); }, 5000));
+	report.check(QStringLiteral("queue: and the folder from the tree"), waitFor([&] { frame->flush(); return !frame->selectDir(base + native(QStringLiteral("e/"))); }, 5000));
 }
 
 /** The text of a cell of the list of transfers, for the row of this file (first level) or the row `child` of it. */
@@ -1269,7 +1304,7 @@ void transfersSection(MainWindow* window, HubWidget* hub, const QString& folder,
 		return false;
 	}, 15000), QString::number(model->rowCount()));
 
-	const QString file = QStringLiteral("/srv/share/movie.mkv");
+	const QString file = native(QStringLiteral("/srv/share/movie.mkv"));
 	const auto tth = dcpp::TTHValue(std::string(38, 'M') + "A");
 	const int rowsBefore = transfers->rowCount();
 
@@ -1285,7 +1320,7 @@ void transfersSection(MainWindow* window, HubWidget* hub, const QString& folder,
 	up.setCountry(QStringLiteral("Nowhere"), QStringLiteral("NW"));
 	transfers->added(up);
 	report.check(QStringLiteral("transfers: a new upload is a row"), transfers->rowCount() == rowsBefore + 1 && transferCell(transfers, QStringLiteral("movie.mkv"), 0) == QStringLiteral("movie.mkv"));
-	report.check(QStringLiteral("transfers: with the folder, the status and the user"), transferCell(transfers, QStringLiteral("movie.mkv"), 1) == QStringLiteral("/srv/share/")
+	report.check(QStringLiteral("transfers: with the folder, the status and the user"), transferCell(transfers, QStringLiteral("movie.mkv"), 1) == native(QStringLiteral("/srv/share/"))
 		&& transferCell(transfers, QStringLiteral("movie.mkv"), 2) == QStringLiteral("Uploading (0 B - 4 KiB)") && transferCell(transfers, QStringLiteral("movie.mkv"), 3) == QStringLiteral("FakeBot"),
 		transferCell(transfers, QStringLiteral("movie.mkv"), 2));
 	report.check(QStringLiteral("transfers: the size and what was sent"), transferCell(transfers, QStringLiteral("movie.mkv"), 8) == QString::fromStdString(dcpp::Util::formatBytes(4000))
@@ -1328,7 +1363,7 @@ void transfersSection(MainWindow* window, HubWidget* hub, const QString& folder,
 		transferChildren(transfers, QStringLiteral("movie.mkv")) == 0 && transferCell(transfers, QStringLiteral("movie.mkv"), 3) == QStringLiteral("FakeBot"), transferCell(transfers, QStringLiteral("movie.mkv"), 3));
 
 	// A download, which sorts above uploads, and a failure that keeps its words.
-	const QString target = QStringLiteral("/home/user/Downloads/album.zip");
+	const QString target = native(QStringLiteral("/home/user/Downloads/album.zip"));
 	TransferUpdate down(first, dcpp::CONNECTION_TYPE_DOWNLOAD, QStringLiteral("tokD1"));
 	down.tth = dcpp::TTHValue(std::string(38, 'Q') + "A");
 	down.setFile(target);
@@ -1496,7 +1531,7 @@ void closeFrameTab(MainWindow* window, QWidget* frame) {
 }
 
 void textSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
-	const QString dir = QDir::cleanPath(folder + QStringLiteral("/texttest")) + QLatin1Char('/');
+	const QString dir = systemFolder(QDir::cleanPath(folder + QStringLiteral("/texttest")));
 	QDir().mkpath(dir);
 	auto write = [&](const QString& name, const QByteArray& data) {
 		QFile file(dir + name);
@@ -1643,7 +1678,7 @@ void finishedSection(MainWindow* window, HubWidget* hub, const QString& folder, 
 		downloads->statusText(0));
 
 	// What the core keeps after transfers: three files from two users.
-	const std::string fileA = "/dl/movie.mkv", fileB = "/dl/part.bin", fileC = "/dl/dir/song.mp3";
+	const std::string fileA = ss(native(QStringLiteral("/dl/movie.mkv"))), fileB = ss(native(QStringLiteral("/dl/part.bin"))), fileC = ss(native(QStringLiteral("/dl/dir/song.mp3")));
 	const time_t timeA = 1700000300, timeB = 1700000100, timeC = 1700000200;
 	auto addFile = [&](bool upload, const std::string& file, int64_t transferred, int64_t ms, time_t when, int64_t size, bool crc, const dcpp::HintedUser& user) {
 		dcpp::FinishedFileItemPtr item = new dcpp::FinishedFileItem(transferred, ms, when, size, transferred, crc, std::string(38, 'M') + "A", user);
@@ -1675,8 +1710,8 @@ void finishedSection(MainWindow* window, HubWidget* hub, const QString& folder, 
 	auto* users = downloads->usersView();
 	const auto pct = [](double v) { return qs(dcpp::Util::toString(v) + "%"); };
 	const auto clock = [](time_t t) { return qs(dcpp::Util::formatTime("%Y-%m-%d %H:%M:%S", t)); };
-	report.check(QStringLiteral("finished: name, folder and users of a file"), cellAt(files, QStringLiteral("movie.mkv"), 1) == QStringLiteral("/dl/") && cellAt(files, QStringLiteral("movie.mkv"), 2) == QStringLiteral("FakeBot")
-		&& cellAt(files, QStringLiteral("part.bin"), 2) == QStringLiteral("Helper") && cellAt(files, QStringLiteral("song.mp3"), 1) == QStringLiteral("/dl/dir/"),
+	report.check(QStringLiteral("finished: name, folder and users of a file"), cellAt(files, QStringLiteral("movie.mkv"), 1) == native(QStringLiteral("/dl/")) && cellAt(files, QStringLiteral("movie.mkv"), 2) == QStringLiteral("FakeBot")
+		&& cellAt(files, QStringLiteral("part.bin"), 2) == QStringLiteral("Helper") && cellAt(files, QStringLiteral("song.mp3"), 1) == native(QStringLiteral("/dl/dir/")),
 		cellAt(files, QStringLiteral("movie.mkv"), 1) + QLatin1Char('|') + cellAt(files, QStringLiteral("movie.mkv"), 2));
 	report.check(QStringLiteral("finished: sizes, percentage, speed"), cellAt(files, QStringLiteral("movie.mkv"), 3) == qs(dcpp::Util::formatBytes(100000)) && cellAt(files, QStringLiteral("movie.mkv"), 4) == qs(dcpp::Util::formatBytes(100000))
 		&& cellAt(files, QStringLiteral("movie.mkv"), 5) == pct(100) && cellAt(files, QStringLiteral("part.bin"), 5) == pct(25) && cellAt(files, QStringLiteral("movie.mkv"), 6) == qs(dcpp::Util::formatBytes(25000) + "/s"),
@@ -1699,8 +1734,8 @@ void finishedSection(MainWindow* window, HubWidget* hub, const QString& folder, 
 	// By users.
 	downloads->tabWidget()->setCurrentIndex(1);
 	report.check(QStringLiteral("finished: a user has what was transferred, and the files"), cellAt(users, QStringLiteral("FakeBot"), 2) == qs(dcpp::Util::formatBytes(1600000))
-		&& cellAt(users, QStringLiteral("FakeBot"), 4).contains(QStringLiteral("/dl/movie.mkv")) && cellAt(users, QStringLiteral("FakeBot"), 4).contains(QStringLiteral("/dl/dir/song.mp3"))
-		&& cellAt(users, QStringLiteral("Helper"), 4) == QStringLiteral("/dl/part.bin"), cellAt(users, QStringLiteral("FakeBot"), 4));
+		&& cellAt(users, QStringLiteral("FakeBot"), 4).contains(native(QStringLiteral("/dl/movie.mkv"))) && cellAt(users, QStringLiteral("FakeBot"), 4).contains(native(QStringLiteral("/dl/dir/song.mp3")))
+		&& cellAt(users, QStringLiteral("Helper"), 4) == native(QStringLiteral("/dl/part.bin")), cellAt(users, QStringLiteral("FakeBot"), 4));
 	report.check(QStringLiteral("finished: speed, time and elapsed of a user"), cellAt(users, QStringLiteral("FakeBot"), 3) == qs(dcpp::Util::formatBytes(1600000 * 1000 / 9000) + "/s")
 		&& cellAt(users, QStringLiteral("FakeBot"), 5) == clock(timeC) && cellAt(users, QStringLiteral("FakeBot"), 6) == qs(dcpp::Util::formatSeconds(9)),
 		cellAt(users, QStringLiteral("FakeBot"), 5) + QLatin1Char('|') + cellAt(users, QStringLiteral("FakeBot"), 6));
@@ -1733,7 +1768,7 @@ void finishedSection(MainWindow* window, HubWidget* hub, const QString& folder, 
 	settings->set(dcpp::SettingsManager::FINISHED_DL_ONLY_FULL, false);
 
 	// The menu of a file: the file exists and can be viewed, a packed one cannot.
-	const QString dir = QDir::cleanPath(folder + QStringLiteral("/finishedtest")) + QLatin1Char('/');
+	const QString dir = systemFolder(QDir::cleanPath(folder + QStringLiteral("/finishedtest")));
 	QDir().mkpath(dir);
 	auto touch = [&](const QString& name) {
 		QFile file(dir + name);
@@ -1956,7 +1991,7 @@ void fileListSection(MainWindow* window, HubWidget* hub, const QString& folder, 
 	const dcpp::HintedUser first(botUser, ss(hubUrl));
 	const dcpp::HintedUser second(helperUser, ss(hubUrl));
 
-	const QString dir = QDir::cleanPath(folder + QStringLiteral("/listtest")) + QLatin1Char('/');
+	const QString dir = systemFolder(QDir::cleanPath(folder + QStringLiteral("/listtest")));
 	QDir().mkpath(dir);
 	auto hash = [](char c) { return QString(38, QLatin1Char(c)) + QLatin1Char('A'); };
 	auto listing = [](const QString& cid, const QString& base, const QString& body) {
@@ -2191,8 +2226,7 @@ void fileListSection(MainWindow* window, HubWidget* hub, const QString& folder, 
 			if(alternates) {
 				closeFrameTab(window, alternates);
 			}
-			actionNamed(menu.get(), QStringLiteral("Copy magnet link to clipboard"))->trigger();
-			const auto magnet = QGuiApplication::clipboard()->text();
+			const auto magnet = copiedBy([&menu] { actionNamed(menu.get(), QStringLiteral("Copy magnet link to clipboard"))->trigger(); });
 			report.check(QStringLiteral("file list: the magnet link has the hash, the size and the name"), magnet == QStringLiteral("magnet:?xt=urn:tree:tiger:") + hash('N') + QStringLiteral("&xl=12000000&dn=a-song.flac"), magnet);
 
 			const auto userTexts = actionTexts(actionNamed(menu.get(), QStringLiteral("User"))->menu());
@@ -2214,22 +2248,22 @@ void fileListSection(MainWindow* window, HubWidget* hub, const QString& folder, 
 		queue->remove(ss(target));
 	}
 	{
-		const QString target = dir + QStringLiteral("dl/");
+		const QString target = dir + native(QStringLiteral("dl/"));
 		list->downloadChosen(target);
 		report.check(QStringLiteral("file list: a file is downloaded to a folder of the choosing"), queuedFlags(target + QStringLiteral("a-song.flac"), botUser) >= 0);
 		queue->remove(ss(target + QStringLiteral("a-song.flac")));
-		list->downloadTo(dir + QStringLiteral("dl/renamed.flac"));
+		list->downloadTo(dir + native(QStringLiteral("dl/renamed.flac")));
 		bool source = false;
-		report.check(QStringLiteral("file list: or to a name of the choosing"), queuedFlags(dir + QStringLiteral("dl/renamed.flac"), botUser, &source) >= 0 && source);
+		report.check(QStringLiteral("file list: or to a name of the choosing"), queuedFlags(dir + native(QStringLiteral("dl/renamed.flac")), botUser, &source) >= 0 && source);
 		report.check(QStringLiteral("file list: the places where the file is queued are in the menu of Download to..."), [&] {
 			std::unique_ptr<QMenu> menu(list->makeFilesMenu());
-			return menu && actionTexts(actionNamed(menu.get(), QStringLiteral("Download to..."))->menu()).contains(QDir::cleanPath(dir + QStringLiteral("dl/renamed.flac")));
+			return menu && actionTexts(actionNamed(menu.get(), QStringLiteral("Download to..."))->menu()).contains(dir + native(QStringLiteral("dl/renamed.flac")));
 		}());
-		queue->remove(ss(dir + QStringLiteral("dl/renamed.flac")));
+		queue->remove(ss(dir + native(QStringLiteral("dl/renamed.flac"))));
 	}
 	{
 		// A folder is downloaded with what is in it.
-		const QString target = dir + QStringLiteral("tree/");
+		const QString target = dir + native(QStringLiteral("tree/"));
 		report.check(QStringLiteral("file list: the menu of a folder is there for the tree"), [&] {
 			std::unique_ptr<QMenu> menu(list->makeDirMenu());
 			const auto texts = menu ? actionTexts(menu.get()) : QStringList();
@@ -2237,7 +2271,7 @@ void fileListSection(MainWindow* window, HubWidget* hub, const QString& folder, 
 				&& !texts.contains(QStringLiteral("Copy"));
 		}());
 		list->downloadChosen(target, true);
-		const QStringList wanted = { target + QStringLiteral("Music/a-song.flac"), target + QStringLiteral("Music/b-song.mp3"), target + QStringLiteral("Music/Live/gig.mp3") };
+		const QStringList wanted = { target + native(QStringLiteral("Music/a-song.flac")), target + native(QStringLiteral("Music/b-song.mp3")), target + native(QStringLiteral("Music/Live/gig.mp3")) };
 		bool all = true;
 		for(const auto& path : wanted) {
 			all = all && queuedFlags(path, botUser) >= 0;
@@ -2250,18 +2284,14 @@ void fileListSection(MainWindow* window, HubWidget* hub, const QString& folder, 
 	{
 		// View as text: the file is fetched to be read.
 		list->viewChosenAsText();
-		QString temp = qs(dcpp::Util::getTempPath());
-		if(!temp.endsWith(QLatin1Char('/'))) {
-			temp += QLatin1Char('/');
-		}
-		const QString target = temp + QStringLiteral("a-song.flac");
+		const QString target = systemFolder(qs(dcpp::Util::getTempPath())) + QStringLiteral("a-song.flac");
 		const int flags = queuedFlags(target, botUser);
 		report.check(QStringLiteral("file list: View as text queues the file to be read, in the temporary folder"), flags >= 0 && (flags & dcpp::QueueItem::FLAG_TEXT) && (flags & dcpp::QueueItem::FLAG_CLIENT_VIEW), QString::number(flags));
 		queue->remove(ss(target));
 	}
 	{
 		// The queue is matched with the list: a file the list has gets the user as a source.
-		const QString queued = dir + QStringLiteral("match/b-song.mp3");
+		const QString queued = dir + native(QStringLiteral("match/b-song.mp3"));
 		queue->add(ss(queued), 3000000, dcpp::TTHValue(ss(hash('M'))), second);
 		bool source = true;
 		queuedFlags(queued, botUser, &source);
@@ -2342,7 +2372,7 @@ void fileListSection(MainWindow* window, HubWidget* hub, const QString& folder, 
 		const QString listed = qs(dcpp::Util::getListPath()) + QStringLiteral("FakeBot.") + botCid + QStringLiteral(".xml");
 		QFile::remove(listed);
 		QFile::copy(botList, listed);
-		const QString queued = dir + QStringLiteral("saved/gig.mp3");
+		const QString queued = dir + native(QStringLiteral("saved/gig.mp3"));
 		queue->add(ss(queued), 5000, dcpp::TTHValue(ss(hash('O'))), second);
 		QAction* match = nullptr;
 		for(auto* menu : window->menuBar()->findChildren<QMenu*>()) {
@@ -2760,7 +2790,12 @@ void userCommandSection(MainWindow* window, HubWidget* hub, Report& report) {
 void waylandChecks(MainWindow* window, Tray* tray, Report& report) {
 	const bool really = desktop::onWayland();
 	report.check(QStringLiteral("wayland: the note of the options for a minimized window is there only on Wayland"), desktop::minimizeNote().isEmpty() != really);
-	if(!really && QGuiApplication::platformName() != QStringLiteral("offscreen")) {
+#ifdef Q_OS_WIN
+	constexpr bool other = true;
+#else
+	const bool other = QGuiApplication::platformName() != QStringLiteral("offscreen");
+#endif
+	if(!really && other) {
 		return;   // another desktop, which cannot be taken for one
 	}
 	desktop::pretendWayland(1);
@@ -2869,9 +2904,9 @@ void traySection(MainWindow* window, HubWidget* hub, Report& report) {
 	// A download that is done.
 	const int finishedSetting = settings->get(dcpp::SettingsManager::BALLOON_FINISHED_DL);
 	settings->set(dcpp::SettingsManager::BALLOON_FINISHED_DL, dcpp::SettingsManager::BALLOON_ALWAYS);
-	window->downloadFinished(QStringLiteral("/data/finished-file.bin"));
+	window->downloadFinished(native(QStringLiteral("/data/finished-file.bin")));
 	report.check(QStringLiteral("notifications: a download that is done is told with its path"),
-		window->lastBalloon().contains(QStringLiteral("Download finished")) && window->lastBalloon().contains(QStringLiteral("/data/finished-file.bin")), window->lastBalloon());
+		window->lastBalloon().contains(QStringLiteral("Download finished")) && window->lastBalloon().contains(native(QStringLiteral("/data/finished-file.bin"))), window->lastBalloon());
 	settings->set(dcpp::SettingsManager::BALLOON_FINISHED_DL, finishedSetting);
 
 	// With a tray the balloon goes to it, and a click on the balloon shows what it is about.
@@ -2882,7 +2917,7 @@ void traySection(MainWindow* window, HubWidget* hub, Report& report) {
 			closeFrameTab(window, frame);
 		}
 	}
-	window->downloadFinished(QStringLiteral("/data/second-file.bin"));
+	window->downloadFinished(native(QStringLiteral("/data/second-file.bin")));
 	Q_EMIT tray->findChild<QSystemTrayIcon*>()->messageClicked();
 	bool opened = false;
 	for(auto* frame : window->frames()) {
@@ -3526,7 +3561,12 @@ void windowMenuSection(MainWindow* window, HubWidget* hub, Report& report) {
 
 	// Reconnecting: the hub that is down tries again.
 	{
-		const auto connecting = [&] { return other->chatText().count(QStringLiteral("Connection refused")); };
+#ifdef Q_OS_WIN
+		const auto refused = qs(dcpp::Util::translateError(WSAECONNREFUSED));
+#else
+		const auto refused = qs(dcpp::Util::translateError(ECONNREFUSED));
+#endif
+		const auto connecting = [&] { return other->chatText().count(refused); };
 		const int tries = connecting();
 		window->reconnectDisconnected();
 		report.check(QStringLiteral("window menu: reconnecting tries the hubs that are down again"), waitFor([&] { return connecting() > tries; }, 10000),
@@ -3749,6 +3789,22 @@ void notepadSection(MainWindow* window, const QString& folder, Report& report) {
 	notepad->save();
 	report.check(QStringLiteral("notepad: saving what was not changed leaves the file alone"), read() == QByteArray("other\n"), QString::fromUtf8(read()));
 
+	{
+		// Another program looks at the file: it can be written, but no new file can take its place (on Windows).
+		QFile other(path);
+		report.check(QStringLiteral("notepad: (another program opens the file)"), other.open(QIODevice::ReadOnly));
+		pad->appendPlainText(QStringLiteral("epsilon"));
+		notepad->save();
+	}
+	const auto saved = read();
+#ifdef _WIN32
+	const auto breaks = saved.count('\n');
+#else
+	const qsizetype breaks = 0;
+#endif
+	report.check(QStringLiteral("notepad: a file that another program has open is saved all the same"), saved.contains("epsilon"), QString::fromUtf8(saved));
+	report.check(QStringLiteral("notepad: with the line breaks of the system"), saved.count('\n') > 1 && saved.count("\r\n") == breaks, QString::fromLatin1(saved.toHex()));
+
 	pad->appendPlainText(QStringLiteral("delta"));
 	closeFrameTab(window, notepad);
 	report.check(QStringLiteral("notepad: closing the window saves what was typed"), read().contains("delta"), QString::fromUtf8(read()));
@@ -3814,6 +3870,17 @@ void notepadSection(MainWindow* window, const QString& folder, Report& report) {
 
 	notepad->pad()->document()->setModified(false);
 	closeFrameTab(window, notepad);
+
+	// Notes that cannot be read are not written over. (A folder is in the place of the file.)
+	QFile::remove(path);
+	QDir().mkpath(path);
+	notepad = qobject_cast<NotepadFrame*>(window->openFrame(QStringLiteral("Notepad")));
+	report.check(QStringLiteral("notepad: a file that cannot be read is said so, and nothing can be typed over it"),
+		notepad && !notepad->statusText().isEmpty() && notepad->pad()->isReadOnly(), notepad ? notepad->statusText() : QString());
+	if(notepad) {
+		closeFrameTab(window, notepad);
+	}
+	QDir().rmdir(path);
 	if(existed) {
 		write(before);
 	} else {
@@ -3856,7 +3923,7 @@ void systemLogSection(MainWindow* window, const QString& folder, Report& report)
 	shoot(frame, folder, QStringLiteral("frames-system-log.png"));
 
 	// A file named in a message: a menu for the file, and a double click opens it.
-	const auto filePath = QDir(folder).filePath(QStringLiteral("smoke-log-file.txt"));
+	const auto filePath = systemPath(QDir(folder).filePath(QStringLiteral("smoke-log-file.txt")));
 	{
 		QFile file(filePath);
 		if(file.open(QIODevice::WriteOnly)) {
@@ -4460,7 +4527,7 @@ void awaySection(MainWindow* window, HubWidget* hub, Report& report) {
 	QApplication::sendEvent(message, &bar);
 	window->setUrlOpener([](const QUrl& url) { QDesktopServices::openUrl(url); });
 	const auto systemLog = qs(dcpp::Util::validateFileName(dcpp::LogManager::getInstance()->getPath(dcpp::LogManager::SYSTEM)));
-	report.check(QStringLiteral("status bar: a double click on its message opens the system log file"), opened.toLocalFile() == systemLog, opened.toString() + QLatin1Char(' ') + systemLog);
+	report.check(QStringLiteral("status bar: a double click on its message opens the system log file"), systemPath(opened.toLocalFile()) == systemLog, opened.toString() + QLatin1Char(' ') + systemLog);
 
 	// Its tool tip lists the last messages: the newest last, the oldest ones dropped, escaped, and always rich text.
 	for(int i = 1; i <= 12; ++i) {
@@ -4537,6 +4604,14 @@ void statusBarSection(MainWindow* window, const QString& folder, Report& report)
 	report.check(QStringLiteral("status bar: the total of downloaded bytes is what the sockets carried, and it is added to the setting of all runs"),
 		totalMatches, cells[6]->text());
 	report.check(QStringLiteral("status bar: Private Send says there is nothing pending"), cells[1]->toolTip() == QStringLiteral("No pending private files") && cells[1]->text().isEmpty(), cells[1]->toolTip());
+
+	QStringList wrongNames;
+	for(int i = 0; i < cells.size(); ++i) {
+		if(cells[i]->accessibleName().isEmpty() || cells[i]->accessibleName() != cells[i]->toolTip()) {
+			wrongNames << names[i] + QLatin1Char('=') + cells[i]->accessibleName();
+		}
+	}
+	report.check(QStringLiteral("status bar: a screen reader says of each cell what its tooltip says"), wrongNames.isEmpty() && !window->statusBar()->accessibleName().isEmpty(), wrongNames.join(QLatin1Char('|')));
 
 	window->statusBar()->grab().save(QDir(folder).filePath(QStringLiteral("frames-statusbar.png")));
 
@@ -4632,8 +4707,8 @@ void splashSection(const QString& folder, Report& report) {
 		look.settingsLoaded();
 		look.setStage(QStringLiteral("Hashing"));
 		look.setProgress(0.5f);
-		const auto image = look.grab().toImage();
-		image.save(QDir(folder).filePath(QStringLiteral("frames-splash.png")));
+		look.grab().save(QDir(folder).filePath(QStringLiteral("frames-splash.png")));
+		const auto image = pictureOf(&look);
 		const auto at = [&image](int x, int y) { return image.pixelColor(x, y); };
 		report.check(QStringLiteral("splash: a light theme is drawn white with a gray 1 pixel border"), at(0, 0) == QColor(100, 100, 100) && at(150, 100) == QColor(Qt::white) && at(1, 1) == QColor(Qt::white), at(0, 0).name() + QLatin1Char(' ') + at(150, 100).name());
 		bool title = false, version = false, stage = false;
@@ -4674,7 +4749,7 @@ void splashSection(const QString& folder, Report& report) {
 		SplashWindow splash(true);
 		splash.settingsLoaded();
 		splash.setProgress(0.25f);
-		const auto image = splash.grab().toImage();
+		const auto image = pictureOf(&splash);
 		const auto ground = colorOf(settings->get(dcpp::SettingsManager::THEME_BACKGROUND_COLOR));
 		const auto border = colorOf(settings->get(dcpp::SettingsManager::THEME_BORDER_COLOR));
 		report.check(QStringLiteral("splash: a dark theme is drawn with the theme's ground and border"),
@@ -4750,25 +4825,30 @@ void aboutSection(MainWindow* window, const QString& folder, Report& report) {
 		report.check(QStringLiteral("about: the application lines: name, version, commit, build"),
 			text.contains(QStringLiteral("Full name: NoxDC++\n")) && text.contains(QStringLiteral("Version: ") + qs(dcpp::versionString) + QLatin1Char('\n')) &&
 			text.contains(QStringLiteral("Git commit: ")) && text.contains(QStringLiteral("Build type: ")) && text.contains(QStringLiteral("Build architecture: ")));
-		report.check(QStringLiteral("about: the system lines: the Linux version, the processor and the memory"),
-			text.contains(QStringLiteral("Linux: ")) && text.contains(QStringLiteral("Native architecture: ")) && QRegularExpression(QStringLiteral("Physical memory: .+ total, .+ available")).match(text).hasMatch(), text.mid(text.indexOf(QStringLiteral("System\n")), 400));
+#ifdef _WIN32
+		const auto system = QStringLiteral("Windows: "), memoryLine = QStringLiteral("Working set (resident memory): ");
+#else
+		const auto system = QStringLiteral("Linux: "), memoryLine = QStringLiteral("Resident memory (VmRSS): ");
+#endif
+		report.check(QStringLiteral("about: the system lines: the version of the system, the processor and the memory"),
+			text.contains(system) && text.contains(QStringLiteral("Native architecture: ")) && QRegularExpression(QStringLiteral("Physical memory: .+ total, .+ available")).match(text).hasMatch(), text.mid(text.indexOf(QStringLiteral("System\n")), 400));
 		report.check(QStringLiteral("about: the process lines: id, executable, uptime, cpu time, threads, memory"),
-			text.contains(QStringLiteral("Process ID: %1\n").arg(::getpid())) && text.contains(QStringLiteral("Executable: ") + QCoreApplication::applicationFilePath()) &&
+			text.contains(QStringLiteral("Process ID: %1\n").arg(QCoreApplication::applicationPid())) && text.contains(QStringLiteral("Executable: ") + systemPath(QCoreApplication::applicationFilePath())) &&
 			QRegularExpression(QStringLiteral("Uptime \\(h:mm:ss\\): \\d+:\\d\\d:\\d\\d")).match(text).hasMatch() &&
 			QRegularExpression(QStringLiteral("CPU time: \\d+:\\d\\d:\\d\\d kernel, \\d+:\\d\\d:\\d\\d user")).match(text).hasMatch() &&
-			QRegularExpression(QStringLiteral("Threads: [1-9]\\d*")).match(text).hasMatch() && text.contains(QStringLiteral("Resident memory (VmRSS): ")), text.mid(text.indexOf(QStringLiteral("Process (")), 700));
+			QRegularExpression(QStringLiteral("Threads: [1-9]\\d*")).match(text).hasMatch() && text.contains(memoryLine), text.mid(text.indexOf(QStringLiteral("Process (")), 700));
 		report.check(QStringLiteral("about: the appearance lines: mode, effective appearance, icon packs"),
 			text.contains(QStringLiteral("Theme mode: ")) && text.contains(QStringLiteral("Effective appearance: ")) && text.contains(QStringLiteral("Configured icon pack: ")) && text.contains(QStringLiteral("Active icon pack: ")));
 		report.check(QStringLiteral("about: the toolchain and the libraries"),
-			text.contains(QStringLiteral("Compiler: GCC ")) && text.contains(QStringLiteral("C++ standard: 201703")) && text.contains(QStringLiteral("OpenSSL: ")) && text.contains(QStringLiteral("SQLite: ")) &&
+			text.contains(QRegularExpression(QStringLiteral("Compiler: ((MinGW-w64 )?GCC|(LLVM-MinGW )?Clang) \\d"))) && text.contains(QStringLiteral("C++ standard: 201703")) && text.contains(QStringLiteral("OpenSSL: ")) && text.contains(QStringLiteral("SQLite: ")) &&
 			text.contains(QStringLiteral("Zstandard (zstd): ")) && text.contains(QStringLiteral("zlib: ")) && text.contains(QStringLiteral("bzip2: ")) && text.contains(QStringLiteral("MiniUPnPc: ")) &&
 			text.contains(QStringLiteral("libnatpmp: Bundled")) && text.contains(QStringLiteral("libmaxminddb: ")) && text.contains(QStringLiteral("Qt: ")), text.mid(text.indexOf(QStringLiteral("Toolchain\n"))));
 
 		dialog->infoBox()->setPlainText(QStringLiteral("changed"));
 		dialog->refreshButton()->click();
 		report.check(QStringLiteral("about: Refresh makes the information again"), dialog->infoText().startsWith(QStringLiteral("Application\n")) && dialog->infoText().contains(QStringLiteral("Libraries\n")));
-		dialog->copyButton()->click();
-		report.check(QStringLiteral("about: Copy information puts it on the clipboard"), QApplication::clipboard()->text() == dialog->infoText() && !dialog->infoText().isEmpty());
+		const auto copied = copiedBy([&dialog] { dialog->copyButton()->click(); });
+		report.check(QStringLiteral("about: Copy information puts it on the clipboard"), copied == dialog->infoText() && !dialog->infoText().isEmpty());
 
 		const auto totals = dialog->totalsTexts();
 		report.check(QStringLiteral("about: the totals: what was uploaded and downloaded, and the ratio"),
@@ -4814,22 +4894,33 @@ void geoSection(MainWindow* window, const QString& geoServer, Report& report) {
 	const auto savedSuccess = settings->get(dcpp::SettingsManager::GEOIP_LAST_SUCCESS);
 	const auto savedAttempt = settings->get(dcpp::SettingsManager::GEOIP_LAST_ATTEMPT);
 
-	// The license key is protected by a key file of the profile.
+	// The license key is protected: by a key file of the profile, or by the account of the user on Windows.
 	const std::string key = "0123456789abcdef0123456789abcdef01234567";
+	const auto isProtected = [](const std::string& text) {
+#ifdef _WIN32
+		return text.size() > 200;
+#else
+		return text.rfind("v1:", 0) == 0;
+#endif
+	};
 	const auto stored = GeoIpUpdate::protectKey(key);
 	report.check(QStringLiteral("geoip: a license key is kept protected, and only this profile reads it"),
-		stored.rfind("v1:", 0) == 0 && stored.find(key) == std::string::npos && GeoIpUpdate::unprotectKey(stored) == key, qs(stored));
+		isProtected(stored) && stored.find(key) == std::string::npos && GeoIpUpdate::unprotectKey(stored) == key, qs(stored));
 	report.check(QStringLiteral("geoip: two protections of the same key differ"), GeoIpUpdate::protectKey(key) != stored);
 	auto tampered = stored;
-	tampered[tampered.size() - 3] = tampered[tampered.size() - 3] == 'A' ? 'B' : 'A';
+	// (In the middle: some bits of the last character mean nothing.)
+	auto& changed = tampered[tampered.size() / 2];
+	changed = changed == 'A' ? 'B' : 'A';
 	report.check(QStringLiteral("geoip: a damaged one is no key"), GeoIpUpdate::unprotectKey(tampered).empty() && GeoIpUpdate::unprotectKey("v1:").empty() &&
 		GeoIpUpdate::unprotectKey("v1:AAAA").empty() && GeoIpUpdate::unprotectKey(std::string()).empty() && GeoIpUpdate::protectKey(std::string()).empty());
 	report.check(QStringLiteral("geoip: a key that was typed before keys were protected still reads, but what Windows protects does not"),
 		GeoIpUpdate::unprotectKey(key) == key && GeoIpUpdate::unprotectKey(std::string(300, 'A') + "+/=").empty());
+#ifndef _WIN32
 	const auto keyFile = QFileInfo(qs(dcpp::Util::getPath(dcpp::Util::PATH_USER_CONFIG) + "GeoIP.key"));
 	report.check(QStringLiteral("geoip: the key file of the profile is 32 bytes only its owner can read"),
 		keyFile.exists() && keyFile.size() == 32 && (keyFile.permissions() & (QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ReadOther | QFileDevice::WriteOther)) == 0 &&
 		(keyFile.permissions() & QFileDevice::ReadOwner), QString::number(static_cast<int>(keyFile.permissions())));
+#endif
 	report.check(QStringLiteral("geoip: only https addresses without a user name are taken"),
 		GeoIpUpdate::validHostedUrl("https://github.com/example/data/releases/latest/download/GeoLite2-Country.mmdb") &&
 		!GeoIpUpdate::validHostedUrl("http://example.test/data.mmdb") && !GeoIpUpdate::validHostedUrl("https://user:secret@example.test/data.mmdb") &&
@@ -4840,7 +4931,7 @@ void geoSection(MainWindow* window, const QString& geoServer, Report& report) {
 	GeoIpUpdate::protectStoredKey();
 	const auto migrated = settings->get(dcpp::SettingsManager::MAXMIND_LICENSE_KEY);
 	GeoIpUpdate::protectStoredKey();
-	report.check(QStringLiteral("geoip: a key that was typed is protected once"), migrated.rfind("v1:", 0) == 0 && GeoIpUpdate::unprotectKey(migrated) == key &&
+	report.check(QStringLiteral("geoip: a key that was typed is protected once"), isProtected(migrated) && GeoIpUpdate::unprotectKey(migrated) == key &&
 		settings->get(dcpp::SettingsManager::MAXMIND_LICENSE_KEY) == migrated);
 
 	// The license key field of the Experimental window shows the key and keeps it protected.
@@ -4857,7 +4948,7 @@ void geoSection(MainWindow* window, const QString& geoServer, Report& report) {
 			Q_EMIT field->textEdited(field->text());
 			Q_EMIT field->editingFinished();
 			const auto now = settings->get(dcpp::SettingsManager::MAXMIND_LICENSE_KEY);
-			report.check(QStringLiteral("geoip: a key typed there is kept protected"), now.rfind("v1:", 0) == 0 && now != migrated &&
+			report.check(QStringLiteral("geoip: a key typed there is kept protected"), isProtected(now) && now != migrated &&
 				GeoIpUpdate::unprotectKey(now) == "fedcba9876543210fedcba9876543210fedcba98" && now.find("fedcba") == std::string::npos, qs(now));
 		}
 		closeFrameTab(window, frame);
@@ -5357,7 +5448,7 @@ void recentsSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 	// A file list is listed when it has been read, and the entry reads it again.
 	windows->setMaxRecentItems("DirectoryListing", 0);
 	windows->setMaxRecentItems("DirectoryListing", 10);
-	const QString dir = QDir::cleanPath(folder + QStringLiteral("/recenttest")) + QLatin1Char('/');
+	const QString dir = systemFolder(QDir::cleanPath(folder + QStringLiteral("/recenttest")));
 	QDir().mkpath(dir);
 	const QString listFile = dir + QStringLiteral("Helper.") + helperCid + QStringLiteral(".xml");
 	QFile out(listFile);
@@ -5383,7 +5474,10 @@ void recentsSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 	}
 	QFile::remove(listFile);
 
-	// The newest is first, and the same window is listed once.
+	// The newest is first, and the same window is listed once. (A chat that is open already is not opened.)
+	for(auto* open : window->privateChats()) {
+		closeFrameTab(window, open);
+	}
 	windows->setMaxRecentItems("PM", 0);
 	windows->setMaxRecentItems("PM", 10);
 	const auto* bot = hub->users()->findByNick(QStringLiteral("FakeBot"));
@@ -5915,7 +6009,7 @@ void iconsSection(MainWindow* window, ExperimentalFrame* frame, const QString& f
 
 	// A package from somewhere else
 	{
-		QTemporaryDir directory;
+		TestFolder directory;
 		const auto source = IconPacks::resolvePackage(QStringLiteral("Paper.dcico"));
 		report.check(QStringLiteral("icons: a package is found by its file name in the packages' folders"), source.endsWith(QStringLiteral("Paper.dcico")), source);
 		const auto copy = directory.filePath(QStringLiteral("Mine.dcico"));
@@ -6045,11 +6139,11 @@ void edgesSection(const QString& folder, Report& report) {
 		return QRect(place.left() + place.width() / 4, place.top(), place.width() / 4, 2);
 	};
 	/** What the edges are like: every control with the color of its edge, and whether that can be told from the ground. */
-	auto look = [&](bool& visible, bool& near, const QColor& wanted) {
+	auto look = [&](bool& visible, bool& alike, const QColor& wanted) {
 		QApplication::processEvents();
 		page.layout()->activate();
 		const auto ground = page.palette().color(QPalette::Window);
-		visible = near = true;
+		visible = alike = true;
 		QStringList told;
 		for(const auto& control: controls) {
 			const auto color = edgeOf(&page, areaOf(control.second), ground);
@@ -6057,26 +6151,26 @@ void edgesSection(const QString& folder, Report& report) {
 			visible = visible && difference >= (control.second->isEnabled() ? 25 : 12);
 			if(control.second->isEnabled() && wanted.isValid()) {
 				// (the style draws some a tenth lighter or darker)
-				near = near && std::abs(color.red() - wanted.red()) <= 20 && std::abs(color.green() - wanted.green()) <= 20 && std::abs(color.blue() - wanted.blue()) <= 20;
+				alike = alike && std::abs(color.red() - wanted.red()) <= 20 && std::abs(color.green() - wanted.green()) <= 20 && std::abs(color.blue() - wanted.blue()) <= 20;
 			}
 			told << control.first + QStringLiteral(": ") + color.name();
 		}
 		return ground.name() + QStringLiteral("; ") + told.join(QStringLiteral(", "));
 	};
 
-	bool visible = false, near = false;
+	bool visible = false, alike = false;
 	settings->set(SettingsManager::THEME_MODE, static_cast<int>(SettingsManager::THEME_LIGHT));
 	Appearance::instance().refresh();
-	auto told = look(visible, near, QColor());
+	auto told = look(visible, alike, QColor());
 	report.check(QStringLiteral("edges: in the light appearance the style makes them, and they can be seen"), visible && !Appearance::instance().edgeColor().isValid(), told);
 
 	settings->set(SettingsManager::THEME_MODE, static_cast<int>(SettingsManager::THEME_DARK));
 	Appearance::instance().refresh();
 	const auto border = colorOf(settings->get(SettingsManager::THEME_BORDER_COLOR));
-	told = look(visible, near, border);
+	told = look(visible, alike, border);
 	report.check(QStringLiteral("edges: the dark appearance has the border of the theme for them"), Appearance::instance().edgeColor() == border, Appearance::instance().edgeColor().name());
 	report.check(QStringLiteral("edges: fields, check boxes and radio buttons can be told from a dark window"), visible, told);
-	report.check(QStringLiteral("edges: by the color of the border"), near, border.name() + QStringLiteral(" / ") + told);
+	report.check(QStringLiteral("edges: by the color of the border"), alike, border.name() + QStringLiteral(" / ") + told);
 	{
 		menu.ensurePolished();
 		menu.resize(menu.sizeHint());
@@ -6093,8 +6187,8 @@ void edgesSection(const QString& folder, Report& report) {
 	const QColor other(150, 40, 60);
 	settings->set(SettingsManager::THEME_BORDER_COLOR, colorRefOf(other));
 	Appearance::instance().refresh();
-	told = look(visible, near, other);
-	report.check(QStringLiteral("edges: they follow the border of the theme"), near, told);
+	told = look(visible, alike, other);
+	report.check(QStringLiteral("edges: they follow the border of the theme"), alike, told);
 	if(!folder.isEmpty()) {
 		page.grab().save(QDir(folder).filePath(QStringLiteral("frames-edges-theme.png")));
 	}
@@ -6280,6 +6374,60 @@ void emoticonsSection(MainWindow* window, ExperimentalFrame* frame, const QStrin
 		report.check(QStringLiteral("emoticons: and a file that is not a picture has none"), emoticonFileImage(path + ".missing", 40).isNull());
 	}
 
+	// Files of packages that somebody made to do harm: one icon that says it has 65,535 pictures, and pictures that are small files and take much memory.
+	{
+		const auto png = [](int side) {
+			QImage image(side, side, QImage::Format_RGB32);
+			image.fill(Qt::red);
+			QByteArray data;
+			QBuffer buffer(&data);
+			buffer.open(QIODevice::WriteOnly);
+			image.save(&buffer, "PNG");
+			return data;
+		};
+		const auto number = [](quint32 value, int bytes) {
+			QByteArray data;
+			for(int i = 0; i < bytes; ++i) {
+				data += static_cast<char>(value >> (8 * i));
+			}
+			return data;
+		};
+		// (All the pictures of the icon are the same one, after the list of them.)
+		const auto icon = [&](int count, const QByteArray& picture) {
+			QByteArray data = number(0, 2) + number(1, 2) + number(static_cast<quint32>(count), 2);
+			for(int i = 0; i < count; ++i) {
+				data += QByteArray(4, '\0') + number(1, 2) + number(32, 2) + number(static_cast<quint32>(picture.size()), 4) + number(static_cast<quint32>(6 + 16 * count), 4);
+			}
+			return data + picture;
+		};
+		const auto save = [&folder](const QString& name, const QByteArray& data) {
+			const auto path = folder + QLatin1Char('/') + name;
+			QFile file(path);
+			file.open(QIODevice::WriteOnly);
+			file.write(data);
+			file.close();
+			return path;
+		};
+		// (Qt says when it turns a picture down.)
+		QLoggingCategory::setFilterRules(QStringLiteral("qt.gui.imageio.warning=false"));
+		QElapsedTimer took;
+		took.start();
+		const auto many = save(QStringLiteral("many.ico"), icon(65535, png(256)));
+		const auto sizes = IconPacks::fromFile(many).availableSizes();
+		report.check(QStringLiteral("packages: an icon with 65,535 pictures gives an icon, and does not take all the memory"), sizes == QList<QSize> { QSize(256, 256) } && took.elapsed() < 3000,
+			QStringLiteral("%1 sizes, %2 ms").arg(sizes.size()).arg(took.elapsed()));
+		report.check(QStringLiteral("packages: and an emoticon"), emoticonFileImage(ss(many), 40).height() == 40);
+		const auto large = save(QStringLiteral("large.ico"), icon(3, png(3000)));
+		report.check(QStringLiteral("packages: a picture in an icon that is much larger than an icon can be is left out"), IconPacks::fromFile(large).isNull() && emoticonFileImage(ss(large), 40).isNull());
+		report.check(QStringLiteral("packages: an emoticon can be large"), emoticonFileImage(ss(save(QStringLiteral("large.png"), png(3000))), 40).height() == 40);
+		report.check(QStringLiteral("packages: but not that large"), emoticonFileImage(ss(save(QStringLiteral("huge.png"), png(5000))), 40).isNull());
+		report.check(QStringLiteral("packages: other pictures have the usual limit"), QImageReader::allocationLimit() >= 128);
+		QLoggingCategory::setFilterRules(QString());
+		for(const auto& name: { "many.ico", "large.ico", "large.png", "huge.png" }) {
+			QFile::remove(folder + QLatin1Char('/') + QLatin1String(name));
+		}
+	}
+
 	// What the chat does
 	{
 		ChatView view;
@@ -6290,6 +6438,17 @@ void emoticonsSection(MainWindow* window, ExperimentalFrame* frame, const QStrin
 		report.check(QStringLiteral("emoticons: the chat shows the picture of a shortcut"), images.size() == 1 && images[0].name().startsWith(QStringLiteral("nox-emoticon:") + qs(smile) + QLatin1Char('/')), QString::number(images.size()));
 		report.check(QStringLiteral("emoticons: at the size of the setting"), !images.isEmpty() && std::lround(images[0].height()) == savedSize, images.isEmpty() ? QString() : QString::number(images[0].height()));
 		report.check(QStringLiteral("emoticons: in place of the text of the shortcut"), !view.toPlainText().contains(QStringLiteral(":)")) && view.toPlainText().contains(QStringLiteral("good")) && view.toPlainText().contains(QStringLiteral("day")), view.toPlainText());
+		const auto copied = [&view] { return copiedBy([&view] { view.selectAll(); view.copy(); }); };
+		report.check(QStringLiteral("emoticons: what is copied has the shortcut in its place"), copied().endsWith(QStringLiteral("good :) day")), copied());
+		view.clearChat();
+		view.addMarkup("<span id=\"message\"><emoticon name=\"" + smile + "\">:)</emoticon><emoticon name=\"" + smile + "\">:)</emoticon> <i>and</i> \xEF\xBF\xBC</span>");
+		report.check(QStringLiteral("emoticons: also when two are side by side"), copied() == QStringLiteral(":):) and \uFFFC"), copied());
+		// A message that was sent earlier: a check mark and the time.
+		view.clearChat();
+		view.addMarkup("<span id=\"message\"><span id=\"messageTimestamp\">[Sent 12:34]</span> <span id=\"nick\">&lt;Somebody&gt;</span> <span id=\"text\">hello</span></span>");
+		const auto mark = imagesIn(view.document());
+		report.check(QStringLiteral("chat: the time of a message that was sent earlier has a check mark"), mark.size() == 1 && mark[0].name() == QStringLiteral("nox-icon:OK") &&
+			view.toPlainText() == QStringLiteral("[\uFFFC Sent 12:34] <Somebody> hello"), view.toPlainText());
 		settings->set(SettingsManager::EMOTICON_SIZE, 32);
 		view.clearChat();
 		view.addMarkup(line);
@@ -6338,7 +6497,7 @@ void emoticonsSection(MainWindow* window, ExperimentalFrame* frame, const QStrin
 
 	// A package that is not in the folders
 	{
-		QTemporaryDir directory;
+		TestFolder directory;
 		const auto copy = directory.filePath(QStringLiteral("Mine.dcemo"));
 		report.check(QStringLiteral("emoticons: a package can be copied elsewhere"), QFile::copy(candyPath, copy));
 		tab->selectPackage(copy);
@@ -6462,7 +6621,7 @@ void reportsSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 	};
 	report.check(QStringLiteral("reports: the program is named, with its version and when it was built"),
 		single("app") == QStringLiteral("NoxDC++") && !single("version").isEmpty() && !single("built").isEmpty() && single("built") != QStringLiteral("Unknown"), single("built"));
-	report.check(QStringLiteral("reports: the compiler is told"), single("compiler").startsWith(QStringLiteral("GCC ")) || single("compiler").startsWith(QStringLiteral("Clang ")), single("compiler"));
+	report.check(QStringLiteral("reports: the compiler is told"), single("compiler").contains(QRegularExpression(QStringLiteral("^((MinGW-w64 )?GCC|(LLVM-MinGW )?Clang) \\d"))), single("compiler"));
 	report.check(QStringLiteral("reports: the system is read: its version, its processor and its memory"),
 		single("os").contains(QStringLiteral("bit")) && !single("cpu").isEmpty() && single("cpu") != QStringLiteral("Unknown CPU") && single("threads").toInt() >= 1 && single("cores").toInt() >= 1 &&
 		single("ram.total") != QStringLiteral("Unknown") && single("ram.used").toInt() >= 0 && single("ram.used").toInt() <= 100,
@@ -6480,7 +6639,7 @@ void reportsSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 		bool paths = rows;
 		if(rows) {
 			for(const auto& row : drives->second) {
-				paths = paths && row.count("path") && qs(row.at("path")).startsWith(QLatin1Char('/')) && row.count("total") && row.count("free") && row.count("type");
+				paths = paths && row.count("path") && QDir::isAbsolutePath(qs(row.at("path"))) && row.count("total") && row.count("free") && row.count("type");
 			}
 		}
 		report.check(QStringLiteral("reports: the drives are listed, by mount point, each with its free and total space"), paths);
@@ -6499,9 +6658,10 @@ void reportsSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 	report.check(QStringLiteral("reports: weeks are the longest unit, and three units are the most"), SystemStats::formatDuration(8 * 86400 + 3 * 3600 + 120 + 9) == "1 week 1 day 3 hours", QString::fromStdString(SystemStats::formatDuration(8 * 86400 + 3 * 3600 + 120 + 9)));
 	report.check(QStringLiteral("reports: the number of units can be asked for"), SystemStats::formatDuration(90061, 1) == "1 day" && SystemStats::formatDuration(90061, 5) == "1 day 1 hour 1 minute 1 second");
 
+#ifndef _WIN32
 	// Graphics adapters
 	{
-		QTemporaryDir directory;
+		TestFolder directory;
 		const auto ids = directory.filePath(QStringLiteral("pci.ids"));
 		QFile file(ids);
 		(void)file.open(QIODevice::WriteOnly);
@@ -6509,13 +6669,14 @@ void reportsSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 			"\n7777  Example Vendor, Inc.\n\t0001  Example Graphics 9\n\n8086  Intel Corporation\n\t9a49  TigerLake-LP GT2 [Iris Xe Graphics]\n");
 		file.close();
 		const auto path = ids.toStdString();
-		report.check(QStringLiteral("graphics: a card with a name in brackets is called by it, with its maker"), SystemStats::pciDeviceName(0x10de, 0x2484, path) == "NVIDIA GeForce RTX 3070", QString::fromStdString(SystemStats::pciDeviceName(0x10de, 0x2484, path)));
-		report.check(QStringLiteral("graphics: another of the maker's"), SystemStats::pciDeviceName(0x10de, 0x2486, path) == "NVIDIA GeForce RTX 3060 Ti");
-		report.check(QStringLiteral("graphics: Intel's too"), SystemStats::pciDeviceName(0x8086, 0x9a49, path) == "Intel Iris Xe Graphics", QString::fromStdString(SystemStats::pciDeviceName(0x8086, 0x9a49, path)));
-		report.check(QStringLiteral("graphics: a maker the program has no short name for is called by the list's"), SystemStats::pciDeviceName(0x7777, 0x0001, path) == "Example Vendor, Inc. Example Graphics 9", QString::fromStdString(SystemStats::pciDeviceName(0x7777, 0x0001, path)));
-		report.check(QStringLiteral("graphics: a card the list does not have is told by the number"), SystemStats::pciDeviceName(0x10de, 0x9999, path) == "NVIDIA adapter 9999", QString::fromStdString(SystemStats::pciDeviceName(0x10de, 0x9999, path)));
-		report.check(QStringLiteral("graphics: so is one of an unknown maker, and with no list at all"), SystemStats::pciDeviceName(0xabcd, 0x0001, (directory.path() + QStringLiteral("/none")).toStdString()) == "PCI abcd adapter 0001");
+		report.check(QStringLiteral("graphics: a card with a name in brackets is called by it, with its maker"), SystemInfo::pciDeviceName(0x10de, 0x2484, path) == "NVIDIA GeForce RTX 3070", QString::fromStdString(SystemInfo::pciDeviceName(0x10de, 0x2484, path)));
+		report.check(QStringLiteral("graphics: another of the maker's"), SystemInfo::pciDeviceName(0x10de, 0x2486, path) == "NVIDIA GeForce RTX 3060 Ti");
+		report.check(QStringLiteral("graphics: Intel's too"), SystemInfo::pciDeviceName(0x8086, 0x9a49, path) == "Intel Iris Xe Graphics", QString::fromStdString(SystemInfo::pciDeviceName(0x8086, 0x9a49, path)));
+		report.check(QStringLiteral("graphics: a maker the program has no short name for is called by the list's"), SystemInfo::pciDeviceName(0x7777, 0x0001, path) == "Example Vendor, Inc. Example Graphics 9", QString::fromStdString(SystemInfo::pciDeviceName(0x7777, 0x0001, path)));
+		report.check(QStringLiteral("graphics: a card the list does not have is told by the number"), SystemInfo::pciDeviceName(0x10de, 0x9999, path) == "NVIDIA adapter 9999", QString::fromStdString(SystemInfo::pciDeviceName(0x10de, 0x9999, path)));
+		report.check(QStringLiteral("graphics: so is one of an unknown maker, and with no list at all"), SystemInfo::pciDeviceName(0xabcd, 0x0001, (directory.path() + QStringLiteral("/none")).toStdString()) == "PCI abcd adapter 0001");
 	}
+#endif
 
 	// Each report, laid out
 	{
@@ -6535,7 +6696,7 @@ void reportsSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 		report.check(QStringLiteral("reports: the RTF0 one has tables"), qs(SystemStats::report("stats", true).text).contains(QStringLiteral("| OS |")), qs(SystemStats::report("stats", true).text).left(200));
 		report.check(QStringLiteral("reports: one that does not exist is not made"), !SystemStats::report("nothing", false).ok);
 		report.check(QStringLiteral("reports: the drives of /diskinfo are those that were read"), qs(SystemStats::report("diskinfo", false).text).contains(QStringLiteral("Local drives")) ||
-			qs(SystemStats::report("diskinfo", false).text).contains(QLatin1Char('/')));
+			qs(SystemStats::report("diskinfo", false).text).contains(QDir::separator()));
 	}
 
 	// The commands, in a hub (an NMDC hub does not take RTF0, which is what the checks need)
@@ -6784,6 +6945,108 @@ void reportsSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 	settings->set(SettingsManager::ENABLE_RICH_TEXT, richText);
 }
 
+/** The pictures that somebody puts into the chat: in the line when the file is on this computer, and a link otherwise. */
+void chatPicturesSection(Report& report) {
+	TestFolder directory;
+	const auto path = systemPath(directory.filePath(QStringLiteral("the sea.png")));
+	const auto paint = [](const QString& file, int width, int height) {
+		QImage image(width, height, QImage::Format_RGB32);
+		image.fill(Qt::blue);
+		return image.save(file);
+	};
+	paint(path, 600, 300);
+	auto* share = dcpp::ShareManager::getInstance();
+	share->clearTempShares();
+	const std::string hub = "adc://127.0.0.1:1";
+	const auto magnet = [](const dcpp::TTHValue& tth, qint64 size, const std::string& name) {
+		return "magnet:?xt=urn:tree:tiger:" + tth.toBase32() + "&xl=" + std::to_string(size) + "&dn=" + name;
+	};
+	// The link of a file that is put into the chat of a hub, or into the one with a user.
+	const auto attach = [&](const QString& file, const dcpp::CID& recipient) {
+		std::atomic<bool> done { false };
+		std::string uri;
+		share->prepareChatAttachment(ss(file), hub, recipient, [&](dcpp::ShareManager::ChatAttachmentResult result) {
+			if(result.attachment) {
+				uri = magnet(result.attachment->tth, result.attachment->size, "a.png");
+			}
+			done = true;
+		});
+		waitFor([&] { return done.load(); }, 20000);
+		return uri;
+	};
+
+	ChatView view;
+	view.resize(600, 400);
+	ChatView::Route where { qs(hub), QString() };
+	view.setRoute([&where] { return where; });
+	const auto show = [&view](const std::string& uri) {
+		view.clearChat();
+		view.addMarkup("<span id=\"message\"><span id=\"text\">" + dcpp::RichText::parse("look: ![the **sea**](" + uri + ") nice", 4096).html + "</span></span>");
+		return imagesIn(view.document());
+	};
+	const auto isLink = [&view] { return imagesIn(view.document()).isEmpty() && view.toPlainText().contains(QStringLiteral("[image] the sea")); };
+
+	const auto uri = attach(path, dcpp::CID());
+	auto images = show(uri);
+	report.check(QStringLiteral("chat pictures: a picture that is shared with the hub is in the line"), images.size() == 1 && images[0].name().startsWith(QStringLiteral("nox-media:magnet:")), view.toPlainText());
+	if(images.size() == 1) {
+		const auto image = view.document()->resource(QTextDocument::ImageResource, QUrl(images[0].name())).value<QImage>();
+		report.check(QStringLiteral("chat pictures: no larger than 256 pixels"), image.size() == QSize(256, 128), QStringLiteral("%1 x %2").arg(image.width()).arg(image.height()));
+		report.check(QStringLiteral("chat pictures: a click on it opens the link"), images[0].isAnchor() && images[0].anchorHref() == qs(uri), images[0].anchorHref());
+	}
+	report.check(QStringLiteral("chat pictures: in place of its text"), view.toPlainText().startsWith(QStringLiteral("look: \uFFFC")) && view.toPlainText().endsWith(QStringLiteral("nice")), view.toPlainText());
+	const auto copied = copiedBy([&view] { view.selectAll(); view.copy(); });
+	report.check(QStringLiteral("chat pictures: which is copied"), copied.startsWith(QStringLiteral("look: [image] the sea")), copied);
+	where.hub = QStringLiteral("adc://127.0.0.1:2");
+	show(uri);
+	report.check(QStringLiteral("chat pictures: in the chat of another hub it is a link"), isLink(), view.toPlainText());
+	where.hub = qs(hub);
+	show("magnet:?xt=urn:tree:tiger:" + std::string(39, 'A') + "&xl=5&dn=a.png");
+	report.check(QStringLiteral("chat pictures: and so is one whose file is not here"), isLink(), view.toPlainText());
+
+	// One that is only for a user.
+	share->clearTempShares();
+	const auto friendCid = std::string(38, 'B') + "A";
+	attach(path, dcpp::CID(friendCid));
+	where.cid = qs(friendCid);
+	report.check(QStringLiteral("chat pictures: one for a user is in the chat with that user"), show(uri).size() == 1, view.toPlainText());
+	where.cid = qs(std::string(38, 'C') + "A");
+	show(uri);
+	report.check(QStringLiteral("chat pictures: and not in one with another user"), isLink(), view.toPlainText());
+	where.cid.clear();
+	show(uri);
+	report.check(QStringLiteral("chat pictures: nor in the one of the hub"), isLink(), view.toPlainText());
+	share->clearTempShares();
+
+	// The file of a download, once it is there.
+	const auto target = systemPath(directory.filePath(QStringLiteral("downloaded.png")));
+	const auto tth = dcpp::TTHValue(uri.substr(uri.find("tiger:") + 6, 39));
+	auto* queue = dcpp::QueueManager::getInstance();
+	queue->addMagnet(ss(target), QFileInfo(path).size(), tth, hub);
+	show(uri);
+	report.check(QStringLiteral("chat pictures: while a file is on its way, there is the link"), queue->getTargets(tth).size() == 1 && isLink(), view.toPlainText());
+	QFile::copy(path, target);
+	report.check(QStringLiteral("chat pictures: once it is there, the picture"), show(uri).size() == 1, view.toPlainText());
+	queue->remove(ss(target));
+
+	// Files that are no pictures, or too large to be one in a chat.
+	const auto note = systemPath(directory.filePath(QStringLiteral("note.png")));
+	{
+		QFile file(note);
+		(void)file.open(QIODevice::WriteOnly);
+		file.write("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\"/>");
+	}
+	show(attach(note, dcpp::CID()));
+	report.check(QStringLiteral("chat pictures: a file that only has the name of one is a link"), isLink(), view.toPlainText());
+	QLoggingCategory::setFilterRules(QStringLiteral("qt.gui.imageio.warning=false"));
+	const auto huge = systemPath(directory.filePath(QStringLiteral("huge.png")));
+	paint(huge, 5000, 5000);
+	show(attach(huge, dcpp::CID()));
+	report.check(QStringLiteral("chat pictures: and so is one that takes hundreds of megabytes"), isLink(), view.toPlainText());
+	QLoggingCategory::setFilterRules(QString());
+	share->clearTempShares();
+}
+
 /** The Experimental window: its tabs, the options that apply as they are edited, the help box, the temporary shares, and the
 ways to it (the View menu, the toolbar, the Settings dialog). */
 void experimentalSection(MainWindow* window, const QString& folder, Report& report) {
@@ -7010,12 +7273,13 @@ void experimentalSection(MainWindow* window, const QString& folder, Report& repo
 				chat->tempShares()->topLevelItemCount() == 0 && !chat->removeButton()->isEnabled() && !chat->clearButton()->isEnabled());
 			const auto* shares = dynamic_cast<const EmptyTextTree*>(chat->tempShares());
 			report.check(QStringLiteral("experimental: and the list says so"), shares && shares->shownText() == QStringLiteral("No temporary attachment shares are active"));
-			QTemporaryDir directory;
-			const QString path = directory.filePath(QStringLiteral("attached file.bin"));
+			TestFolder directory;
+			const QString path = systemPath(directory.filePath(QStringLiteral("attached file.bin")));
 			QFile file(path);
 			(void)file.open(QIODevice::WriteOnly);
 			file.write(QByteArray(1500, 'x'));
 			file.close();
+			std::atomic<bool> done { false };
 			bool prepared = false;
 			std::string error;
 			dcpp::TTHValue tth;
@@ -7025,8 +7289,9 @@ void experimentalSection(MainWindow* window, const QString& folder, Report& repo
 				if(result.attachment) {
 					tth = result.attachment->tth;
 				}
+				done = true;
 			});
-			report.check(QStringLiteral("experimental: a file attached to a chat is prepared (hashed and shared for the route)"), waitFor([&] { return prepared || !error.empty(); }, 20000) && prepared, qs(error));
+			report.check(QStringLiteral("experimental: a file attached to a chat is prepared (hashed and shared for the route)"), waitFor([&] { return done.load(); }, 20000) && prepared, done ? qs(error) : QString());
 			chat->refresh();
 			report.check(QStringLiteral("experimental: the temporary share is listed with its name and size"),
 				chat->tempShares()->topLevelItemCount() == 1 && chat->tempShares()->topLevelItem(0)->text(0) == QStringLiteral("attached file.bin") &&
@@ -7404,20 +7669,21 @@ void webServerSection(MainWindow* window, const QString& folder, Report& report)
 			tab->fingerprintLabel()->text().startsWith(QStringLiteral("Certificate fingerprint (SHA-256): ")) &&
 			tab->fingerprintLabel()->text().contains(qs(web->getTlsFingerprint())), tab->fingerprintLabel()->text());
 
-		// Someone connecting to the port gets the certificate that was shown.
-		if(QSslSocket::supportsSsl()) {
-			QSslSocket client;
-			auto configuration = QSslConfiguration::defaultConfiguration();
-			configuration.setPeerVerifyMode(QSslSocket::VerifyNone);
-			client.setSslConfiguration(configuration);
-			client.connectToHostEncrypted(QStringLiteral("127.0.0.1"), static_cast<quint16>(port));
-			const bool encrypted = waitFor([&] { return client.isEncrypted(); }, 15000);
-			auto digest = QString::fromLatin1(client.peerCertificate().digest(QCryptographicHash::Sha256).toHex()).toLower();
+		// Someone connecting to the port gets the certificate that was shown, and the page of the web interface.
+		{
+			const auto page = askWebServer(port, "/");
 			auto shown = qs(web->getTlsFingerprint()).toLower();
 			shown.remove(QLatin1Char(':'));
 			report.check(QStringLiteral("web server tab: a client gets the certificate whose fingerprint is shown"),
-				encrypted && !digest.isEmpty() && digest == shown, digest + QStringLiteral(" / ") + shown);
-			client.abort();
+				!page.fingerprint.isEmpty() && page.fingerprint == shown, page.fingerprint + QStringLiteral(" / ") + shown);
+			report.check(QStringLiteral("web server tab: over TLS 1.3, and then the page of the web interface"),
+				page.protocol == QStringLiteral("TLSv1.3") && page.status == "HTTP/1.1 200 OK" && page.body.contains("<title>NoxDC++</title>"),
+				page.protocol + QLatin1Char('|') + QString::fromUtf8(page.status) + QLatin1Char('|') + QString::fromUtf8(page.body.left(200)));
+			const auto outside = askWebServer(port, "/../nox-qt.exe"), hidden = askWebServer(port, "/%2e%2e/%2e%2e/NoxDCPlusPlus.xml"), other = askWebServer(port, "/..\\..\\NoxDCPlusPlus.xml"),
+				drive = askWebServer(port, "/C:/Windows/win.ini"), stream = askWebServer(port, "/index.html::$DATA");
+			const auto refused = [](const WebAnswer& got) { return got.status.startsWith("HTTP/1.1 4") && !got.body.contains("<?xml") && !got.body.contains("MZ") && !got.body.contains("[fonts]") && !got.body.contains("<title>"); };
+			report.check(QStringLiteral("web server tab: but no file outside the folder of the web interface"), refused(outside) && refused(hidden) && refused(other) && refused(drive) && refused(stream),
+				QString::fromUtf8(outside.status + '|' + hidden.status + '|' + other.status + '|' + drive.status + '|' + stream.status));
 		}
 
 		tab->openButton()->click();
@@ -7601,8 +7867,13 @@ void menusSection(MainWindow* window, HubWidget* hub, Report& report) {
 		for(auto* frame: window->frames()) {
 			viewer = !frames.contains(frame) && qobject_cast<TextFrame*>(frame) ? static_cast<TextFrame*>(frame) : viewer;
 		}
+#ifdef _WIN32
+		constexpr int noSuchFile = ERROR_FILE_NOT_FOUND;
+#else
+		constexpr int noSuchFile = ENOENT;
+#endif
 		report.check(QStringLiteral("menus: Open crash log shows CrashLog.txt of the profile, or why it cannot"),
-			viewer && crashlog::path() == qs(dcpp::Util::getPath(dcpp::Util::PATH_USER_LOCAL)) + QStringLiteral("CrashLog.txt") && viewer->statusText().endsWith(crashlog::path()) && viewer->text() == QStringLiteral("No such file or directory"),
+			viewer && crashlog::path() == qs(dcpp::Util::getPath(dcpp::Util::PATH_USER_LOCAL)) + QStringLiteral("CrashLog.txt") && viewer->statusText().endsWith(crashlog::path()) && viewer->text() == qs(dcpp::Util::translateError(noSuchFile)),
 			viewer ? viewer->statusText() + QLatin1Char('|') + viewer->text() : QString());
 		if(viewer) {
 			closeFrameTab(window, viewer);
@@ -7733,7 +8004,7 @@ void menusSection(MainWindow* window, HubWidget* hub, Report& report) {
 		plugins && actionTexts(plugins).mid(0, 2) == QStringList({ QStringLiteral("Add"), QStringLiteral("Configure") }), plugins ? actionTexts(plugins).join(QLatin1Char('|')) : QString());
 
 	// File > Import DC++ settings: the folder is checked, and the user is asked.
-	QTemporaryDir empty, dcFolder;
+	TestFolder empty, dcFolder;
 	{
 		QFile settingsFile(dcFolder.filePath(QStringLiteral("DCPlusPlus.xml")));
 		(void)settingsFile.open(QIODevice::WriteOnly);
@@ -7846,8 +8117,25 @@ void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, 
 	if(!ui) {
 		return;
 	}
+#ifdef Q_OS_WIN
+	{
+		const auto* native = static_cast<const dcapi2_ui_win32*>(api->extension(session, DCAPI2_EXT_UI_WIN32, 1));
+		report.check(QStringLiteral("plugins: and the window of Windows, when the user lets it have that"), native && native->main_window && native->post);
+		if(native) {
+			// (Offscreen the main window is none of Windows.)
+			const auto handle = reinterpret_cast<HWND>(window->winId());
+			report.check(QStringLiteral("plugins: which is the one of the program"), native->main_window(session) == (::IsWindow(handle) ? handle : nullptr));
+			int posted = 0;
+			const auto asked = native->post(session, [](void* user) { ++*static_cast<int*>(user); }, &posted);
+			const bool later = posted == 0;
+			report.check(QStringLiteral("plugins: and what it asks to be done in the thread of the interface is done there, later"),
+				asked == DCAPI2_OK && later && waitFor([&] { return posted == 1; }, 2000));
+		}
+	}
+#else
 	report.check(QStringLiteral("plugins: but not the extension for the native window of Windows, which this interface does not have"),
 		api->extension(session, DCAPI2_EXT_UI_WIN32, 1) == nullptr);
+#endif
 
 	dcapi2_menu_item item {};
 	item.size = sizeof(item);
@@ -8574,7 +8862,7 @@ void importSection(Report& report) {
 		return in.open(QIODevice::ReadOnly) ? QString::fromUtf8(in.readAll()) : QString();
 	};
 
-	QTemporaryDir from, config, local, program, empty;
+	TestFolder from, config, local, program, empty;
 	make(from.filePath(QStringLiteral("DCPlusPlus.xml")), settingsOf(QStringLiteral("from dc++")));
 	make(from.filePath(QStringLiteral("Favorites.xml")), QStringLiteral("<Favorites/>"));
 	const auto own = config.filePath(QStringLiteral("NoxDCPlusPlus.xml"));
@@ -8617,7 +8905,7 @@ void importSection(Report& report) {
 		importProfile(request, config.path(), local.path(), program.path(), prompts) && talk->asked.isEmpty() && read(own).contains(QStringLiteral("from dc++")));
 
 	// A profile without settings: DC++ in the folder of the program is offered, and Yes copies.
-	QTemporaryDir fresh, freshLocal;
+	TestFolder fresh, freshLocal;
 	make(program.filePath(QStringLiteral("DCPlusPlus.xml")), settingsOf(QStringLiteral("portable")));
 	reset();
 	talk->answer = ImportPrompts::No;
@@ -8629,7 +8917,7 @@ void importSection(Report& report) {
 		importProfile(none, fresh.path(), freshLocal.path(), program.path(), prompts) && talk->asked.size() == 1 && read(fresh.filePath(QStringLiteral("NoxDCPlusPlus.xml"))).contains(QStringLiteral("portable")) &&
 		talk->told.isEmpty());
 	// With nothing to offer, nothing is asked.
-	QTemporaryDir nothing, nothingLocal, nowhere;
+	TestFolder nothing, nothingLocal, nowhere;
 	reset();
 	report.check(QStringLiteral("import: with no settings of DC++ anywhere nothing is asked"),
 		importProfile(none, nothing.path(), nothingLocal.path(), nowhere.path(), prompts) && talk->asked.isEmpty() && talk->told.isEmpty());
@@ -8838,7 +9126,7 @@ void lockSection(MainWindow* window, HubWidget* hub, Report& report) {
 	// What happens meanwhile: a balloon does not say what happened, and what a click on it wants waits.
 	Tray::pretend(0);
 	settings->set(SettingsManager::BALLOON_FINISHED_DL, SettingsManager::BALLOON_ALWAYS);
-	window->downloadFinished(QStringLiteral("/data/secret-file.bin"));
+	window->downloadFinished(native(QStringLiteral("/data/secret-file.bin")));
 	report.check(QStringLiteral("lock: a balloon says to unlock, not what the file is"),
 		window->lastBalloon().contains(QStringLiteral("Unlock NoxDC++ to see it.")) && !window->lastBalloon().contains(QStringLiteral("secret-file")), window->lastBalloon());
 	bool ran = false;
@@ -9052,12 +9340,14 @@ void aboutConfigSection(MainWindow* window, HubWidget* hub, Report& report) {
 	}
 	report.check(QStringLiteral("about:config: the menu of a boolean has Toggle, the two copies and Set Default Value"),
 		names == QStringList({ QStringLiteral("ConfirmExit"), QStringLiteral("Toggle"), QString(), QStringLiteral("Copy Name"), QStringLiteral("Copy Value"), QStringLiteral("Set Default Value") }), names.join(QLatin1Char('|')));
-	for(auto* action : menu ? menu->actions() : QList<QAction*>()) {
-		if(action->text().remove(QLatin1Char('&')) == QStringLiteral("Copy Name")) {
-			action->trigger();
+	const auto copied = copiedBy([menu] {
+		for(auto* action : menu ? menu->actions() : QList<QAction*>()) {
+			if(action->text().remove(QLatin1Char('&')) == QStringLiteral("Copy Name")) {
+				action->trigger();
+			}
 		}
-	}
-	report.check(QStringLiteral("about:config: Copy Name puts the name on the clipboard"), QApplication::clipboard()->text() == QStringLiteral("ConfirmExit"), QApplication::clipboard()->text());
+	});
+	report.check(QStringLiteral("about:config: Copy Name puts the name on the clipboard"), copied == QStringLiteral("ConfirmExit"), copied);
 	delete menu;
 	frame->modify();
 	report.check(QStringLiteral("about:config: modifying a boolean switches it, with no question"),
@@ -9132,7 +9422,7 @@ void aboutConfigSection(MainWindow* window, HubWidget* hub, Report& report) {
 	// Save and export.
 	frame->saveButton()->click();
 	report.check(QStringLiteral("about:config: Save settings now says so"), frame->statusText() == QStringLiteral("Settings saved"), frame->statusText());
-	QTemporaryDir exportFolder;
+	TestFolder exportFolder;
 	const auto target = exportFolder.filePath(QStringLiteral("exported.xml"));
 	AboutConfigFrame::setExportPrompt([target](QWidget*) { return target; });
 	frame->exportButton()->click();
@@ -9446,7 +9736,7 @@ void privateSendSection(MainWindow* window, HubWidget* hub, const QString& folde
 		said->saves == 1 && said->saveTitle == QStringLiteral("Accept private file (") + sizeText + QStringLiteral(") - Save As") && said->saveSuggested.endsWith(QStringLiteral("pic.png")),
 		said->saveTitle + QLatin1Char('|') + said->saveSuggested);
 	report.check(QStringLiteral("private send window: canceling the question accepts nothing and says nothing"), said->errors.isEmpty(), said->errors.join(QLatin1Char('|')));
-	said->saveAnswer = QStringLiteral("/tmp/nox-private-send-test.bin");
+	said->saveAnswer = native(QStringLiteral("/tmp/nox-private-send-test.bin"));
 	dialog.primaryButton()->click();
 	report.check(QStringLiteral("private send window: a place chosen goes to the core, which refuses an offer it does not have"), said->saves == 2 && said->errors.size() == 1, said->errors.join(QLatin1Char('|')));
 	said->errors.clear();
@@ -9621,7 +9911,6 @@ void bbsSection(MainWindow* window, HubWidget* hub, const QString& folder, Repor
 	const std::string url = "adc://bbs.test:1511";
 	const QString qurl = qs(url);
 	const auto now = static_cast<uint64_t>(time(nullptr));
-	const auto clipboard = [] { return QApplication::clipboard()->text(); };
 
 	BBSBoard general;
 	general.name = "general";
@@ -9770,9 +10059,11 @@ void bbsSection(MainWindow* window, HubWidget* hub, const QString& folder, Repor
 	bbs->withdraw();
 	BbsFrame::setWithdrawPrompt({});
 	report.check(QStringLiteral("bbs: Withdraw with no connection asks nothing"), asked == 0);
-	QApplication::clipboard()->setText(QStringLiteral("untouched"));
-	bbs->copyTth();
-	report.check(QStringLiteral("bbs: Copy TTH puts the hash of the chosen post on the clipboard"), clipboard() == q(missing), clipboard());
+	const auto copiedTth = copiedBy([bbs] {
+		QApplication::clipboard()->setText(QStringLiteral("untouched"));
+		bbs->copyTth();
+	});
+	report.check(QStringLiteral("bbs: Copy TTH puts the hash of the chosen post on the clipboard"), copiedTth == q(missing), copiedTth);
 
 	// The menus of the right button.
 	{
@@ -9835,11 +10126,13 @@ void bbsSection(MainWindow* window, HubWidget* hub, const QString& folder, Repor
 		bbs->fillTabMenu(&menu);
 		report.check(QStringLiteral("bbs: the tab menu opens the hub and copies its address"),
 			itemNamed(&menu, QStringLiteral("Open hub")) && itemNamed(&menu, QStringLiteral("Copy hub address")), actionTexts(&menu).join(QLatin1Char('|')));
-		QApplication::clipboard()->setText(QStringLiteral("untouched"));
-		if(auto* item = itemNamed(&menu, QStringLiteral("Copy hub address"))) {
-			item->trigger();
-		}
-		report.check(QStringLiteral("bbs: Copy hub address copies it"), clipboard() == qurl, clipboard());
+		const auto copied = copiedBy([&menu] {
+			QApplication::clipboard()->setText(QStringLiteral("untouched"));
+			if(auto* item = itemNamed(&menu, QStringLiteral("Copy hub address"))) {
+				item->trigger();
+			}
+		});
+		report.check(QStringLiteral("bbs: Copy hub address copies it"), copied == qurl, copied);
 	}
 	{
 		// A window that is not in the program's tabs, so that opening the hub connects to nothing.
@@ -10185,7 +10478,7 @@ void richTextEditorSection(MainWindow* window, HubWidget* hub, const QString& fo
 	}
 
 	// Attachments.
-	QTemporaryDir files;
+	TestFolder files;
 	if(!files.isValid()) {
 		report.check(QStringLiteral("rich text editor: a folder for the files of the tests"), false);
 		restore();
@@ -10663,6 +10956,25 @@ QRadioButton* tabsRadio(QWidget* page, const QString& text) {
 	return nullptr;
 }
 
+/** What is saved when the session ends. */
+void sessionSavedSection(MainWindow* window, HubWidget* hub, Report& report) {
+	// What is saved: the window list is that of now, not that of the last exit.
+	{
+		QFile profile(QString::fromStdString(dcpp::Util::getPath(dcpp::Util::PATH_USER_CONFIG)) + QStringLiteral("NoxDCPlusPlus.xml"));
+		QFile::remove(profile.fileName());
+		QFile::remove(window->settingsFile());
+		window->sessionEnds();
+		const bool there = profile.open(QIODevice::ReadOnly);
+		const auto text = there ? QString::fromUtf8(profile.readAll()) : QString();
+		const auto windows = text.mid(text.indexOf(QStringLiteral("<Windows>")));
+		report.check(QStringLiteral("session end: the settings are saved, with the windows that are open"), there && windows.contains(hub->url()), windows.left(400));
+		report.check(QStringLiteral("session end: and so is the place of the window"),
+			QSettings(window->settingsFile(), QSettings::IniFormat).value(QStringLiteral("geometry")).toByteArray() == window->saveGeometry());
+	}
+}
+
+#ifndef _WIN32
+
 /** A D-Bus of the test. It starts none of the services that are installed on the computer (a session bus would). */
 class PrivateBus {
 public:
@@ -10694,7 +11006,7 @@ public:
 
 private:
 	const QString program = QStandardPaths::findExecutable(QStringLiteral("dbus-daemon"));
-	QTemporaryDir folder;
+	TestFolder folder;
 	QProcess process;
 };
 
@@ -10803,22 +11115,8 @@ private:
 	}
 };
 
-/** The end of the session: what the desktop and the computer say of it, and what the program does then. */
-void sessionEndSection(MainWindow* window, HubWidget* hub, Report& report) {
-	// What is saved: the window list is that of now, not that of the last exit.
-	{
-		QFile profile(QString::fromStdString(dcpp::Util::getPath(dcpp::Util::PATH_USER_CONFIG)) + QStringLiteral("NoxDCPlusPlus.xml"));
-		QFile::remove(profile.fileName());
-		QFile::remove(window->settingsFile());
-		window->sessionEnds();
-		const bool there = profile.open(QIODevice::ReadOnly);
-		const auto text = there ? QString::fromUtf8(profile.readAll()) : QString();
-		const auto windows = text.mid(text.indexOf(QStringLiteral("<Windows>")));
-		report.check(QStringLiteral("session end: the settings are saved, with the windows that are open"), there && windows.contains(hub->url()), windows.left(400));
-		report.check(QStringLiteral("session end: and so is the place of the window"),
-			QSettings(window->settingsFile(), QSettings::IniFormat).value(QStringLiteral("geometry")).toByteArray() == window->saveGeometry());
-	}
-
+/** The end of the session: what the desktop and the computer say of it. */
+void sessionEndSection(Report& report) {
 	PrivateBus privateBus;
 	if(!privateBus.exists()) {
 		report.check(QStringLiteral("session end: the rest is skipped, there is no dbus-daemon on this machine"), true);
@@ -10966,7 +11264,7 @@ void desktopNotificationsSection(MainWindow* window, Report& report) {
 		notifications::setDesktop(&notifier);
 
 		// A desktop that shows none: the status bar tells, as without all this.
-		window->downloadFinished(QStringLiteral("/data/nobody-shows.bin"));
+		window->downloadFinished(native(QStringLiteral("/data/nobody-shows.bin")));
 		report.check(QStringLiteral("desktop notifications: when the desktop shows none the status bar tells"),
 			waitFor([&] { return window->statusText().contains(QStringLiteral("nobody-shows.bin")); }, 5000), window->statusText());
 
@@ -10996,7 +11294,7 @@ void desktopNotificationsSection(MainWindow* window, Report& report) {
 		};
 
 		closeFinished();
-		window->downloadFinished(QStringLiteral("/data/<b>bold</b> & co.bin"));
+		window->downloadFinished(native(QStringLiteral("/data/<b>bold</b> & co.bin")));
 		report.check(QStringLiteral("desktop notifications: a download that is done is shown by the desktop"), waitFor([&] { return service.shown.size() == 1; }, 5000));
 		if(service.shown.empty()) {
 			notifications::setDesktop(nullptr);
@@ -11089,6 +11387,8 @@ void desktopNotificationsSection(MainWindow* window, Report& report) {
 	settings->set(dcpp::SettingsManager::BALLOON_FINISHED_DL, wasBalloon);
 }
 
+#endif // _WIN32
+
 /** Puts a variable of the environment back when it goes out of scope. */
 class EnvironmentValue {
 public:
@@ -11110,12 +11410,14 @@ private:
 	const bool had;
 };
 
+#ifndef _WIN32
+
 /** The start with the session, and the links and files the desktop opens with the program: what is written for that, in folders
  * of its own, so that nothing of the user's desktop is touched. */
 void desktopSection(MainWindow* window, Report& report) {
 	using desktop::Kind;
 	using dcpp::SettingsManager;
-	QTemporaryDir home;
+	TestFolder home;
 	const auto config = home.filePath(QStringLiteral("config")), data = home.filePath(QStringLiteral("data")), system = home.filePath(QStringLiteral("system"));
 	const EnvironmentValue configHome("XDG_CONFIG_HOME", config), dataHome("XDG_DATA_HOME", data), dataFolders("XDG_DATA_DIRS", system),
 		configFolders("XDG_CONFIG_DIRS", system), desktopName("XDG_CURRENT_DESKTOP", QStringLiteral("Nox"));
@@ -11267,6 +11569,8 @@ void desktopSection(MainWindow* window, Report& report) {
 			answer.asked() && answer.text().startsWith(QStringLiteral("Cannot install the plugin:")), answer.text());
 	}
 }
+
+#endif // _WIN32
 
 /** The bubble with the help of a control, while there is one. */
 QWidget* helpBubble() {
@@ -11610,10 +11914,14 @@ void hubLayoutSection(MainWindow* window, HubWidget* hub, const QString& folder,
 	hub->inputBox()->setFocus();
 
 	// The window and its tab say which hub this is.
+	// (Icons are made again when the theme changes: another one can have the same picture.)
 	const int tab = tabsOf(window)->indexOf(hub);
+	const auto picture = [](const QIcon& icon) { return icon.pixmap(QSize(16, 16), 1.0).toImage(); };
 	report.check(QStringLiteral("hub layout: the title of the window has the name, the description and the address of the hub, and the tab its icon"),
 		window->windowTitle() == hub->windowTitle() + QStringLiteral(" - NoxDC++") && hub->windowTitle().startsWith(hub->title()) && hub->windowTitle().contains(hub->url())
-			&& tabsOf(window)->tabText(tab) == hub->tabTitle() && !tabsOf(window)->tabIcon(tab).isNull() && tabsOf(window)->tabIcon(tab).cacheKey() == hub->tabIcon().cacheKey(), window->windowTitle());
+			&& tabsOf(window)->tabText(tab) == hub->tabTitle() && !tabsOf(window)->tabIcon(tab).isNull() && picture(tabsOf(window)->tabIcon(tab)) == picture(hub->tabIcon()),
+		window->windowTitle() + QLatin1Char('|') + hub->windowTitle() + QLatin1Char('|') + tabsOf(window)->tabText(tab) + QLatin1Char('|') + hub->tabTitle()
+			+ QStringLiteral("|%1, %2").arg(tabsOf(window)->tabIcon(tab).cacheKey(), 0, 16).arg(hub->tabIcon().cacheKey(), 0, 16));
 
 	// A hub that is not connected: what was typed stays in the box, and why is said (nothing listens at this port).
 	{
@@ -11636,7 +11944,7 @@ void hubLayoutSection(MainWindow* window, HubWidget* hub, const QString& folder,
 
 /** What a copy that is started later hands over to the one that uses the profile. */
 void singleInstanceSection(Report& report) {
-	QTemporaryDir folder;
+	TestFolder folder;
 	SingleInstance first;
 	int times = 0;
 	QStringList links, hubs;
@@ -11648,7 +11956,17 @@ void singleInstanceSection(Report& report) {
 		token = theToken;
 	});
 	report.check(QStringLiteral("one copy: the first one listens"), first.listen(folder.path()));
-	EnvironmentValue variable("XDG_ACTIVATION_TOKEN", QStringLiteral("smoke-token"));
+#ifdef _WIN32
+	// (There is no token on Windows. The program that uses a profile is known by its mutexes.)
+	const QString expected;
+	ProfileLock lock;
+	report.check(QStringLiteral("one copy: and has the profile"), lock.take(ss(systemFolder(folder.path())) + "noxdcppd.lock", "smoke"));
+	ProfileLock again;
+	report.check(QStringLiteral("one copy: which no other one gets then"), !again.take(ss(systemFolder(folder.path())) + "noxdcppd.lock", "smoke") && !again.couldNotOpen());
+#else
+	const auto expected = QStringLiteral("smoke-token");
+	EnvironmentValue variable("XDG_ACTIVATION_TOKEN", expected);
+#endif
 	std::atomic<int> took { -1 };
 	std::thread second([&] {
 		took = SingleInstance::handOver(folder.path(), { QStringLiteral("magnet:?xt=one") }, { QStringLiteral("adc://127.0.0.1:1") });
@@ -11657,12 +11975,13 @@ void singleInstanceSection(Report& report) {
 	second.join();
 	settle();
 	report.check(QStringLiteral("one copy: the second hands over its links and hubs, and the token its window got for the front"),
-		took == 1 && times == 1 && links == QStringList(QStringLiteral("magnet:?xt=one")) && hubs == QStringList(QStringLiteral("adc://127.0.0.1:1")) && token == QStringLiteral("smoke-token"),
+		took == 1 && times == 1 && links == QStringList(QStringLiteral("magnet:?xt=one")) && hubs == QStringList(QStringLiteral("adc://127.0.0.1:1")) && token == expected,
 		QStringLiteral("%1 %2 %3 %4 %5").arg(took.load()).arg(times).arg(links.join(QLatin1Char(' ')), hubs.join(QLatin1Char(' ')), token));
 
+#ifndef _WIN32
 	// The socket is in the folder of the user (the system's, when the variable is not set), and in the temporary one only when
 	// there is none; never in one that is open to others.
-	QTemporaryDir own, open;
+	TestFolder own, open;
 	QFile::setPermissions(open.path(), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner | QFileDevice::ReadOther | QFileDevice::WriteOther | QFileDevice::ExeOther);
 	const auto real = [](const QString& path) { return QFileInfo(path).canonicalFilePath(); };
 	const auto place = [&folder](const QString& runtime) {
@@ -11695,6 +12014,7 @@ void singleInstanceSection(Report& report) {
 	settle();
 	report.check(QStringLiteral("one copy: one with XDG_RUNTIME_DIR finds one that was started without it"), listening && found == 1 && calls == 1,
 		QStringLiteral("%1 %2 %3").arg(found.load()).arg(calls).arg(without.socketPath()));
+#endif
 }
 
 /** Finding a text in a chat, the keys that lead from the message box to the chat and back, and what is dropped on the window of
@@ -11813,13 +12133,13 @@ void chatToolsSection(MainWindow* window, HubWidget* hub, Report& report) {
 			std::vector<QUrl> sent;
 			setExternalOpener([&sent](const QUrl& url) { sent.push_back(url); });
 			link->actions().front()->trigger();
-			link->actions().back()->trigger();
+			const auto copied = copiedBy([link] { link->actions().back()->trigger(); });
 			setExternalOpener(nullptr);
 			settings->set(SettingsManager::WHITELIST_OPEN_URIS, whitelist);
 			QObject::disconnect(connection);
 			report.check(QStringLiteral("chat menu: Open opens the address as a click does, and Copy copies all of it"),
-				opened == QStringList({ QStringLiteral("https://example.org/page?a=1&b=2") }) && sent.size() == 1 && QGuiApplication::clipboard()->text() == QStringLiteral("https://example.org/page?a=1&b=2"),
-				opened.join(QLatin1Char('|')) + QLatin1Char('|') + QGuiApplication::clipboard()->text() + QLatin1Char('|') + QString::number(sent.size()));
+				opened == QStringList({ QStringLiteral("https://example.org/page?a=1&b=2") }) && sent.size() == 1 && copied == QStringLiteral("https://example.org/page?a=1&b=2"),
+				opened.join(QLatin1Char('|')) + QLatin1Char('|') + copied + QLatin1Char('|') + QString::number(sent.size()));
 		}
 	}
 
@@ -11852,7 +12172,7 @@ void chatToolsSection(MainWindow* window, HubWidget* hub, Report& report) {
 	input->clear();
 
 	// What is dropped on the window. A text goes to the end of the message, a file as a link to it.
-	QTemporaryDir files;
+	TestFolder files;
 	const auto makeFile = [&](const QString& name, const QByteArray& content) {
 		const auto path = QDir(files.path()).filePath(name);
 		QFile file(path);
@@ -11883,7 +12203,7 @@ void chatToolsSection(MainWindow* window, HubWidget* hub, Report& report) {
 	const auto sharedWith = [shares](const QString& path) {
 		QStringList result;
 		for(const auto& item: shares->getTempShares()) {
-			if(qs(item.realPath) == path) {
+			if(qs(item.realPath) == systemPath(path)) {
 				result << (item.recipient == dcpp::CID() ? QStringLiteral("hub") : qs(item.recipient.toBase32()));
 			}
 		}
@@ -12009,6 +12329,12 @@ void outsideTextSection(HubWidget* hub, Report& report) {
 		const bool guessed = box.textFormat() == Qt::AutoText;
 		box.ensurePolished();
 		report.check(QStringLiteral("outside text: a message box shows its text as it is"), guessed && box.textFormat() == Qt::PlainText);
+		QLabel label(trap), markup(QStringLiteral("<b>x</b>"));
+		markup.setTextFormat(Qt::RichText);
+		const bool guesses = label.textFormat() == Qt::AutoText;
+		label.ensurePolished();
+		markup.ensurePolished();
+		report.check(QStringLiteral("outside text: and so does a label, unless it was told that it gets HTML"), guesses && label.textFormat() == Qt::PlainText && markup.textFormat() == Qt::RichText);
 	}
 
 	UserModel model;
@@ -12030,6 +12356,9 @@ void outsideTextSection(HubWidget* hub, Report& report) {
 	view.setColumnWidth(UserModel::Connection, 90);
 	view.show();
 	settle();
+	// (Windows can let a tool tip fade in: then it is not there at once.)
+	QApplication::setEffectEnabled(Qt::UI_FadeTooltip, false);
+	QApplication::setEffectEnabled(Qt::UI_AnimateTooltip, false);
 	// What a tool tip says when the pointer rests on a column ("" when there is none).
 	const auto tipAt = [&](int column) {
 		QToolTip::hideText();
@@ -12065,6 +12394,340 @@ void outsideTextSection(HubWidget* hub, Report& report) {
 
 /** The users of a hub come and go in batches, many or few of them, and the list has to be right after each batch: its rows, its
  * totals, the search by CID, what the view shows of it and the user that is selected. */
+/** What brings the calls of the core to the windows: the order, how long it goes on at a time, and what it leaves out. */
+void workQueueSection(Report& report) {
+	{
+		WorkQueue queue(nullptr);
+		std::vector<int> done;
+		std::thread other([&] {
+			for(int i = 0; i < 1000; ++i) {
+				const auto work = [&done, i] { done.push_back(i); };
+				if(i % 3 == 0) {
+					queue.add(work);
+				} else {
+					queue.addLine(i % 3 == 1 ? "one" : "two", 10, work);
+				}
+			}
+		});
+		other.join();
+		report.check(QStringLiteral("queue: nothing is done before the window has its turn"), done.empty());
+		waitFor([&] { return done.size() == 1000; }, 5000);
+		report.check(QStringLiteral("queue: all of it is done, in the order it came"), done.size() == 1000 && std::is_sorted(done.begin(), done.end()), QString::number(done.size()));
+	}
+	{
+		WorkQueue queue(nullptr);
+		QStringList done;
+		queue.addLast("name", [&] { done << QStringLiteral("first"); });
+		queue.add([&] { done << QStringLiteral("other"); });
+		queue.addLast("name", [&] { done << QStringLiteral("last"); });
+		settle();
+		queue.addLast("name", [&] { done << QStringLiteral("again"); });
+		settle();
+		report.check(QStringLiteral("queue: of what counts only as it was last, one is done, in the place of the first"),
+			done == QStringList({ QStringLiteral("last"), QStringLiteral("other"), QStringLiteral("again") }), done.join(QLatin1Char(' ')));
+	}
+	{
+		// Half a second of work: a timer has its turn every few hundredths.
+		WorkQueue queue(nullptr);
+		int done = 0, turns = 0;
+		QTimer timer;
+		QObject::connect(&timer, &QTimer::timeout, [&] { ++turns; });
+		timer.start(1);
+		for(int i = 0; i < 100; ++i) {
+			queue.add([&] {
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
+				++done;
+			});
+		}
+		waitFor([&] { return done == 100; }, 20000);
+		report.check(QStringLiteral("queue: much work leaves turns for the rest of the window"), done == 100 && turns >= 8, QStringLiteral("%1 %2").arg(done).arg(turns));
+	}
+	{
+		// A piece that opens a dialog: what came after it goes on while the dialog is open.
+		WorkQueue queue(nullptr);
+		QStringList done;
+		QEventLoop dialog;
+		queue.add([&] {
+			done << QStringLiteral("opens");
+			QTimer::singleShot(5000, &dialog, &QEventLoop::quit);
+			dialog.exec();
+			done << QStringLiteral("closed");
+		});
+		queue.add([&] { done << QStringLiteral("second"); });
+		queue.add([&] {
+			done << QStringLiteral("third");
+			dialog.quit();
+		});
+		waitFor([&] { return done.contains(QStringLiteral("closed")); }, 8000);
+		report.check(QStringLiteral("queue: while a dialog is open the rest goes on"),
+			done == QStringList({ QStringLiteral("opens"), QStringLiteral("second"), QStringLiteral("third"), QStringLiteral("closed") }), done.join(QLatin1Char(' ')));
+	}
+	{
+		// A piece that closes the window that the queue belongs to.
+		auto* queue = new WorkQueue(nullptr);
+		int done = 0;
+		queue->add([&done, queue] {
+			++done;
+			delete queue;
+		});
+		queue->add([&done] { ++done; });
+		settle();
+		report.check(QStringLiteral("queue: nothing is done for a window that is gone"), done == 1, QString::number(done));
+	}
+	{
+		WorkQueue queue(nullptr);
+		quint64 loud = 0, quiet = 0, leftOut = 0;
+		QStringList senders;
+		QObject::connect(&queue, &WorkQueue::linesLeftOut, [&](const QString& sender, quint64 count) {
+			leftOut += count;
+			senders << sender;
+		});
+		for(int i = 0; i < 25000; ++i) {
+			queue.addLine("loud", 10, [&] { ++loud; });
+		}
+		queue.addLine("quiet", 10, [&] { ++quiet; });
+		waitFor([&] { return loud + leftOut == 25000 && quiet == 1; }, 5000);
+		report.check(QStringLiteral("queue: of a flood only so many lines are kept, the rest is counted, and others are not left out for it"),
+			loud == WorkQueue::MaxLines && leftOut == 25000 - WorkQueue::MaxLines && quiet == 1 && senders == QStringList(QStringLiteral("loud")),
+			QStringLiteral("%1 %2 %3 %4").arg(loud).arg(leftOut).arg(quiet).arg(senders.join(QLatin1Char(','))));
+		loud = leftOut = 0;
+		for(int i = 0; i < 40; ++i) {
+			queue.addLine("loud", 1024 * 1024, [&] { ++loud; });
+		}
+		waitFor([&] { return loud + leftOut == 40; }, 5000);
+		report.check(QStringLiteral("queue: and only so many characters"), loud == WorkQueue::MaxText / (1024 * 1024) && leftOut == 40 - loud, QStringLiteral("%1 %2").arg(loud).arg(leftOut));
+		loud = leftOut = 0;
+		queue.addLine("loud", 100 * 1024 * 1024, [&] { ++loud; });
+		waitFor([&] { return loud == 1; }, 5000);
+		report.check(QStringLiteral("queue: one line that is longer than that is taken when nothing waits"), loud == 1 && leftOut == 0);
+	}
+}
+
+/** A hub with bad intentions, or a broken one: more lines than can be shown, lines and names without end. The window goes on, what it holds stays small. */
+void floodSection(MainWindow* window, HubWidget* hub, Report& report) {
+	window->showPage(hub);
+	// How long nothing else had its turn.
+	QElapsedTimer since;
+	qint64 longest = 0;
+	QTimer timer;
+	QObject::connect(&timer, &QTimer::timeout, [&] { longest = std::max(longest, since.restart()); });
+	since.start();
+	timer.start(5);
+
+	constexpr quint64 sent = 40000;
+	quint64 shown = 0, leftOut = 0;
+	const QRegularExpression note(QStringLiteral("^(\\d+) lines are left out here"));
+	const auto watch = QObject::connect(hub->session(), &HubSession::chat, [&](const ChatLine& line) {
+		if(line.text.startsWith(QStringLiteral("flood line "))) {
+			++shown;
+		} else if(const auto match = note.match(line.text); match.hasMatch()) {
+			leftOut += match.captured(1).toULongLong();
+		}
+	});
+	hub->submit(QStringLiteral("!flood %1").arg(sent));
+	waitFor([&] { return shown + leftOut == sent; }, 60000);
+	QObject::disconnect(watch);
+	const auto counts = QStringLiteral("%1 shown, %2 left out, %3 ms").arg(shown).arg(leftOut).arg(longest);
+	report.check(QStringLiteral("flood: of the lines of a hub that sends too many, each is shown or counted among those that are left out"), shown + leftOut == sent && leftOut > 0, counts);
+	report.check(QStringLiteral("flood: the window has its turn all the while"), longest < 1000 * slower(), counts);
+	auto* document = hub->chatView()->document();
+	report.check(QStringLiteral("flood: the chat keeps its number of lines, and says where some are missing"), document->blockCount() <= 5000 && hub->chatText().contains(QStringLiteral("lines are left out here")),
+		QString::number(document->blockCount()));
+
+	// All of them are drawn again when the look of the chat changes, and at times to forget the looks of the lines that are gone.
+	const auto lineHeight = [document] { return document->documentLayout()->blockBoundingRect(document->lastBlock()).height(); };
+	const auto height = lineHeight();
+	longest = 0;
+	Appearance::instance().setChatZoom(200);
+	const bool larger = waitFor([&] { return lineHeight() > 1.5 * height; }, 20000);
+	const auto drawing = longest;
+	report.check(QStringLiteral("flood: drawing a full chat again holds up the window for a moment only"), larger && drawing < 1500 * slower(), QStringLiteral("%1 ms").arg(drawing));
+	Appearance::instance().setChatZoom(100);
+	waitFor([&] { return lineHeight() < 1.2 * height; }, 20000);
+
+	longest = 0;
+	// (As long as the program takes one at all: over half a megabyte it leaves the hub.)
+	hub->submit(QStringLiteral("!long 500000"));
+	const bool cut = waitFor([&] { return document->lastBlock().text().endsWith(QStringLiteral(" more characters)")); }, 20000);
+	report.check(QStringLiteral("flood: a line of half a million characters is cut"), cut && document->lastBlock().length() < 34000, QStringLiteral("%1 characters, %2 ms").arg(document->lastBlock().length()).arg(longest));
+	report.check(QStringLiteral("flood: and does not hold up the window"), longest < 1500 * slower(), QStringLiteral("%1 ms").arg(longest));
+	report.check(QStringLiteral("flood: nor does the tool tip of the status bar have all of it"), hub->statusBarRow()->message()->toolTip().size() < 100000 && window->statusBar()->findChild<QLabel*>(QStringLiteral("statusMessage"))->toolTip().size() < 100000);
+
+	int names = 0;
+	const auto renamed = QObject::connect(hub->session(), &HubSession::infoChanged, [&] { ++names; });
+	hub->submit(QStringLiteral("!names 5000"));
+	const bool named = waitFor([&] { return names > 0 && hub->session()->hubName() == QStringLiteral("FakeHub"); }, 20000);
+	QObject::disconnect(renamed);
+	report.check(QStringLiteral("flood: of thousands of new names of a hub only some are shown on the way to the last"), named && names < 2500, QStringLiteral("%1 %2").arg(names).arg(hub->session()->hubName().left(40)));
+
+	hub->submit(QStringLiteral("!describe FakeBot 200000"));
+	const auto described = [hub]() -> qsizetype {
+		const auto* user = hub->users()->findByNick(QStringLiteral("FakeBot"));
+		return user ? user->description.size() : 0;
+	};
+	report.check(QStringLiteral("flood: a description without end is cut"), waitFor([&] { return described() > 1000; }, 10000) && described() < 1100, QString::number(described()));
+
+	// What is kept is bounded by the characters too, whatever the lines are.
+	{
+		ChatView view;
+		ChatLine line;
+		line.nick = QStringLiteral("Bot");
+		line.text = QStringLiteral("many words ").repeated(4000);
+		for(int i = 0; i < 60; ++i) {
+			view.add(line);
+		}
+		const int characters = view.document()->characterCount();
+		report.check(QStringLiteral("flood: a chat of overlong lines keeps a million characters, the last ones"),
+			characters > 900000 && characters <= 1024 * 1024 + 40000 && view.document()->lastBlock().text().endsWith(QStringLiteral(" more characters)")), QString::number(characters));
+		ChatLine last;
+		last.kind = ChatLine::Status;
+		last.text = QStringLiteral("a short line");
+		view.add(last);
+		report.check(QStringLiteral("flood: and takes the next one"), view.toPlainText().endsWith(QStringLiteral("a short line")));
+	}
+	// Each link has a look of its own for the document, which keeps those of the lines that are gone, too.
+	{
+		ChatView view;
+		view.setMaxLines(20);
+		ChatLine line;
+		line.nick = QStringLiteral("Bot");
+		int link = 0;
+		qsizetype most = 0;
+		for(int i = 0; i < 150; ++i) {
+			line.text.clear();
+			for(int j = 0; j < 100; ++j) {
+				line.text += QStringLiteral(" https://example.org/%1").arg(++link);
+			}
+			view.add(line);
+			most = std::max(most, view.document()->allFormats().size());
+			if(i % 10 == 9) {
+				waitFor([] { return false; }, 80);
+			}
+		}
+		report.check(QStringLiteral("flood: a chat with thousands of links forgets those of the lines that are gone"),
+			waitFor([&] { return view.document()->allFormats().size() < 11500; }, 5000) && most < 12500, QStringLiteral("%1, %2 at most").arg(view.document()->allFormats().size()).arg(most));
+		report.check(QStringLiteral("flood: and has the last ones"), view.document()->blockCount() == 20 && view.toPlainText().endsWith(QStringLiteral("https://example.org/%1").arg(link)),
+			QString::number(view.document()->blockCount()));
+	}
+	// A message can be a table with thousands of cells: the oldest messages go for it as a whole, and never the one that comes.
+	{
+		ChatView view;
+		view.resize(500, 300);
+		view.show();
+		ChatLine line;
+		line.nick = QStringLiteral("Bot");
+		for(int i = 0; i < 100; ++i) {
+			line.text = QStringLiteral("ordinary line %1").arg(i);
+			view.add(line);
+		}
+		const auto table = [&view](char name) {
+			std::string text = "table " + std::string(1, name) + "\n\n|a|b|c|d|e|f|\n|-|-|-|-|-|-|\n";
+			for(int row = 0; row < 450; ++row) {
+				text += "|" + std::string(1, name) + std::to_string(row) + "|1|2|3|4|5|\n";
+			}
+			view.addMarkup(dcpp::RichText::parse(text, 256).html);
+		};
+		table('A');
+		auto text = view.toPlainText();
+		report.check(QStringLiteral("flood: a message with thousands of cells leaves the others in the chat"),
+			text.contains(QStringLiteral("ordinary line 0\n")) && text.contains(QStringLiteral("table A")) && text.contains(QStringLiteral("A449")) && view.document()->blockCount() > 2700,
+			QString::number(view.document()->blockCount()));
+		QStringList wrong;
+		int most = 0;
+		for(char name = 'B'; name <= 'K'; ++name) {
+			table(name);
+			text = view.toPlainText();
+			most = std::max(most, view.document()->blockCount());
+			// (What is first is the start of a message, too.)
+			const QChar first = text.section(QLatin1Char('\n'), 0, 0).right(1).front(), last = QLatin1Char(name);
+			if(!text.contains(QStringLiteral("table %1").arg(last)) || !text.contains(QStringLiteral("%1449").arg(last)) || !(text.startsWith(QStringLiteral("table ")) || text.contains(QStringLiteral("ordinary line 0\n"))) ||
+				(text.startsWith(QStringLiteral("table ")) && !(text.contains(first + QStringLiteral("0\n")) && text.contains(first + QStringLiteral("449\n")))))
+			{
+				wrong.append(last);
+			}
+		}
+		report.check(QStringLiteral("flood: with more of them the oldest go, each of them as a whole"), wrong.isEmpty() && !text.contains(QStringLiteral("ordinary line")) && !text.contains(QStringLiteral("table A")) && most <= 10000,
+			QStringLiteral("%1 (%2 blocks at most)").arg(wrong.join(QLatin1Char(' '))).arg(most));
+		line.text = QStringLiteral("a word after the tables");
+		view.add(line);
+		report.check(QStringLiteral("flood: and the chat goes on below them"), view.toPlainText().endsWith(QStringLiteral("\n<Bot> a word after the tables")) && view.toPlainText().contains(QStringLiteral("K449")));
+	}
+	// Who reads further up keeps the place while the oldest lines go.
+	{
+		ChatView view;
+		view.setMaxLines(200);
+		view.resize(400, 200);
+		view.show();
+		ChatLine line;
+		line.nick = QStringLiteral("Bot");
+		int number = 0;
+		const auto add = [&](int count) {
+			for(int i = 0; i < count; ++i) {
+				++number;
+				line.text = QStringLiteral("line %1%2").arg(number).arg(number % 3 == 0 ? QStringLiteral(" with more words than the window is wide").repeated(3) : QString());
+				view.add(line);
+			}
+		};
+		add(200);
+		auto* bar = view.verticalScrollBar();
+		bar->setValue(bar->maximum() / 2);
+		const auto place = [&view] {
+			const auto cursor = view.cursorForPosition(QPoint(5, 5));
+			return cursor.block().text().section(QLatin1Char(' '), 0, 2) + QStringLiteral(" at %1").arg(view.cursorRect(QTextCursor(cursor.block())).top());
+		};
+		const auto before = place();
+		add(50);
+		report.check(QStringLiteral("chat: who reads further up has the same lines in view while the oldest go"), place() == before && view.toPlainText().startsWith(QStringLiteral("<Bot> line 51 ")), before + QStringLiteral(", then ") + place());
+		add(200);
+		report.check(QStringLiteral("chat: until they are gone themselves"), bar->value() == 0 && bar->maximum() > 0, QString::number(bar->value()));
+		bar->setValue(bar->maximum());
+		add(1);
+		report.check(QStringLiteral("chat: and at the end the view stays at the end"), bar->value() == bar->maximum() && view.toPlainText().startsWith(QStringLiteral("<Bot> line 252")), QStringLiteral("%1 of %2").arg(bar->value()).arg(bar->maximum()));
+	}
+	// A chat that has all the lines it keeps loses one with each that comes.
+	{
+		ChatView view;
+		view.resize(600, 400);
+		view.show();
+		ChatLine line;
+		line.nick = QStringLiteral("Bot");
+		line.text = QStringLiteral("a few words of text, a link https://example.org/ and :) more");
+		QElapsedTimer watch;
+		watch.start();
+		const auto add = [&](int count) {
+			watch.restart();
+			for(int i = 0; i < count; ++i) {
+				view.add(line);
+			}
+			return watch.elapsed();
+		};
+		const auto first = add(5000), next = add(1000);
+		report.check(QStringLiteral("chat: a full one takes a thousand more lines within a second"), next < 1000 * slower() && view.document()->blockCount() > 4850 && view.document()->blockCount() <= 5000, QStringLiteral("%1 ms for 5000, then %2 ms for 1000").arg(first).arg(next));
+	}
+	// The most commands that the core takes from a hub, each in menus of its own.
+	{
+		auto* favorites = dcpp::FavoriteManager::getInstance();
+		const std::string url = "dchub://many.commands.invalid";
+		for(int i = 0; i < 5000; ++i) {
+			std::string name;
+			for(int level = 0; level < 15; ++level) {
+				name += "menu " + std::to_string(i) + " " + std::to_string(level) + "/";
+			}
+			favorites->addUserCommand(dcpp::UserCommand::TYPE_RAW, dcpp::UserCommand::CONTEXT_HUB, dcpp::UserCommand::FLAG_NOSAVE, name + "command", "!do|", std::string(), url);
+		}
+		QMenu menu;
+		QElapsedTimer making;
+		making.start();
+		addUserCommands(&menu, dcpp::UserCommand::CONTEXT_HUB, QStringList(qs(url)), window, [](const dcpp::UserCommand&, const LineParams&) { });
+		const auto took = making.elapsed();
+		const auto menus = menu.findChildren<QMenu*>().size();
+		report.check(QStringLiteral("flood: a hub with thousands of commands does not hold up a menu"), took < 1000 * slower() && menus > 100, QStringLiteral("%1 ms, %2 menus").arg(took).arg(menus));
+		favorites->removeUserCommand(url);
+	}
+	hub->submit(QStringLiteral("a word after the flood"));
+	report.check(QStringLiteral("flood: afterwards the hub is as it was"), waitFor([&] { return hub->chatText().contains(QStringLiteral("a word after the flood")); }, 10000));
+}
+
 void userModelSection(Report& report) {
 	UserModel model;
 	UserProxy proxy;
@@ -12300,6 +12963,7 @@ void optionsSection(MainWindow* window, HubWidget* hub, Report& report) {
 	tabs->setCurrentWidget(hub);
 	auto* front = privateWith(QStringLiteral("Opal"), QStringLiteral("hello in front"));
 	report.check(QStringLiteral("private chat: a message opens a window that comes to the front"), front && tabs->currentWidget() == front);
+	report.check(QStringLiteral("private chat: which says the hub that it came through"), front && front->chatText().contains(QStringLiteral("Message through hub: ") + hub->title()), front ? front->chatText() : QString());
 	settings->set(SettingsManager::POPUNDER_PM, true);
 	tabs->setCurrentWidget(hub);
 	auto* behind = privateWith(QStringLiteral("Onyx"), QStringLiteral("hello behind"));
@@ -12376,6 +13040,13 @@ void optionsSection(MainWindow* window, HubWidget* hub, Report& report) {
 		sendKey(&box, Qt::Key_Return, Qt::ControlModifier);
 		sendKey(&box, Qt::Key_Return, Qt::AltModifier);
 		report.check(QStringLiteral("message box: and so do Ctrl+Enter and Alt+Enter"), sent == 1 && box.text() == QStringLiteral("typed\n\n\n"), box.text());
+
+		settings->set(SettingsManager::MIN_MESSAGE_LINES, 2000000000);
+		const int asked = box.sizeHint().height(), half = box.screen()->availableGeometry().height() / 2;
+		report.check(QStringLiteral("message box: it wants no more than half of the screen, whatever the settings say"), asked >= half && asked < half + 40, QString::number(asked) + QStringLiteral(" of ") + QString::number(half));
+		settings->set(SettingsManager::MIN_MESSAGE_LINES, 1);
+		const auto huge = fontOfSetting(QStringLiteral("Tahoma,-2147483648,400,0,1"));
+		report.check(QStringLiteral("font: one that is taller than any screen is not made so tall"), huge.pointSizeF() > 0 && huge.pointSizeF() <= 150, QString::number(huge.pointSizeF()));
 	}
 
 	input->clear();
@@ -12541,7 +13212,7 @@ void tabBarSection(MainWindow* window, const QString& folder, Report& report) {
 		QStringLiteral("%1x%2").arg(r0().width()).arg(r0().height()));
 
 	// The drawing.
-	auto picture = [&] { settle(); return bar.grab().toImage(); };
+	auto picture = [&] { settle(); return pictureOf(&bar); };
 	auto image = picture();
 	const int middle = r1().center().x();
 	report.check(QStringLiteral("tab bar: the tab in front has the accent bar at its top"),
@@ -12885,26 +13556,16 @@ void toolFramesSection(MainWindow* window, HubWidget* hub, const QString& folder
 	adlSearchSection(window, folder, report);
 	statsSection(window, folder, report);
 	experimentalSection(window, folder, report);
+	chatPicturesSection(report);
 	webServerSection(window, folder, report);
 	reportsSection(window, hub, folder, report);
 	usersSection(window, hub, folder, report);
 	window->showPage(hub);
 }
 
-void hubSection(MainWindow* window, const QString& folder, const QString& url, const QString& plugin, Report& report) {
-	auto* settings = dcpp::SettingsManager::getInstance();
-	settings->set(dcpp::SettingsManager::AUTO_FOLLOW, false);
-	settings->set(dcpp::SettingsManager::POPUNDER_PM, true);
-	settings->set(dcpp::SettingsManager::JOIN_OPEN_NEW_WINDOW, true);
-	settings->set(dcpp::SettingsManager::SEND_UNKNOWN_COMMANDS, false);
-
-	auto* hub = window->openHub(url);
-	const bool up = waitFor([&] { return hub->session()->state() == HubSession::Connected && hub->users()->userCount() >= 1; }, 20000);
-	report.check(QStringLiteral("hub window: the hub connects and its users are listed"), up, hub->summary());
-	if(!up) {
-		return;
-	}
-	const auto commandIds = addTestCommands();
+/** What is typed in a hub window and what comes of it: the commands, the users that come and go and how they are listed, the favorite and
+ * the menu of the tab. */
+void hubCommandsSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
 	auto events = std::make_shared<HubEvents>();
 	QObject::connect(hub, &HubWidget::searchRequested, hub, [events](const QString& text, const QString& where) {
 		events->search = text;
@@ -13178,46 +13839,20 @@ void hubSection(MainWindow* window, const QString& folder, const QString& url, c
 		}
 	}
 	report.check(QStringLiteral("tab menu: Search hub asks for a search of this hub"), events->searches == 1 && events->search.isEmpty() && events->searchHub == hub->url(), events->searchHub);
+}
 
-	userCommandSection(window, hub, report);
-	webWindowsSection(window, hub, report);
-	menusSection(window, hub, report);
-	pluginsSection(window, hub, plugin, folder, report);
-	importSection(report);
-	lockSection(window, hub, report);
-	idleSection(window, report);
-	aboutConfigSection(window, hub, report);
-	privateSendSection(window, hub, folder, report);
-	bbsSection(window, hub, folder, report);
-	bbsPostSection(window, hub, report);
-	richTextEditorSection(window, hub, folder, report);
-	hubColumnsSection(hub, report);
-	userModelSection(report);
-	chatZoomSection(window, hub, report);
-	optionsSection(window, hub, report);
-	sessionLockSection(report);
-	sessionEndSection(window, hub, report);
-	desktopNotificationsSection(window, report);
-	singleInstanceSection(report);
-	desktopSection(window, report);
-	whatsThisSection(window, hub, report);
-	windowPartsSection(window, hub, report);
-	hubLayoutSection(window, hub, folder, report);
-	chatToolsSection(window, hub, report);
-	outsideTextSection(hub, report);
-	userIconSizeSection(window, hub, folder, report);
-	tabBarSection(window, folder, report);
-	traySection(window, hub, report);
-	toolbarSection(window, hub, folder, report);
-	linkSection(window, report);
-	toolFramesSection(window, hub, folder, report);
-	windowMenuSection(window, hub, report);
-	searchSection(window, hub, folder, report);
-	queueSection(window, hub, folder, report);
-	transfersSection(window, hub, folder, report);
-	textSection(window, hub, folder, report);
-	finishedSection(window, hub, folder, report);
-	fileListSection(window, hub, folder, report);
+/** The end of a visit: the chat is cleared, nicks are completed, the hub sends us elsewhere, and /join. (The window is on another hub then.) */
+void hubLastSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	const QString url = hub->url();
+	auto say = [&](const QString& line) {
+		hub->submit(line);
+		settle();
+	};
+	auto chat = [&] { return hub->chatText(); };
+	auto has = [&](const QString& text) { return chat().contains(text); };
+	auto waitChat = [&](const QString& text) { return waitFor([&] { return has(text); }, 10000); };
+	auto waitUser = [&](const QString& nick, bool present) { return waitFor([&] { return (hub->users()->findByNick(nick) != nullptr) == present; }, 10000); };
 
 	// The chat and what is typed: /clear, and completing a nick.
 	say(QStringLiteral("/clear 2"));
@@ -13274,6 +13909,88 @@ void hubSection(MainWindow* window, const QString& folder, const QString& url, c
 	say(QStringLiteral("/join dchub://127.0.0.1:2"));
 	report.check(QStringLiteral("hub commands: with the setting off /join goes to the other hub in this window"),
 		hub->url() == QStringLiteral("dchub://127.0.0.1:2") && window->hubs().size() == windows, hub->url());
+}
+
+void hubSection(MainWindow* window, const QString& folder, const FramesSmokeOptions& options, Report& report) {
+	auto* settings = dcpp::SettingsManager::getInstance();
+	settings->set(dcpp::SettingsManager::AUTO_FOLLOW, false);
+	settings->set(dcpp::SettingsManager::POPUNDER_PM, true);
+	settings->set(dcpp::SettingsManager::JOIN_OPEN_NEW_WINDOW, true);
+	settings->set(dcpp::SettingsManager::SEND_UNKNOWN_COMMANDS, false);
+
+	auto* hub = window->openHub(options.hub);
+	const bool up = waitFor([&] { return hub->session()->state() == HubSession::Connected && hub->users()->userCount() >= 1; }, 20000);
+	report.check(QStringLiteral("hub window: the hub connects and its users are listed"), up, hub->summary());
+	if(!up) {
+		return;
+	}
+	const auto commandIds = addTestCommands();
+
+	if(options.does("commands")) {
+		hubCommandsSection(window, hub, folder, report);
+		floodSection(window, hub, report);
+	} else {
+		// What the commands leave behind for the other parts: a second user in the hub, and a private chat.
+		hub->submit(QStringLiteral("!join Helper"));
+		hub->submit(QStringLiteral("/pm FakeBot a word in private"));
+		report.check(QStringLiteral("hub window: a second user comes, and a private chat opens"),
+			waitFor([&] { return hub->users()->findByNick(QStringLiteral("Helper")) && window->privateChats().size() == 1; }, 10000), hub->chatText());
+		window->showPage(hub);
+	}
+	if(options.does("parts")) {
+		userCommandSection(window, hub, report);
+		webWindowsSection(window, hub, report);
+		menusSection(window, hub, report);
+		pluginsSection(window, hub, options.plugin, folder, report);
+		importSection(report);
+		lockSection(window, hub, report);
+		idleSection(window, report);
+		aboutConfigSection(window, hub, report);
+		privateSendSection(window, hub, folder, report);
+		bbsSection(window, hub, folder, report);
+		bbsPostSection(window, hub, report);
+		richTextEditorSection(window, hub, folder, report);
+		hubColumnsSection(hub, report);
+		workQueueSection(report);
+		userModelSection(report);
+		chatZoomSection(window, hub, report);
+		optionsSection(window, hub, report);
+		sessionSavedSection(window, hub, report);
+		singleInstanceSection(report);
+#ifdef _WIN32
+		runSystemSmoke(window, [&report](const QString& name, bool ok, const QString& detail) { report.check(name, ok, detail); }, waitFor);
+#else
+		sessionLockSection(report);
+		sessionEndSection(report);
+		desktopNotificationsSection(window, report);
+		desktopSection(window, report);
+#endif
+		whatsThisSection(window, hub, report);
+		windowPartsSection(window, hub, report);
+		hubLayoutSection(window, hub, folder, report);
+		chatToolsSection(window, hub, report);
+		outsideTextSection(hub, report);
+		userIconSizeSection(window, hub, folder, report);
+		tabBarSection(window, folder, report);
+		traySection(window, hub, report);
+		toolbarSection(window, hub, folder, report);
+		linkSection(window, report);
+	}
+	if(options.does("tools")) {
+		toolFramesSection(window, hub, folder, report);
+	}
+	if(options.does("lists")) {
+		windowMenuSection(window, hub, report);
+		searchSection(window, hub, folder, report);
+		queueSection(window, hub, folder, report);
+		transfersSection(window, hub, folder, report);
+		textSection(window, hub, folder, report);
+		finishedSection(window, hub, folder, report);
+		fileListSection(window, hub, folder, report);
+	}
+	if(options.does("commands")) {
+		hubLastSection(window, hub, folder, report);
+	}
 	for(const int id : commandIds) {
 		dcpp::FavoriteManager::getInstance()->removeUserCommand(id);
 	}
@@ -13286,12 +14003,16 @@ int runFramesSmoke(MainWindow* window, const QString& folder, const FramesSmokeO
 	Report report;
 	NameWatcher names;
 	names.look(window);
-	favoritesSection(window, folder, report);
-	publicHubsSection(window, folder, options, report);
-	if(!options.hub.isEmpty()) {
-		hubSection(window, folder, options.hub, options.plugin, report);
+	if(options.does("commands")) {
+		favoritesSection(window, folder, report);
+		publicHubsSection(window, folder, options, report);
 	}
-	geoSection(window, options.geoServer, report);
+	if(!options.hub.isEmpty()) {
+		hubSection(window, folder, options, report);
+	}
+	if(options.does("commands")) {
+		geoSection(window, options.geoServer, report);
+	}
 	names.look(window);
 	QJsonObject sizes;
 	{
@@ -13317,9 +14038,9 @@ int runFramesSmoke(MainWindow* window, const QString& folder, const FramesSmokeO
 		report.check(QStringLiteral("size: every page can be made small enough for a small screen"), large.isEmpty(), large.join(QStringLiteral("; ")));
 		report.check(QStringLiteral("size: and so can the window"), window->minimumSizeHint().width() <= 850 && window->minimumSizeHint().height() <= 500, sizes[QStringLiteral("window")].toString());
 	}
-	report.check(QStringLiteral("size: and every dialog"), names.dialogsLooked() > 15 && names.tooLarge().isEmpty(),
+	report.check(QStringLiteral("size: and every dialog"), (names.dialogsLooked() > 15 || !options.part.isEmpty()) && names.tooLarge().isEmpty(),
 		QString::number(names.dialogsLooked()) + QStringLiteral(": ") + names.tooLarge().join(QStringLiteral("; ")));
-	report.check(QStringLiteral("names: a screen reader has a name for each control of the windows"), names.looked() > 100 && names.nameless().isEmpty(),
+	report.check(QStringLiteral("names: a screen reader has a name for each control of the windows"), names.looked() > (options.part.isEmpty() ? 100 : 20) && names.nameless().isEmpty(),
 		QString::number(names.looked()) + QStringLiteral(": ") + names.nameless().join(QStringLiteral("; ")));
 
 	QJsonObject root;

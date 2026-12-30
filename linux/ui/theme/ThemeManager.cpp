@@ -453,8 +453,9 @@ std::string ThemeManager::saveTheme(const std::string& target, const Theme& them
 		const auto document = xml.toXML();
 		if(static_cast<int64_t>(document.size() + SimpleXML::utf8Header.size()) > MAX_THEME_FILE_SIZE) throw Exception("Theme is larger than 64 KiB");
 		output.write(document);
+		output.flush();
 		output.close();
-		File::renameFile(temporary, path);
+		File::replaceFile(temporary, path);
 	} catch(...) {
 		File::deleteFile(temporary);
 		throw;

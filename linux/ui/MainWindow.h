@@ -64,6 +64,7 @@ class StatusMessage;
 class TextFrame;
 class SessionEnd;
 class SessionLock;
+class Taskbar;
 class Tray;
 class TransferView;
 
@@ -246,7 +247,8 @@ public:
 	/** Saves the settings, with the windows that are open and the place and the parts of this one. */
 	void saveSettings();
 
-	/** How long it is since the last key or mouse use in the program (the "inactivity" of the setting that turns the away mode on). */
+	/** How long it is since the last key or mouse use, of the computer or, where that is not known, of the program (the "inactivity" of the
+	setting that turns the away mode on). */
 	qint64 idleMilliseconds() const;
 	/** For the self-test: pretends the last key or mouse use was `milliseconds` ago. */
 	void setLastInputAgo(qint64 milliseconds);
@@ -289,6 +291,7 @@ public:
 	QMenu* createToolbarMenu();
 
 protected:
+	bool event(QEvent* event) override;
 	void closeEvent(QCloseEvent* event) override;
 	void changeEvent(QEvent* event) override;
 	void showEvent(QShowEvent* event) override;
@@ -297,6 +300,9 @@ protected:
 	void keyPressEvent(QKeyEvent* event) override;
 	void keyReleaseEvent(QKeyEvent* event) override;
 	bool eventFilter(QObject* watched, QEvent* event) override;
+#ifdef Q_OS_WIN
+	bool nativeEvent(const QByteArray& type, void* message, qintptr* result) override;
+#endif
 
 private Q_SLOTS:
 	/** File > Quick connect: a hub address, or a magnet link. */
@@ -378,6 +384,7 @@ private:
 	void addRecent(QWidget* page);
 	void updateRecent(QWidget* page);
 	void initTray();
+	void initTaskbar();
 	void fillTrayMenu();
 	/** The window was minimized, or is back: does what the settings say of that, once for each. */
 	void countMinimized(bool now);
@@ -385,6 +392,7 @@ private:
 	bool goesToTray() const;
 	/** The window gets the place and the state it had at the last end. */
 	void restorePlace(const QSettings& settings);
+	void restoreLayout(const QSettings& settings);
 	/** Takes in where the window is, unless it is maximized or has the whole screen (see normalPlace). */
 	void notePlace();
 	void windowMinimized();
@@ -403,6 +411,7 @@ private:
 	/** Opens all the hubs of a favorite group. */
 	void connectGroup(const QString& group);
 	void setToolbarSize(int size);
+	void setToolbarIcons(int size);
 	/** The menu bar goes after a temporary show, once its menus are left. */
 	void hideTemporaryMenu();
 	QString settingsPath() const;
@@ -418,6 +427,8 @@ private:
 	QStackedWidget* centralStack = nullptr;
 	/** The time (milliseconds since the epoch) of the last key or mouse use, and whether the away mode is on because of the lack of it. */
 	qint64 lastInputAt = 0;
+	/** The self-test says when that was. */
+	bool lastInputPretended = false;
 	bool awayIdle = false;
 	void checkIdle();
 	LockPanel* lockWidget = nullptr;
@@ -480,6 +491,8 @@ private:
 	bool geoAuto = true;
 	void checkGeoUpdate();
 	Tray* tray = nullptr;
+	/** The previews of the tabs in the taskbar of Windows; null elsewhere, and with the setting off. */
+	Taskbar* taskbar = nullptr;
 	SessionLock* sessionLock = nullptr;
 	SessionEnd* sessionEnd = nullptr;
 	/** The away mode was raised for a locked screen and is not lowered yet. */

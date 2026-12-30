@@ -19,6 +19,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <vector>
+
 class QLocalServer;
 
 namespace nox {
@@ -30,9 +32,11 @@ public:
 	explicit SingleInstance(QObject* parent = nullptr);
 	~SingleInstance() override;
 
+#ifndef _WIN32
 	/** The name of the local socket of the copy that uses a profile folder: the same folder gives the same name,
 	whatever way it is written. */
 	static QString serverName(const QString& profileFolder);
+#endif
 	/** Hands the links (the arguments of the command line that are links) and the hubs to open (--connect) over to the
 	copy that uses the profile folder; true when there is one and it took them. */
 	static bool handOver(const QString& profileFolder, const QStringList& links, const QStringList& hubs, int timeoutMilliseconds = 3000);
@@ -40,8 +44,10 @@ public:
 	/** Starts listening for the copies that start later; the caller has the profile (its lock), so what an earlier
 	copy left behind is replaced. False when it cannot (the program works, but does not take links of other copies). */
 	bool listen(const QString& profileFolder);
+#ifndef _WIN32
 	/** The file of the socket, empty while there is none. */
 	QString socketPath() const;
+#endif
 
 Q_SIGNALS:
 	/** Another copy was started with these links and hubs to open (it may have none: it was started to bring this one up).
@@ -49,9 +55,17 @@ Q_SIGNALS:
 	void received(const QStringList& links, const QStringList& hubs, const QString& token);
 
 private:
+#ifdef _WIN32
+	// The way of the program of win32/, so that the two know each other: a copy asks all windows for the one that uses the profile
+	// folder, by the number the folder has, and sends it a message (win/SingleInstance.cpp).
+	bool take(int kind, const QByteArray& data);
+
+	std::vector<unsigned long> numbers;
+#else
 	void accept();
 
 	QLocalServer* server = nullptr;
+#endif
 };
 
 } // namespace nox

@@ -9,7 +9,8 @@
 
 // Text that came from outside - a hub, another user, a link, a file - where Qt guesses what it is given: a tool tip, a label or a
 // message box takes a text with something like a tag in it for HTML, and opens the files on this computer that it names as images.
-// (The chat does not guess: it makes its own HTML. A label is told with setTextFormat(Qt::PlainText).)
+// (The chat does not guess: it makes its own HTML.) On Windows such an image can also be on another computer (\\server\share), which then
+// gets the name and the hashed password of the user.
 
 #pragma once
 
@@ -20,8 +21,9 @@ namespace nox {
 /** The text for a tool tip that shows it as it is, whatever is in it; a line that is too long for one is broken. */
 QString plain(const QString& text);
 
-/** From now on, in the whole program: a message box shows its text as it is, and so does the tool tip of a cell of a list. That
- * is what the list says of the cell or, when it says nothing, the text of the cell, when there is no room for all of it. */
+/** From now on, in the whole program: a message box shows its text as it is, and so does a label, unless it was told that its text is HTML
+ * (setTextFormat), and the tool tip of a cell of a list. That is what the list says of the cell or, when it says nothing, the text of the
+ * cell, when there is no room for all of it. */
 void watchTexts();
 
 } // namespace nox

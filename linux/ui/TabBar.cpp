@@ -328,6 +328,16 @@ int NoxTabWidget::previousTab() const {
 	return -1;
 }
 
+void NoxTabWidget::tabInserted(int index) {
+	QTabWidget::tabInserted(index);
+	Q_EMIT pagesChanged();
+}
+
+void NoxTabWidget::tabRemoved(int index) {
+	QTabWidget::tabRemoved(index);
+	Q_EMIT pagesChanged();
+}
+
 void NoxTabWidget::toggleActive() {
 	const int tab = previousTab();
 	if(tab >= 0) {

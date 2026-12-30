@@ -128,6 +128,9 @@ void addUserCommands(QMenu* menu, int context, const QStringList& hubs, QWidget*
 	menu->addSeparator();
 	// Commands of a hub may only make or use menus after the window's own items.
 	const int own = menu->actions().size();
+	// A hub can have thousands of commands, each in menus of its own. Making them would hold up the click for many seconds.
+	constexpr int maxMenus = 500;
+	int menus = 0;
 	const auto memory = memoryOf(parent);
 	QMenu* current = menu;
 	for(const auto& command: commands) {
@@ -166,7 +169,13 @@ void addUserCommands(QMenu* menu, int context, const QStringList& hubs, QWidget*
 						break;
 					}
 				}
-				current = next ? next : current->addMenu(name);
+				if(!next) {
+					if(++menus > maxMenus) {
+						break;
+					}
+					next = current->addMenu(name);
+				}
+				current = next;
 			}
 		}
 	}

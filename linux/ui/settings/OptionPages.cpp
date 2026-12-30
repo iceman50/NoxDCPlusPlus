@@ -53,7 +53,9 @@ const SettingsPage::ListItem AppearancePage::listItems[] = {
 	{ SettingsManager::FAV_SHOW_JOINS, QT_TR_NOOP("Only show joins / parts for favorite users"), "IDH_SETTINGS_APPEARANCE_FAV_SHOW_JOINS", nullptr, nullptr },
 	{ SettingsManager::SORT_FAVUSERS_FIRST, QT_TR_NOOP("Sort favorite users first"), "IDH_SETTINGS_APPEARANCE_SORT_FAVUSERS_FIRST", nullptr, nullptr },
 	{ SettingsManager::GET_USER_COUNTRY, QT_TR_NOOP("Guess user country from IP"), "IDH_SETTINGS_APPEARANCE_GET_USER_COUNTRY", nullptr, nullptr },
-	// (the Windows page also has the previews of the windows in the taskbar here)
+#ifdef Q_OS_WIN
+	{ SettingsManager::ENABLE_TASKBAR_PREVIEW, QT_TR_NOOP("Enable window previews in the taskbar (requires restart)"), "IDH_SETTINGS_APPEARANCE_TASKBAR_PREVIEW", nullptr, nullptr },
+#endif
 	{ 0, nullptr, nullptr, nullptr, nullptr }
 };
 

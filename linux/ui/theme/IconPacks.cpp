@@ -20,10 +20,10 @@
 
 #include "Convert.h"
 #include "DataFolder.h"
+#include "PictureReader.h"
 
 #include <QDir>
 #include <QHash>
-#include <QImageReader>
 #include <QPixmap>
 
 #include <algorithm>
@@ -307,14 +307,17 @@ int IconPacks::generation() {
 }
 
 QIcon IconPacks::fromFile(const QString& path) {
-	// An .ico file holds the icon in several sizes; the icon takes each of them as a size of its own.
+	// An .ico file holds the icon in several sizes; the icon takes each of them as a size of its own. (All of a real one together have half as many
+	// pixels as this allows.)
 	QIcon icon;
-	QImageReader reader(path);
-	for(int i = 0, count = reader.imageCount(); i < count; ++i) {
-		reader.jumpToImage(i);
-		const auto image = reader.read();
-		if(!image.isNull()) {
+	PictureReader reader(path, PictureReader::ICON);
+	qint64 room = 4 * 256 * 256;
+	for(int i = 0; i < reader.count(); ++i) {
+		const auto image = reader.read(i);
+		const auto pixels = static_cast<qint64>(image.width()) * image.height();
+		if(!image.isNull() && pixels <= room) {
 			icon.addPixmap(QPixmap::fromImage(image));
+			room -= pixels;
 		}
 	}
 	return icon;

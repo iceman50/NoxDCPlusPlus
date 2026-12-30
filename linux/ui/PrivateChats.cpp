@@ -12,6 +12,7 @@
 #include "Core.h"
 #include "ChatConvert.h"
 #include "Convert.h"
+#include "WorkQueue.h"
 
 #include <algorithm>
 #include <map>
@@ -111,7 +112,8 @@ private:
 	/** The window of this user, if there is one, has to look at the user and the channel again. */
 	void changed(const UserPtr& user) {
 		if(user && isOpen(user)) {
-			QMetaObject::invokeMethod(owner, [owner = owner, cid = qs(user->getCID().toBase32())] { Q_EMIT owner->peerChanged(cid); }, Qt::QueuedConnection);
+			const auto cid = user->getCID().toBase32();
+			owner->queue->addLast(cid, [owner = owner, cid = qs(cid)] { Q_EMIT owner->peerChanged(cid); });
 		}
 	}
 
@@ -134,11 +136,11 @@ private:
 		if(event.cid.isEmpty()) {
 			return;
 		}
-		QMetaObject::invokeMethod(owner, [owner = owner, event] {
+		owner->queue->addLine(ss(event.cid), static_cast<size_t>(event.line.text.size() + event.line.markup.size()), [owner = owner, event] {
 			auto complete = event;
 			PrivateChats::complete(complete);
 			Q_EMIT owner->direct(complete);
-		}, Qt::QueuedConnection);
+		});
 	}
 
 	void on(PMConnection, const HintedUser& user, const string& token) noexcept override {
@@ -156,7 +158,7 @@ private:
 		}
 		const auto cid = qs(user.user->getCID().toBase32());
 		const auto tell = [this, cid](PeerEvent event) {
-			QMetaObject::invokeMethod(owner, [owner = owner, cid, event] { Q_EMIT owner->peerEvent(cid, event); }, Qt::QueuedConnection);
+			owner->queue->addLine(ss(cid), 0, [owner = owner, cid, event] { Q_EMIT owner->peerEvent(cid, event); });
 		};
 		string value;
 		if(command.hasFlag("SN", 0)) {
@@ -178,7 +180,7 @@ private:
 			return;
 		}
 		const auto cid = qs(item->getUser().user->getCID().toBase32()), token = qs(item->getToken()), reason = qs(error);
-		QMetaObject::invokeMethod(owner, [owner = owner, cid, token, reason] { Q_EMIT owner->directFailed(cid, token, reason); }, Qt::QueuedConnection);
+		owner->queue->add([owner = owner, cid, token, reason] { Q_EMIT owner->directFailed(cid, token, reason); });
 	}
 
 	void on(ConnectionManagerListener::Removed, ConnectionQueueItem* item) noexcept override {
@@ -194,7 +196,7 @@ private:
 			}
 		}
 		const auto id = qs(cid), reason = qs(item->getLastError());
-		QMetaObject::invokeMethod(owner, [owner = owner, id, reason] { Q_EMIT owner->directClosed(id, reason); }, Qt::QueuedConnection);
+		owner->queue->add([owner = owner, id, reason] { Q_EMIT owner->directClosed(id, reason); });
 	}
 
 	PrivateChats* owner;
@@ -208,7 +210,8 @@ private:
 	std::map<string, string> tokens, hubs;
 };
 
-PrivateChats::PrivateChats(QObject* parent) : QObject(parent), listener(std::make_unique<Listener>(this)) {
+PrivateChats::PrivateChats(QObject* parent) : QObject(parent), queue(new WorkQueue(this)), listener(std::make_unique<Listener>(this)) {
+	connect(queue, &WorkQueue::linesLeftOut, this, &PrivateChats::messagesLeftOut);
 	auto* manager = PrivateChatManager::getInstance();
 	manager->setAcceptConnectionF([listener = listener.get()](const UserPtr& user) { return listener->accepts(user); });
 	manager->addListener(listener.get());

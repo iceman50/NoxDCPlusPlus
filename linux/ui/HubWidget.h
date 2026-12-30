@@ -43,6 +43,7 @@ class PageHeader;
 class StatusCell;
 class StatusRow;
 class UserModel;
+class WorkQueue;
 
 class HubWidget : public QWidget {
 	Q_OBJECT
@@ -242,6 +243,8 @@ private:
 	StatusCell* sharedCell;
 	StatusCell* averageCell;
 	QTimer* statusTimer;
+	/** The lines about users who came and went that there was no time for yet. */
+	WorkQueue* comings;
 	/** The hub has asked for the password and has no answer yet. */
 	bool waitingForPassword = false;
 	QPushButton* bbsBox = nullptr;

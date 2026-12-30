@@ -44,7 +44,7 @@ void UserModel::apply(const QVector<UserOp>& operations) {
 		for(const auto& row: fresh) {
 			byId.insert(row.cid, static_cast<int>(rows.size()));
 			if(!row.hidden) {
-				total += row.shared;
+				total += static_cast<quint64>(row.shared);
 				++visible;
 			}
 			rows.push_back(row);
@@ -137,11 +137,11 @@ void UserModel::upsert(const UserRow& row) {
 		return;
 	}
 	if(!rows[at].hidden) {
-		total -= rows[at].shared;
+		total -= static_cast<quint64>(rows[at].shared);
 		--visible;
 	}
 	if(!row.hidden) {
-		total += row.shared;
+		total += static_cast<quint64>(row.shared);
 		++visible;
 	}
 	rows[at] = row;
@@ -169,7 +169,7 @@ void UserModel::remove(const QSet<QString>& cids) {
 		beginRemoveRows(QModelIndex(), first, last);
 		for(int at = first; at <= last; ++at) {
 			if(!rows[at].hidden) {
-				total -= rows[at].shared;
+				total -= static_cast<quint64>(rows[at].shared);
 				--visible;
 			}
 			byId.remove(rows[at].cid);

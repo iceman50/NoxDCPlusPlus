@@ -568,6 +568,12 @@ int main(int argc, char** argv) {
 		std::fprintf(stderr, "noxdcppd: warning: web-resources/ was not found (see --resources); the API works, the browser UI does not\n");
 	}
 
+	string reason;
+	if(const auto file = findUnreadable(reason); !file.empty()) {
+		std::fprintf(stderr, "noxdcppd: %s cannot be opened: %s\n", file.c_str(), reason.c_str());
+		return 2;
+	}
+
 	ConsoleLog console(options.verbose);
 	const int started = run(options, configDir, console);
 	if(started != 0) {

@@ -16,7 +16,7 @@
 #include "CoreHost.h"
 #include "CrashLog.h"
 #include "DesktopIntegration.h"
-#include "DesktopNotifier.h"
+#include "FileDialogs.h"
 #include "GeoIpUpdate.h"
 #include "Limiter.h"
 #include "LockPanel.h"
@@ -25,7 +25,9 @@
 #include "MainToolBar.h"
 #include "MenuTitle.h"
 #include "Notifications.h"
+#include "Paths.h"
 #include "PlainText.h"
+#include "Platform.h"
 #include "SessionEnd.h"
 #include "SessionLock.h"
 #include "Tray.h"
@@ -72,6 +74,9 @@
 #include "UserActions.h"
 #include "UserModel.h"
 #include "WhatsThis.h"
+#ifdef Q_OS_WIN
+#include "win/Taskbar.h"
+#endif
 
 #include <algorithm>
 #include <limits>
@@ -82,6 +87,7 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QCryptographicHash>
 #include <QFileInfo>
 #include <QKeyEvent>
 #include <QGuiApplication>
@@ -90,10 +96,8 @@
 #include <QStackedWidget>
 #include <QShowEvent>
 #include <QWindow>
-#include <QDBusConnection>
 #include <QDateTime>
 #include <QDesktopServices>
-#include <QFileDialog>
 #include <QDockWidget>
 #include <QInputDialog>
 #include <QLabel>
@@ -233,6 +237,11 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	connect(chats.get(), &PrivateChats::directClosed, this, [this](const QString& cid, const QString& reason) {
 		if(auto* chat = privateTab(cid)) {
 			chat->directClosed(reason);
+		}
+	});
+	connect(chats.get(), &PrivateChats::messagesLeftOut, this, [this](const QString& cid, quint64 count) {
+		if(auto* chat = privateTab(cid)) {
+			chat->note(ChatLine::Error, tr("%1 lines are left out here: they came faster than they can be shown").arg(count));
 		}
 	});
 	connect(chats.get(), &PrivateChats::peerChanged, this, [this](const QString& cid) {
@@ -414,11 +423,12 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	setSaveTimer();
 
 	initTray();
+	initTaskbar();
 	initToolbar();
 
 	sessionLock = new SessionLock(this);
 	connect(sessionLock, &SessionLock::lockedChanged, this, &MainWindow::computerLocked);
-	sessionLock->start(QDBusConnection::sessionBus());
+	sessionLock->start();
 	// The session manager of an X11 desktop asks for this at the end of the session, but also at other times (when the program starts),
 	// so nothing is stopped for it. When the session does end, it tells Qt to quit (see eventFilter).
 	connect(qApp, &QGuiApplication::commitDataRequest, this, [this] {
@@ -449,7 +459,7 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 
 	QSettings settings(settingsPath(), QSettings::IniFormat);
 	restorePlace(settings);
-	restoreState(settings.value(QStringLiteral("windowState")).toByteArray());
+	restoreLayout(settings);
 	// The size of the text of the chats (Ctrl and the wheel of the mouse in a chat) is kept for the next start.
 	Appearance::instance().setChatZoom(settings.value(QStringLiteral("chatZoom"), 100).toInt());
 	connect(&Appearance::instance(), &Appearance::chatZoomChanged, this, [this](int percent) {
@@ -714,6 +724,11 @@ void MainWindow::updateTab(QWidget* page) {
 		tabs->setTabToolTip(tab, plain(chat->title() + QLatin1Char('\n') + chat->summary()));
 	}
 	updateRecent(page);
+#ifdef Q_OS_WIN
+	if(taskbar) {
+		taskbar->update();
+	}
+#endif
 	if(tabs->currentWidget() == page) {
 		onCurrentChanged();
 	}
@@ -935,6 +950,9 @@ void MainWindow::showPrivate(HubWidget* source, const PmEvent& event) {
 			return;
 		}
 		opened = true;
+		if(source) {
+			chat->note(ChatLine::Status, tr("Message through hub: %1").arg(source->title()));
+		}
 		// A window that a message opened comes to the front, unless the settings keep new private chats in the background.
 		if(!dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::POPUNDER_PM)) {
 			tabs->setCurrentWidget(chat);
@@ -1172,7 +1190,7 @@ FileListFrame* MainWindow::openPartialList(const QString& cid, const QString& hu
 }
 
 void MainWindow::chooseFileList() {
-	const auto file = QFileDialog::getOpenFileName(this, tr("Open file list..."), qs(dcpp::Util::getListPath()),
+	const auto file = filedialogs::openFile(this, tr("Open file list..."), qs(dcpp::Util::getListPath()),
 		tr("File Lists (*.xml.bz2 *.xml.zst *.xml);;All files (*)"));
 	if(file.isEmpty()) {
 		return;
@@ -1357,10 +1375,7 @@ void MainWindow::openMagnet(const QString& link, const QString& hub) {
 	if(directory.isEmpty()) {
 		directory = qs(dcpp::Util::getPath(dcpp::Util::PATH_DOWNLOADS));
 	}
-	if(!directory.isEmpty() && !directory.endsWith(QLatin1Char('/'))) {
-		directory += QLatin1Char('/');
-	}
-	QString target = directory + qs(metadata.suggestedName());
+	QString target = systemFolder(directory) + qs(metadata.suggestedName());
 	const int stored = settings->get(dcpp::SettingsManager::MAGNET_ACTION);
 	bool ask = settings->get(dcpp::SettingsManager::MAGNET_ASK)
 		|| (stored != dcpp::SettingsManager::MAGNET_AUTO_SEARCH && stored != dcpp::SettingsManager::MAGNET_AUTO_DOWNLOAD)
@@ -1428,7 +1443,7 @@ bool MainWindow::isLink(const QString& argument) {
 QString MainWindow::packageOf(const QString& argument) {
 	const QUrl url(argument);
 	const QFileInfo file(url.isLocalFile() ? url.toLocalFile() : argument);
-	return file.suffix().compare(QLatin1String("dcext2"), Qt::CaseInsensitive) == 0 && file.isFile() ? file.absoluteFilePath() : QString();
+	return file.suffix().compare(QLatin1String("dcext2"), Qt::CaseInsensitive) == 0 && file.isFile() ? systemPath(file.absoluteFilePath()) : QString();
 }
 
 void MainWindow::openLinks(const QStringList& arguments) {
@@ -1495,6 +1510,7 @@ void MainWindow::showPage(QWidget* page) {
 
 void MainWindow::initStatusBar() {
 	// The message cell shows the last message of the log and of the windows; a double click opens the system log file.
+	statusBar()->setAccessibleName(tr("Status bar"));
 	messageCell = new StatusMessage(this);
 	messageCell->setObjectName(QStringLiteral("statusMessage"));
 	connect(messageCell, &StatusMessage::doubleClicked, this, [this] {
@@ -1564,6 +1580,11 @@ void MainWindow::initStatusBar() {
 void MainWindow::updateAwayStatus() {
 	awayCell->setIcon(resIcon(away ? "UserAway" : "User"));
 	awayCell->setToolTip(away ? tr("Status: Away - Double-click to switch to Available") : tr("Status: Available - Double-click to switch to Away"));
+#ifdef Q_OS_WIN
+	if(taskbar) {
+		taskbar->setAway(away);
+	}
+#endif
 }
 
 void MainWindow::slotsMenu(const QPoint& at) {
@@ -1800,7 +1821,8 @@ void MainWindow::updateStatus() {
 }
 
 void MainWindow::setSaveTimer() {
-	const int minutes = dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::SETTINGS_SAVE_INTERVAL);
+	// (A timer counts milliseconds, which are enough for 24 days.)
+	const int minutes = std::min(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::SETTINGS_SAVE_INTERVAL), 24 * 24 * 60);
 	if(minutes > 0) {
 		saveTimer->start(minutes * 60 * 1000);
 	} else {
@@ -2008,12 +2030,12 @@ void MainWindow::importSettings() {
 	if(source.empty()) {
 		source = dcpp::ProfileImport::findDefault();
 	}
-	const auto file = QFileDialog::getOpenFileName(this, tr("Choose the DCPlusPlus.xml of DC++"), source.empty() ? QString() : qs(source.config),
+	const auto file = filedialogs::openFile(this, tr("Choose the DCPlusPlus.xml of DC++"), source.empty() ? QString() : qs(source.config),
 		tr("Settings of DC++") + QStringLiteral(" (DCPlusPlus.xml)"));
 	if(file.isEmpty()) {
 		return;
 	}
-	const auto folder = QFileInfo(file).absolutePath();
+	const auto folder = systemPath(QFileInfo(file).absolutePath());
 	if(requestImport(folder)) {
 		// main() copies them once this run has saved everything and closed, and starts the program again.
 		importFolder = folder;
@@ -2064,6 +2086,7 @@ bool windowParamsOf(QWidget* page, std::string& id, dcpp::WindowParams& params) 
 		params["Title"] = dcpp::WindowParam(ss(chat->title()));
 		params["CID"] = dcpp::WindowParam(ss(chat->cid()), dcpp::WindowParam::FLAG_IDENTIFIES | dcpp::WindowParam::FLAG_CID);
 		params["Hub"] = dcpp::WindowParam(ss(chat->hub()));
+		params["Nick"] = dcpp::WindowParam(ss(chat->nick()));
 		params["LogPath"] = dcpp::WindowParam(ss(PrivateChats::logPath(chat->cid(), chat->nick(), chat->hub())));
 	} else if(auto* list = qobject_cast<FileListFrame*>(page)) {
 		if(!list->isOwn() && list->listPath().isEmpty()) {
@@ -2102,7 +2125,12 @@ QWidget* openFromParams(MainWindow* window, const std::string& id, const dcpp::W
 		const auto cid = param("CID");
 		const auto hub = param("Hub");
 		if(!cid.isEmpty() && params.find("Hub") != params.end()) {
-			return window->openPrivate(cid, hub, PrivateChats::peer(cid, hub).nick);
+			// (A user who is in no hub yet has the name of last time, or else the one the core makes for everybody it does not know.)
+			auto nick = PrivateChats::peer(cid, hub).nick;
+			if(nick.isEmpty()) {
+				nick = param("Nick");
+			}
+			return window->openPrivate(cid, hub, nick.isEmpty() ? qs(dcpp::Util::toString(dcpp::ClientManager::getInstance()->getNicks(dcpp::CID(ss(cid))))) : nick);
 		}
 	} else if(id == FileListFrame::id) {
 		// An own list has no file; the list of a user is read from the file the core saved, when that is still there.
@@ -2313,6 +2341,14 @@ void MainWindow::configureRecent(const QString& id, const QString& title) {
 	windows->setMaxRecentItems(ss(id), static_cast<unsigned>(max));
 }
 
+namespace {
+
+QByteArray checksum(const QByteArray& data) {
+	return QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex().left(16);
+}
+
+}
+
 void MainWindow::saveSettings() {
 	rememberWindows();
 	QSettings settings(settingsPath(), QSettings::IniFormat);
@@ -2327,7 +2363,9 @@ void MainWindow::saveSettings() {
 		settings.remove(QStringLiteral("state"));
 		settings.remove(QStringLiteral("place"));
 	}
-	settings.setValue(QStringLiteral("windowState"), saveState());
+	const auto layout = saveState();
+	settings.setValue(QStringLiteral("layout"), QString::fromLatin1(checksum(layout) + ':' + layout.toHex()));
+	settings.remove(QStringLiteral("windowState"));
 	settings.sync();
 	dcpp::SettingsManager::getInstance()->save();
 }
@@ -2338,12 +2376,29 @@ void MainWindow::restorePlace(const QSettings& settings) {
 	}
 	const auto state = Qt::WindowStates::fromInt(settings.value(QStringLiteral("state")).toInt()) & (Qt::WindowMaximized | Qt::WindowFullScreen);
 	const auto place = settings.value(QStringLiteral("place")).toRect();
-	if(state && place.isValid() && QGuiApplication::screenAt(place.center())) {
+	const auto* screen = QGuiApplication::screenAt(place.center());
+	if(state && place.isValid() && screen && place.width() <= screen->virtualSize().width() && place.height() <= screen->virtualSize().height()) {
 		// (Qt notes the place when the window gets the state.)
 		setWindowState(Qt::WindowNoState);
 		setGeometry(place);
 		setWindowState(state);
 		normalPlace = place;
+	}
+}
+
+/** The places of the toolbars and of the transfers. Qt does not check all of what it reads there: with a wrong byte, some versions end the
+program, which would then happen at each start, and others can go on counting for a long time. So it gets only what is whole. */
+void MainWindow::restoreLayout(const QSettings& settings) {
+	if(!settings.contains(QStringLiteral("layout"))) {
+		// Of a version that saved it without the checksum.
+		restoreState(settings.value(QStringLiteral("windowState")).toByteArray());
+		return;
+	}
+	const auto saved = settings.value(QStringLiteral("layout")).toString().toLatin1();
+	const auto end = saved.indexOf(':');
+	const auto layout = QByteArray::fromHex(saved.mid(end + 1));
+	if(end > 0 && saved.left(end) == checksum(layout)) {
+		restoreState(layout);
 	}
 }
 
@@ -2357,11 +2412,7 @@ void MainWindow::watchSessionEnd() {
 	sessionEnd = new SessionEnd(this);
 	connect(sessionEnd, &SessionEnd::ending, this, &MainWindow::sessionEnds);
 	connect(sessionEnd, &SessionEnd::ended, this, &MainWindow::closeNow);
-	// (With a session manager of X11 Qt has registered the program already.)
-	if(desktop::onWayland() || qEnvironmentVariableIsEmpty("SESSION_MANAGER")) {
-		sessionEnd->watchSession(QDBusConnection::sessionBus());
-	}
-	sessionEnd->watchComputer(QDBusConnection::systemBus());
+	sessionEnd->start();
 }
 
 void MainWindow::sessionEnds() {
@@ -2456,8 +2507,7 @@ void MainWindow::initToolbar() {
 	auto* settings = dcpp::SettingsManager::getInstance();
 	toolbar = new MainToolBar(this);
 	addToolBar(Qt::TopToolBarArea, toolbar);
-	const int size = settings->get(dcpp::SettingsManager::TOOLBAR_SIZE);
-	toolbar->setIconSize(QSize(size, size));
+	setToolbarIcons(settings->get(dcpp::SettingsManager::TOOLBAR_SIZE));
 
 	// The buttons of the Windows program, as far as the windows they open exist here; each has the id that program gives it
 	// (the layout is saved with them).
@@ -2531,6 +2581,7 @@ void MainWindow::initThemeSelector() {
 	// In the Windows program the picker is a band of the toolbar's rebar, without a grip: a second toolbar on the same line.
 	themeBar = new QToolBar(this);
 	themeBar->setObjectName(QStringLiteral("themeBar"));
+	themeBar->setAccessibleName(tr("Theme"));
 	themeBar->setMovable(false);
 	themeBar->setFloatable(false);
 	themeBar->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -2645,6 +2696,11 @@ QMenu* MainWindow::createToolbarMenu() {
 
 void MainWindow::setToolbarSize(int size) {
 	dcpp::SettingsManager::getInstance()->set(dcpp::SettingsManager::TOOLBAR_SIZE, size);
+	setToolbarIcons(size);
+}
+
+void MainWindow::setToolbarIcons(int size) {
+	size = std::clamp(size, 8, 128);
 	toolbar->setIconSize(QSize(size, size));
 }
 
@@ -2761,11 +2817,14 @@ void MainWindow::keyReleaseEvent(QKeyEvent* event) {
 }
 
 qint64 MainWindow::idleMilliseconds() const {
-	return QDateTime::currentMSecsSinceEpoch() - lastInputAt;
+	const auto here = QDateTime::currentMSecsSinceEpoch() - lastInputAt;
+	const auto computer = lastInputPretended ? -1 : platform::unusedFor();
+	return computer < 0 ? here : std::min(here, computer);
 }
 
 void MainWindow::setLastInputAgo(qint64 milliseconds) {
 	lastInputAt = QDateTime::currentMSecsSinceEpoch() - milliseconds;
+	lastInputPretended = true;
 }
 
 void MainWindow::checkIdle() {
@@ -2889,6 +2948,63 @@ void MainWindow::computerLocked(bool locked) {
 		awayForLock = false;
 		dcpp::Util::decAway();
 	}
+}
+
+void MainWindow::initTaskbar() {
+#ifdef Q_OS_WIN
+	if(!dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::ENABLE_TASKBAR_PREVIEW)) {
+		return;
+	}
+	taskbar = new Taskbar(this, tabs);
+	connect(static_cast<NoxTabWidget*>(tabs), &NoxTabWidget::pagesChanged, taskbar, &Taskbar::update);
+	connect(taskbar, &Taskbar::activated, this, [this](QWidget* page) {
+		if(auto* dialog = QApplication::activeModalWidget()) {
+			// It has to be answered first.
+			dialog->activateWindow();
+			return;
+		}
+		if(!locked) {
+			tabs->setCurrentWidget(page);
+		}
+		restoreFromTray();
+	});
+	connect(taskbar, &Taskbar::closeRequested, this, [this](QWidget* page) {
+		if(locked || QApplication::activeModalWidget()) {
+			return;
+		}
+		if(isMinimized() && qobject_cast<HubWidget*>(page) && dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::CONFIRM_HUB_CLOSING)) {
+			// The question is shown with the window.
+			restoreFromTray();
+		}
+		closeTab(tabs->indexOf(page));
+	});
+#endif
+}
+
+#ifdef Q_OS_WIN
+bool MainWindow::nativeEvent(const QByteArray& type, void* message, qintptr* result) {
+	const auto* const said = static_cast<const MSG*>(message);
+	if(said->message == WM_SYSCOMMAND && (said->wParam & 0xFFF0) == SC_MINIMIZE) {
+		// Locked before Windows minimizes the window: the picture it keeps of it is one of the panel then, not of the chat that was open.
+		if(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::LOCK_ON_MINIMIZE)) {
+			lock();
+		}
+	} else if(taskbar && said->message == Taskbar::buttonMessage()) {
+		taskbar->buttonCreated();
+	}
+	return QMainWindow::nativeEvent(type, message, result);
+}
+#endif
+
+bool MainWindow::event(QEvent* event) {
+	if(event->type() == QEvent::WinIdChange) {
+		if(locked) {
+			// (The program was locked before it had a window.)
+			platform::hideContents(this, true);
+		}
+		PluginUiQt::nativeWindowChanged();
+	}
+	return QMainWindow::event(event);
 }
 
 void MainWindow::countMinimized(bool now) {
@@ -3045,9 +3161,7 @@ void MainWindow::showBalloon(const QString& title, const QString& text, const st
 			setStatusText(heading + QStringLiteral(": ") + shown);
 		}
 	};
-	if(auto* desktopNotifier = notifications::desktop()) {
-		desktopNotifier->show(heading, shown, resIcon(icon), open, otherwise);
-	} else {
+	if(!notifications::showOnDesktop(heading, shown, resIcon(icon), open, otherwise)) {
 		otherwise();
 	}
 }

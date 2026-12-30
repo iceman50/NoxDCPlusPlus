@@ -12,6 +12,7 @@
 #include "SettingsPage.h"
 
 class QCheckBox;
+class QLabel;
 class QPlainTextEdit;
 class QPushButton;
 
@@ -29,6 +30,7 @@ public:
 private Q_SLOTS:
 	void handleEdit();
 	void updateAuto();
+	void updateFirewall();
 
 private:
 	void addLogLine(const QString& text);
@@ -39,6 +41,9 @@ private:
 	QPushButton* detectNow;
 	QPlainTextEdit* log;
 	QPushButton* edit;
+	/** What Windows Firewall does (there is none to tell of elsewhere). */
+	QLabel* firewall;
+	QPushButton* allowFirewall;
 };
 
 }

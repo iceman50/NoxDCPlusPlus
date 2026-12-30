@@ -20,13 +20,13 @@
 
 #include "Convert.h"
 #include "EmoticonPackDialog.h"
+#include "FileDialogs.h"
 #include "LiveSettings.h"
 #include "settings/SettingsPage.h"
 #include "theme/EmoticonImages.h"
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -312,7 +312,7 @@ void EmoticonsTab::editSelectedPackage() {
 void EmoticonsTab::browse() {
 	const auto current = selectedPackagePath();
 	const auto folder = current.isEmpty() ? qs(EmoticonManager::getDirectory()) : QFileInfo(current).absolutePath();
-	const auto path = QFileDialog::getOpenFileName(this, tr("Browse"), folder, tr("NoxDC++ emoticon packages (*.dcemo);;All files (*)"));
+	const auto path = filedialogs::openFile(this, tr("Browse"), folder, tr("NoxDC++ emoticon packages (*.dcemo);;All files (*)"));
 	if(!path.isEmpty()) {
 		selectPackage(path);
 		applyPackage();
@@ -324,7 +324,7 @@ void EmoticonsTab::buildPackage() {
 }
 
 void EmoticonsTab::importXml() {
-	const auto source = QFileDialog::getOpenFileName(this, tr("Import XML"), QString(), tr("XML emoticon packages (*.xml);;All files (*)"));
+	const auto source = filedialogs::openFile(this, tr("Import XML"), QString(), tr("XML emoticon packages (*.xml);;All files (*)"));
 	if(!source.isEmpty()) {
 		runPackageDialog(source, QString());
 	}

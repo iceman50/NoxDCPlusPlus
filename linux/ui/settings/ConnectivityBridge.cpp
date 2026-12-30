@@ -17,6 +17,7 @@
 #include <dcpp/util/Util.h>
 
 #include <QMetaObject>
+#include <QWidget>
 
 using namespace dcpp;
 
@@ -51,6 +52,10 @@ private:
 	void on(SettingChanged) noexcept override {
 		auto target = owner;
 		QMetaObject::invokeMethod(target, [target] { Q_EMIT target->settingChanged(); }, Qt::QueuedConnection);
+	}
+	void on(FirewallChanged) noexcept override {
+		auto target = owner;
+		QMetaObject::invokeMethod(target, [target] { Q_EMIT target->firewallChanged(); }, Qt::QueuedConnection);
 	}
 };
 
@@ -99,6 +104,39 @@ QList<ConnectivityBridge::Address> ConnectivityBridge::addresses(bool v6) {
 		result.push_back({ QString::fromStdString(info.adapterName), QString::fromStdString(info.ip) });
 	}
 	return result;
+}
+
+ConnectivityBridge::Firewall ConnectivityBridge::firewall() {
+	const auto state = ConnectivityManager::getInstance()->getFirewall();
+	Firewall result;
+	switch(state.state) {
+	case ConnectivityManager::FirewallState::NOT_CHECKED:
+		result.text = tr("Windows Firewall will be checked once the connectivity settings are applied.");
+		break;
+	case ConnectivityManager::FirewallState::NOT_NEEDED:
+		result.text = tr("NoxDC++ is not in active mode, so other users don't connect to it and Windows Firewall doesn't matter.");
+		break;
+	case ConnectivityManager::FirewallState::CHECKING:
+		result.text = state.fixing ? tr("Allowing NoxDC++ in Windows Firewall...") : tr("Checking Windows Firewall...");
+		break;
+	case ConnectivityManager::FirewallState::CHECKED:
+		result.text = QString::fromStdString(WindowsFirewall::describe(state.verdict));
+		if(state.verdict.canFix) {
+			result.text += QLatin1Char(' ')
+				+ tr("Press the button below to allow NoxDC++ on private and domain networks; Windows asks for administrator permission.");
+		}
+		result.canAllow = state.verdict.canFix && !state.fixing;
+		break;
+	}
+	return result;
+}
+
+void ConnectivityBridge::checkFirewall() {
+	ConnectivityManager::getInstance()->checkFirewall();
+}
+
+void ConnectivityBridge::allowInFirewall(const QWidget* window) {
+	ConnectivityManager::getInstance()->allowInFirewall(reinterpret_cast<void*>(window->window()->winId()));
 }
 
 }

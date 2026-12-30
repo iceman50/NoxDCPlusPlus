@@ -26,6 +26,7 @@
 #include "UserActions.h"
 #include "UserMenu.h"
 #include "UserStyle.h"
+#include "WorkQueue.h"
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
 
@@ -440,10 +441,10 @@ public:
 
 private:
 	void add(const dcpp::UserPtr& user) {
-		QMetaObject::invokeMethod(owner, [owner = owner, user] { owner->addUser(user); }, Qt::QueuedConnection);
+		owner->queue->addLast('+' + user->getCID().toBase32(), [owner = owner, user] { owner->addUser(user); });
 	}
 	void update(const dcpp::UserPtr& user) {
-		QMetaObject::invokeMethod(owner, [owner = owner, user] { owner->updateUser(user); }, Qt::QueuedConnection);
+		owner->queue->addLast(user->getCID().toBase32(), [owner = owner, user] { owner->updateUser(user); });
 	}
 
 	void on(dcpp::FavoriteManagerListener::UserAdded, const dcpp::FavoriteUser& user) noexcept override { add(const_cast<dcpp::FavoriteUser&>(user).getUser()); }
@@ -625,6 +626,7 @@ UsersFrame::UsersFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 			}
 		}
 	}
+	queue = new WorkQueue(this);
 	listener = std::make_unique<Listener>(this);
 	updateList();
 

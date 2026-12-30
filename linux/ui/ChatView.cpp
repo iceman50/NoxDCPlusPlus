@@ -11,6 +11,7 @@
 #include "ChatView.h"
 
 #include "ChatMarkup.h"
+#include "ChatPictures.h"
 #include "Convert.h"
 #include "LinkActions.h"
 #include "settings/Dialogs.h"
@@ -20,6 +21,8 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
+#include <vector>
 
 #include <QClipboard>
 #include <QContextMenuEvent>
@@ -28,6 +31,7 @@
 #include <QAbstractTextDocumentLayout>
 #include <QGuiApplication>
 #include <QMenu>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QKeyEvent>
 #include <QRegularExpression>
@@ -39,6 +43,7 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QTextDocumentFragment>
 
 #include <dcpp/core/io/xml/SimpleXML.h>
 #include <dcpp/message/ChatMessage.h>
@@ -52,6 +57,19 @@ namespace nox {
 namespace {
 
 constexpr int maxChatLines = 5000;
+/** The characters of a chat, and of the markup that draws it again, whatever its lines are: a character takes some 40 bytes once it has its
+place in the window. */
+constexpr int maxChatCharacters = 1024 * 1024;
+constexpr size_t maxChatMarkup = 4 * static_cast<size_t>(maxChatCharacters);
+/** The tags in the markup: there are about two for each piece with a look of its own (a name, a link), and to lay out a piece takes its
+time. An ordinary line has some ten of them. */
+constexpr size_t maxChatTags = 16 * static_cast<size_t>(maxChatLines);
+/** The paragraphs, with the cells of tables, of which one message can have thousands: it does not take the place of the others at once. */
+constexpr int maxChatBlocks = 2 * maxChatLines;
+/** How many looks (of links, for the most part) of lines that are gone a chat keeps before it is drawn anew. */
+constexpr qsizetype maxGoneFormats = 5000;
+/** What is shown of one line. Only somebody who wants to do harm writes a longer one, and to find its line breaks would take the window seconds. */
+constexpr qsizetype maxLineCharacters = 32 * 1024;
 
 QString linkedText(const QString& text) {
 	static const QRegularExpression address(
@@ -79,9 +97,8 @@ QString linkedText(const QString& text) {
 
 } // namespace
 
-ChatView::ChatView(QWidget* parent) : QTextBrowser(parent), maxLines(maxChatLines) {
+ChatView::ChatView(QWidget* parent) : QTextBrowser(parent), maxLines(maxChatLines), formatLimit(maxGoneFormats) {
 	setOpenLinks(false);
-	document()->setMaximumBlockCount(maxChatLines);
 	setUndoRedoEnabled(false);
 	// What was said is drawn again when the look of the chat changes: the colors and fonts are part of what was drawn.
 	connect(&Appearance::instance(), &Appearance::changed, this, &ChatView::redraw);
@@ -228,10 +245,9 @@ MarkupOptions ChatView::markupOptions() const {
 	options.zoom = Appearance::instance().chatZoom();
 	options.text = palette().color(QPalette::Text);
 	options.background = palette().color(QPalette::Base);
-	options.hubUrl = ss(hub);
 	options.links = dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::CLICKABLE_CHAT_LINKS);
 	// The icons of the program (the system log's levels) are its own, not the icon pack's: the Windows program draws them from its
-	// resources, so a log line has the same icon whatever the pack. A window may offer what else it shows.
+	// resources, so a log line has the same icon whatever the pack.
 	options.icon = [](const std::string& name, int size) {
 		return programIcon(name.c_str()).pixmap(size, size).toImage();
 	};
@@ -239,35 +255,94 @@ MarkupOptions ChatView::markupOptions() const {
 	options.emoticon = [](const std::string& name, int size) {
 		return emoticonImage(name, size, dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::EMOTICON_BIT_DEPTH));
 	};
-	if(imageSource) {
-		if(imageSource->emoticon) options.emoticon = imageSource->emoticon;
-		if(imageSource->icon) options.icon = imageSource->icon;
-		options.media = imageSource->media;
-	}
+	// A picture whose file is on this computer is in the line itself; others are links.
+	options.media = [this](const std::string& uri) {
+		const auto where = route ? route() : Route();
+		return chatPicture(uri, ss(where.hub), where.cid.isEmpty() ? dcpp::CID() : dcpp::CID(ss(where.cid)));
+	};
 	return options;
 }
 
 void ChatView::appendLine(const std::string& markup) {
-	history.push_back(markup);
-	while(static_cast<int>(history.size()) > maxLines) {
-		history.pop_front();
-	}
 	auto* bar = verticalScrollBar();
 	const bool atEnd = bar->value() >= bar->maximum() - 4;
-	paint(markup);
+	const int position = bar->value();
+	shown.push_back({ markup, { markup.size(), static_cast<size_t>(std::count(markup.begin(), markup.end(), '<')) } });
+	paint(shown.back());
+	const auto& extent = shown.back().extent;
+	total.markup += extent.markup;
+	total.tags += extent.tags;
+	total.characters += extent.characters;
+	total.blocks += extent.blocks;
+	// (Who reads further up has the same lines in view when the oldest ones go.)
+	const int gone = trim();
 	if(atEnd) {
 		bar->setValue(bar->maximum());
+	} else if(gone > 0) {
+		bar->setValue(position - gone);
+	}
+	// The document keeps every look that a piece of its text has had, also when the text is long gone, and each link is one: a chat that
+	// is open for weeks would grow and grow. It is drawn anew before that (while something is selected in it, only when it is high time).
+	const int patience = textCursor().hasSelection() ? 8 : 1;
+	if(document()->allFormats().size() > patience * formatLimit && !redrawTimer->isActive()) {
+		redrawTimer->start();
 	}
 }
 
-void ChatView::paint(const std::string& markup) {
-	QTextCursor cursor(document());
+void ChatView::paint(Line& line) {
+	auto* text = document();
+	const auto blank = [text] { return text->blockCount() == 1 && text->characterCount() == 1; };
+	QTextCursor cursor(text);
 	cursor.movePosition(QTextCursor::End);
-	if(document()->blockCount() > 1 || !document()->firstBlock().text().isEmpty()) {
+	// (In one piece, so that the chat is laid out once for it.)
+	cursor.beginEditBlock();
+	int characters = 0, blocks = 0;
+	if(!blank()) {
+		characters = text->characterCount();
+		blocks = text->blockCount();
 		// A new block that has nothing of the format of the last one (its alignment, a table's cell).
 		cursor.insertBlock(QTextBlockFormat(), QTextCharFormat());
 	}
-	insertMarkup(cursor, markup, markupOptions());
+	insertMarkup(cursor, line.markup, markupOptions());
+	// (Where nothing is to be seen of the first line the next one takes its place.)
+	line.extent.characters = blank() ? 0 : text->characterCount() - characters;
+	line.extent.blocks = blank() ? 0 : text->blockCount() - blocks;
+	cursor.endEditBlock();
+}
+
+int ChatView::trim() {
+	// The oldest lines go, each of them as a whole, and the last one always stays. (The limit that a document can have by itself is one of
+	// blocks: when it lies inside a table all of the table goes, and what comes after it, too.)
+	const auto over = [this](int percent) {
+		const auto more = [percent](auto have, auto limit) { return static_cast<double>(have) * 100 > static_cast<double>(limit) * percent; };
+		return more(shown.size(), maxLines) || more(total.markup, maxChatMarkup) || more(total.tags, maxChatTags) || more(total.characters, maxChatCharacters) ||
+			more(total.blocks, maxChatBlocks);
+	};
+	if(!over(100)) {
+		return 0;
+	}
+	// (What stays moves up, and the document looks at each piece of it for that: a long chat makes room for some more lines at once.)
+	const int percent = maxLines < 1000 ? 100 : 98;
+	int characters = 0;
+	while(shown.size() > 1 && over(percent)) {
+		const auto& oldest = shown.front().extent;
+		total.markup -= oldest.markup;
+		total.tags -= oldest.tags;
+		total.characters -= oldest.characters;
+		total.blocks -= oldest.blocks;
+		characters += oldest.characters;
+		shown.pop_front();
+	}
+	if(characters == 0) {
+		return 0;
+	}
+	auto* layout = document()->documentLayout();
+	const auto top = [this, layout](int at) { return static_cast<int>(layout->blockBoundingRect(document()->findBlock(at)).top()); };
+	const int before = top(characters);
+	QTextCursor cursor(document());
+	cursor.setPosition(characters, QTextCursor::KeepAnchor);
+	cursor.removeSelectedText();
+	return before - top(0);
 }
 
 void ChatView::redraw() {
@@ -277,17 +352,33 @@ void ChatView::redraw() {
 	const bool atEnd = bar->value() >= bar->maximum() - 4;
 	// The line at the top of the view is the one that stays there: larger or smaller text makes the lines taller or shorter,
 	// so the same position in pixels is another line.
-	const int topBlock = cursorForPosition(QPoint(0, 0)).blockNumber();
-	const auto kept = history;
+	const int below = document()->blockCount() - cursorForPosition(QPoint(0, 0)).blockNumber();
+	// (The scroll bar stays meanwhile: without it the text would be wider, and all of it would be laid out once more when the bar is back.)
+	const auto policy = verticalScrollBarPolicy();
+	if(bar->maximum() > bar->minimum()) {
+		setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+	}
 	clear();
 	document()->clear();
-	for(const auto& markup: kept) {
-		paint(markup);
+	{
+		// (In one piece, so that the chat is laid out once for all of it.)
+		QTextCursor all(document());
+		all.beginEditBlock();
+		total.characters = total.blocks = 0;
+		for(auto& line: shown) {
+			paint(line);
+			total.characters += line.extent.characters;
+			total.blocks += line.extent.blocks;
+		}
+		all.endEditBlock();
 	}
+	trim();
+	formatLimit = 2 * document()->allFormats().size() + maxGoneFormats;
 	// The layout of a long chat is made in steps; the scroll bar has its range once all of it is.
 	auto* layout = document()->documentLayout();
 	layout->blockBoundingRect(document()->lastBlock());
-	const auto block = document()->findBlockByNumber(topBlock);
+	setVerticalScrollBarPolicy(policy);
+	const auto block = document()->findBlockByNumber(std::max(document()->blockCount() - below, 0));
 	if(atEnd || !block.isValid()) {
 		bar->setValue(bar->maximum());
 	} else {
@@ -296,12 +387,45 @@ void ChatView::redraw() {
 }
 
 void ChatView::clearChat() {
-	history.clear();
+	shown.clear();
+	total = Extent();
 	clear();
 }
 
-void ChatView::setImageSource(std::shared_ptr<ImageSource> source) {
-	imageSource = std::move(source);
+QMimeData* ChatView::createMimeDataFromSelection() const {
+	const auto selected = textCursor().selection();
+	if(!selected.toPlainText().contains(QChar::ObjectReplacementCharacter)) {
+		return QTextBrowser::createMimeDataFromSelection();
+	}
+	QTextDocument copy;
+	QTextCursor(&copy).insertFragment(selected);
+	std::vector<std::pair<int, int>> places;
+	for(auto block = copy.begin(); block.isValid(); block = block.next()) {
+		for(auto part = block.begin(); !part.atEnd(); ++part) {
+			if(const auto fragment = part.fragment(); fragment.charFormat().isImageFormat()) {
+				places.emplace_back(fragment.position(), fragment.length());
+			}
+		}
+	}
+	// (From the end, so that the others stay where they are.)
+	QTextCursor cursor(&copy);
+	cursor.beginEditBlock();
+	for(auto place = places.rbegin(); place != places.rend(); ++place) {
+		cursor.setPosition(place->first);
+		cursor.setPosition(place->first + place->second, QTextCursor::KeepAnchor);
+		auto format = cursor.charFormat();
+		const auto text = format.stringProperty(QTextFormat::ImageAltText);
+		format.setObjectType(QTextFormat::NoObject);
+		for(const int property: { QTextFormat::ImageAltText, QTextFormat::ImageName, QTextFormat::ImageWidth, QTextFormat::ImageHeight, QTextFormat::TextVerticalAlignment }) {
+			format.clearProperty(property);
+		}
+		cursor.insertText(text.repeated(place->second), format);
+	}
+	cursor.endEditBlock();
+	auto* data = new QMimeData;
+	data->setText(copy.toPlainText());
+	data->setHtml(copy.toHtml());
+	return data;
 }
 
 QString ChatView::searchText() const {
@@ -462,20 +586,18 @@ std::string ChatView::markupOf(const ChatLine& line) {
 }
 
 void ChatView::add(const ChatLine& line) {
+	if(line.text.size() > maxLineCharacters || line.markup.size() > 8 * maxLineCharacters) {
+		auto shorter = line;
+		shorter.markup.clear();
+		shorter.text = line.text.left(maxLineCharacters) + tr("... (%1 more characters)").arg(std::max<qsizetype>(line.text.size() - maxLineCharacters, 0));
+		appendLine(markupOf(shorter));
+		return;
+	}
 	appendLine(markupOf(line));
 }
 
 QString ChatView::linked(const QString& text) {
 	return linkedText(text);
-}
-
-void ChatView::addHtml(const QString& html) {
-	auto* bar = verticalScrollBar();
-	const bool atEnd = bar->value() >= bar->maximum() - 4;
-	QTextBrowser::append(html);
-	if(atEnd) {
-		bar->setValue(bar->maximum());
-	}
 }
 
 void ChatView::addMarkup(const std::string& markup) {
@@ -513,10 +635,7 @@ void ChatView::addLogTail(const QString& path, int lines) {
 
 void ChatView::setMaxLines(int lines) {
 	maxLines = lines;
-	document()->setMaximumBlockCount(lines);
-	while(static_cast<int>(history.size()) > maxLines) {
-		history.pop_front();
-	}
+	trim();
 }
 
 void ChatView::addNote(ChatLine::Kind kind, const QString& text) {

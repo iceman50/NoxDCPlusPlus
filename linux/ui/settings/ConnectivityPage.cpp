@@ -21,9 +21,11 @@
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QStyle>
 #include <QVBoxLayout>
 
 using dcpp::SettingsManager;
@@ -36,7 +38,9 @@ bridge(new ConnectivityBridge(this)),
 autoDetect(nullptr),
 detectNow(nullptr),
 log(nullptr),
-edit(nullptr)
+edit(nullptr),
+firewall(nullptr),
+allowFirewall(nullptr)
 {
 	grid->setColumnStretch(0, 1);
 	grid->setRowStretch(0, 1);
@@ -72,7 +76,35 @@ edit(nullptr)
 	bottom->addWidget(edit);
 	cur->addLayout(bottom);
 
-	// The Windows page has a group about Windows Firewall here; there is none to check on Linux.
+#ifdef _WIN32
+	{
+		auto firewallGroup = addGroup(tr("Windows Firewall"), "IDH_SETTINGS_CONNECTIVITY_FIREWALL");
+		grid->addWidget(firewallGroup, 1, 0);
+		auto lines = vbox(firewallGroup);
+		firewall = makeLabel(QString(), "IDH_SETTINGS_CONNECTIVITY_FIREWALL");
+		firewall->setObjectName(QStringLiteral("firewallStatus"));
+		firewall->setTextFormat(Qt::PlainText);
+		firewall->setWordWrap(true);
+		firewall->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+		// Room for what is mostly there to say, so that nothing moves once it is known.
+		firewall->setMinimumHeight(firewall->fontMetrics().lineSpacing() * 4);
+		lines->addWidget(firewall);
+		auto row = hbox();
+		row->addStretch(1);
+		allowFirewall = makeButton(tr("Allow NoxDC++ in Windows Firewall"), "IDH_SETTINGS_CONNECTIVITY_FIREWALL_ALLOW", this);
+		allowFirewall->setObjectName(QStringLiteral("allowFirewall"));
+		allowFirewall->setIcon(style()->standardIcon(QStyle::SP_VistaShield));
+		connect(allowFirewall, &QPushButton::clicked, this, [this] { ConnectivityBridge::allowInFirewall(this); });
+		row->addWidget(allowFirewall);
+		lines->addLayout(row);
+		connect(bridge, &ConnectivityBridge::firewallChanged, this, &ConnectivityPage::updateFirewall);
+		updateFirewall();
+		// It may have changed since it was last looked at.
+		if(!ConnectivityBridge::isRunning()) {
+			ConnectivityBridge::checkFirewall();
+		}
+	}
+#endif
 
 	read(items);
 
@@ -126,6 +158,14 @@ void ConnectivityPage::updateAuto() {
 	enable = enable && !ConnectivityBridge::isRunning();
 	detectNow->setEnabled(enable);
 	edit->setEnabled(enable && ConnectivityBridge::hasDetected());
+}
+
+void ConnectivityPage::updateFirewall() {
+	if(firewall) {
+		const auto state = ConnectivityBridge::firewall();
+		firewall->setText(state.text);
+		allowFirewall->setEnabled(state.canAllow);
+	}
 }
 
 void ConnectivityPage::addLogLine(const QString& text) {

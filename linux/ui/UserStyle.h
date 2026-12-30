@@ -24,6 +24,9 @@ underline and strike-out). A face this system lacks falls back to the default on
 for it once per row. */
 QFont fontOfSetting(const QString& text);
 
+/** The size of a font in points, also when it was given in pixels (as some desktops do for the font of all programs). */
+qreal pointSize(const QFont& font);
+
 /** What a font setting asks for that a QFont does not have: subscript and superscript, and a baseline offset. (The capitals,
 the spacing and the lines are in the font itself; outline and shadow have no counterpart in a Qt document, and are only kept.) */
 void applyFontEffects(QTextCharFormat& format, const QString& setting);

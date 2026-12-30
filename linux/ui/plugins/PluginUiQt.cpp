@@ -12,6 +12,7 @@
 #include "PluginUiQt.h"
 
 #include "Convert.h"
+#include "FileDialogs.h"
 #include "MainWindow.h"
 #include "Notifications.h"
 #include "PluginDialogs.h"
@@ -24,7 +25,6 @@
 #include <vector>
 
 #include <QCoreApplication>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QIcon>
 #include <QMenu>
@@ -46,6 +46,7 @@ namespace {
 
 std::atomic<bool> active { false };            // the interface can be used
 std::atomic<MainWindow*> window { nullptr };   // set once the window exists, cleared when it goes
+std::atomic<void*> nativeWindow { nullptr };   // on Windows its HWND, which a plugin may ask for in any thread
 std::atomic<QObject*> relay { nullptr };       // lives on the interface thread; what plugins ask for arrives through it
 // The interface thread only: the logs plugins have open, and the tabs of those that the user did not close.
 PluginLogs logs { static_cast<size_t>(PluginLogFrame::maxLines), 0 };
@@ -129,8 +130,22 @@ void PluginUiQt::init() {
 	PluginManager::getInstance()->setUiHost(&instance);
 }
 
+void PluginUiQt::nativeWindowChanged() {
+#ifdef Q_OS_WIN
+	auto* const mainWindow = window.load();
+	const auto handle = mainWindow ? reinterpret_cast<HWND>(mainWindow->internalWinId()) : nullptr;
+	// (The numbers of the windows that the self-test has are none of Windows.)
+	nativeWindow = ::IsWindow(handle) ? handle : nullptr;
+#endif
+}
+
 void PluginUiQt::attach(MainWindow* mainWindow) {
 	window = mainWindow;
+#ifdef Q_OS_WIN
+	// The plugins that are told now that there is a window can ask for the one of Windows.
+	mainWindow->winId();
+	nativeWindowChanged();
+#endif
 	std::vector<std::function<void ()>> early;
 	{
 		std::lock_guard<std::mutex> lock(pendingMutex);
@@ -147,6 +162,7 @@ void PluginUiQt::attach(MainWindow* mainWindow) {
 void PluginUiQt::detach() {
 	active = false;
 	window = nullptr;
+	nativeWindow = nullptr;
 	{
 		std::lock_guard<std::mutex> lock(pendingMutex);
 		windowUp = false;
@@ -240,9 +256,17 @@ bool PluginUiQt::post(std::function<void ()> work) {
 	return true;
 }
 
+void* PluginUiQt::nativeMainWindow() {
+	return nativeWindow.load();
+}
+
 uint32_t PluginUiQt::nativeFlags() const {
-	// No native extension is offered yet (DCAPI2_UIF_QT6 is reserved for one).
+	// (DCAPI2_UIF_QT6 is reserved for an extension that there is not yet.)
+#ifdef Q_OS_WIN
+	return DCAPI2_UIF_WIN32;
+#else
 	return 0;
+#endif
 }
 
 // ---- menus -----------------------------------------------------------------------------------------------
@@ -296,7 +320,7 @@ void PluginUiQt::addMenuItems(QMenu* menu, int kind, quint64 hub, quint64 user) 
 // ---- what the user does ----------------------------------------------------------------------------------
 
 bool PluginActions::addPlugin(QWidget* parent) {
-	const auto path = QFileDialog::getOpenFileName(parent, QString(), QString(),
+	const auto path = filedialogs::openFile(parent, QString(), QString(),
 		tr("Plugin packages") + QStringLiteral(" (*.dcext2)"));
 	if(path.isEmpty()) {
 		return false;

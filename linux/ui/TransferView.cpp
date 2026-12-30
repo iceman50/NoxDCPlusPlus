@@ -23,6 +23,7 @@
 #include "Core.h"
 #include "UserCommands.h"
 #include "UserMenu.h"
+#include "WorkQueue.h"
 #include "frames/Frame.h"
 #include "frames/MagnetDialog.h"
 #include "frames/TableState.h"
@@ -520,6 +521,10 @@ public:
 	}
 
 	void changed(TransferRow* item) {
+		// (The only connection of a transfer has no row of its own.)
+		if(item->isConnection && static_cast<ConnItem*>(item)->parent.conns.size() < 2) {
+			return;
+		}
 		Q_EMIT dataChanged(indexOf(item), indexOf(item, ColumnCount - 1));
 	}
 
@@ -799,7 +804,7 @@ class TransferView::Listener : public dcpp::ConnectionManagerListener, public dc
 	public dcpp::UploadManagerListener, public dcpp::QueueManagerListener, public dcpp::HttpManagerListener
 {
 public:
-	explicit Listener(TransferView* owner) : owner(owner) {
+	explicit Listener(TransferView* owner) : owner(owner), queue(new WorkQueue(owner)) {
 		dcpp::ConnectionManager::getInstance()->addListener(this);
 		dcpp::DownloadManager::getInstance()->addListener(this);
 		dcpp::UploadManager::getInstance()->addListener(this);
@@ -816,7 +821,7 @@ public:
 
 private:
 	void post(std::function<void (TransferView*)> work) {
-		QMetaObject::invokeMethod(owner, [o = owner, work = std::move(work)] { work(o); }, Qt::QueuedConnection);
+		queue->add([o = owner, work = std::move(work)] { work(o); });
 	}
 	void added(const TransferUpdate& ui) { post([ui](TransferView* v) { v->added(ui); }); }
 	void updated(const TransferUpdate& ui) { post([ui](TransferView* v) { v->updated(ui); }); }
@@ -993,6 +998,7 @@ private:
 	void on(dcpp::HttpManagerListener::Removed, dcpp::HttpConnection* c) noexcept override { removed(httpUpdate(c)); }
 
 	TransferView* owner;
+	WorkQueue* queue;
 };
 
 TransferView::TransferView(QWidget* parent) : QWidget(parent) {

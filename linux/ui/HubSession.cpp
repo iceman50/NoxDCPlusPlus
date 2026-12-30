@@ -13,6 +13,7 @@
 #include "ChatConvert.h"
 #include "Convert.h"
 #include "PrivateChats.h"
+#include "WorkQueue.h"
 
 #include <ctime>
 
@@ -47,15 +48,24 @@ int rgbOf(int colorRef) {
 	return colorRef < 0 ? -1 : ((colorRef & 0xff) << 16) | (colorRef & 0xff00) | ((colorRef >> 16) & 0xff);
 }
 
+/** The most that is shown of a name and of a description that a hub or a user gives. Lists measure the text each time they draw it,
+and nothing in the protocols says how long it may be. */
+constexpr qsizetype MaxName = 256, MaxDescription = 1024;
+
+QString shortened(const string& text, qsizetype most) {
+	const auto whole = qs(text);
+	return whole.size() <= most ? whole : whole.left(most) + QChar(0x2026);
+}
+
 UserRow rowOf(const OnlineUser& user) {
 	const Identity& id = user.getIdentity();
 	UserRow row;
 	row.sid = id.getSID();
-	row.nick = qs(id.getNick());
-	row.description = qs(id.getDescription());
-	row.tag = qs(id.getTag());
-	row.connection = qs(id.getConnection());
-	row.email = qs(id.getEmail());
+	row.nick = shortened(id.getNick(), MaxName);
+	row.description = shortened(id.getDescription(), MaxDescription);
+	row.tag = shortened(id.getTag(), MaxDescription);
+	row.connection = shortened(id.getConnection(), MaxName);
+	row.email = shortened(id.getEmail(), MaxName);
 	// Where we connect to: the IPv6 address only when we take IPv6 connections (as the Windows window does).
 	const auto ip = CONNSTATE(INCOMING_CONNECTIONS6) ? id.getIp() : id.getIp4();
 	row.ip = qs(ip);
@@ -68,7 +78,7 @@ UserRow rowOf(const OnlineUser& user) {
 	if(user.getUser()) {
 		row.cid = qs(user.getUser()->getCID().toBase32());
 	}
-	row.shared = id.getBytesShared();
+	row.shared = std::max<int64_t>(id.getBytesShared(), 0);
 	row.op = id.isOp();
 	row.bot = id.isBot() || id.isHub();
 	row.away = id.isAway();
@@ -99,15 +109,15 @@ public:
 	void on(Connecting, Client* c) noexcept override {
 		// The address that is tried: the hub's own, or the one it gave for when it cannot be reached.
 		const auto text = tr("Connecting to %1...").arg(bracketed(c->getConnectionUrl()));
-		line(ChatLine::Status, text);
+		own(ChatLine::Status, text);
 		state(Connecting_, text);
 	}
 
 	void on(Connected, Client* c) noexcept override {
 		const auto text = tr("Connected");
-		line(ChatLine::Status, text);
+		own(ChatLine::Status, text);
 		if(c->isUsingFailover()) {
-			line(ChatLine::Status, tr("Connected to failover hub address %1").arg(bracketed(c->getConnectionUrl())));
+			own(ChatLine::Status, tr("Connected to failover hub address %1").arg(bracketed(c->getConnectionUrl())));
 		}
 		state(Connected_, text);
 		info(c);
@@ -154,7 +164,7 @@ public:
 		Util::sanitizeUrl(clean);
 		const bool downgrade = c->isDowngrade(clean);
 		const auto text = qs(target);
-		post([owner = owner, text, downgrade] { Q_EMIT owner->redirectRequested(text, downgrade); });
+		owner->queue->addLine(string(), target.size(), [owner = owner, text, downgrade] { Q_EMIT owner->redirectRequested(text, downgrade); });
 	}
 
 	void on(Failed, Client*, const string& reason) noexcept override {
@@ -162,12 +172,12 @@ public:
 		clear.kind = UserOp::Clear;
 		push({ clear });
 		const auto text = qs(reason);
-		line(ChatLine::Error, text);
+		own(ChatLine::Error, text);
 		state(Disconnected_, text);
 	}
 
 	void on(GetPassword, Client*) noexcept override {
-		post([owner = owner] { Q_EMIT owner->passwordNeeded(); });
+		owner->queue->addLast("password", [owner = owner] { Q_EMIT owner->passwordNeeded(); });
 	}
 
 	void on(HubUpdated, Client* c) noexcept override {
@@ -179,12 +189,11 @@ public:
 			// A private message that came through the hub (or one the user wrote, which the hub sends back).
 			auto event = pmEvent(message, c->getHubUrl(), false);
 			if(!event.cid.isEmpty()) {
-				post([owner = owner, event] { owner->deliverPrivate(event); });
+				owner->queue->addLine(string(), lengthOf(event.line), [owner = owner, event] { owner->deliverPrivate(event); });
 			}
 			return;
 		}
-		const auto l = chatLine(message, message.from && message.from == c->getMyIdentity().getUser());
-		post([owner = owner, l] { Q_EMIT owner->chat(l); });
+		show(chatLine(message, message.from && message.from == c->getMyIdentity().getUser()));
 	}
 
 	void on(StatusMessage, Client*, const string& text, int flags) noexcept override {
@@ -218,19 +227,17 @@ private:
 
 	static QString tr(const char* text) { return HubSession::tr(text); }
 
-	void post(std::function<void ()> work) { owner->post(std::move(work)); }
-
 	void state(State s, const QString& text) {
-		post([owner = owner, s, text] {
+		owner->queue->add([owner = owner, s, text] {
 			owner->current = s;
 			Q_EMIT owner->stateChanged(s, text);
 		});
 	}
 
 	void info(Client* c) {
-		const auto name = qs(c->getHubName());
-		const auto description = qs(c->getHubDescription());
-		post([owner = owner, name, description] {
+		const auto name = shortened(c->getHubName(), MaxName);
+		const auto description = shortened(c->getHubDescription(), MaxDescription);
+		owner->queue->addLast("info", [owner = owner, name, description] {
 			owner->name = name;
 			owner->description = description;
 			Q_EMIT owner->infoChanged(name, description);
@@ -239,14 +246,31 @@ private:
 
 	static QString bracketed(const string& url) { return qs(Util::addBrackets(url)); }
 
-	void line(ChatLine::Kind kind, const QString& text, bool spam = false, bool inert = false) {
+	static ChatLine made(ChatLine::Kind kind, const QString& text) {
 		ChatLine l;
 		l.kind = kind;
 		l.text = text;
+		l.time = static_cast<qint64>(time(nullptr));
+		return l;
+	}
+
+	static size_t lengthOf(const ChatLine& l) { return static_cast<size_t>(l.nick.size() + l.text.size() + l.markup.size()); }
+
+	/** What the program says of the connection. */
+	void own(ChatLine::Kind kind, const QString& text) {
+		owner->queue->add([owner = owner, l = made(kind, text)] { Q_EMIT owner->chat(l); });
+	}
+
+	/** What comes from the hub and its users, or because of them, and can be more than there is time to show. */
+	void show(const ChatLine& l) {
+		owner->queue->addLine(string(), lengthOf(l), [owner = owner, l] { Q_EMIT owner->chat(l); });
+	}
+
+	void line(ChatLine::Kind kind, const QString& text, bool spam = false, bool inert = false) {
+		auto l = made(kind, text);
 		l.spam = spam;
 		l.inert = inert;
-		l.time = static_cast<qint64>(time(nullptr));
-		post([owner = owner, l] { Q_EMIT owner->chat(l); });
+		show(l);
 	}
 
 	void push(QVector<UserOp> ops) {
@@ -258,14 +282,21 @@ private:
 			owner->deliveryQueued = true;
 		}
 		if(start) {
-			post([owner = owner] { owner->deliverUsers(); });
+			owner->queue->add([owner = owner] { owner->deliverUsers(); });
 		}
 	}
 
 	HubSession* owner;
 };
 
-HubSession::HubSession(const QString& url, QObject* parent) : QObject(parent), address(url) {
+HubSession::HubSession(const QString& url, QObject* parent) : QObject(parent), address(url), queue(new WorkQueue(this)) {
+	connect(queue, &WorkQueue::linesLeftOut, this, [this](const QString&, quint64 count) {
+		ChatLine line;
+		line.kind = ChatLine::Error;
+		line.text = tr("%1 lines are left out here: they came faster than they can be shown").arg(count);
+		line.time = static_cast<qint64>(time(nullptr));
+		Q_EMIT chat(line);
+	});
 	listener = std::make_unique<Listener>(this);
 	client = ClientManager::getInstance()->getClient(ss(url));
 	client->addListener(listener.get());
@@ -341,7 +372,7 @@ void HubSession::sendPassword(const QString& password) {
 }
 
 void HubSession::login(const QString& nick, const QString& password) {
-	client->get(HubSettings::Nick) = ss(nick);
+	client->set(HubSettings::Nick, ss(nick));
 	sendPassword(password);
 }
 
@@ -403,11 +434,11 @@ bool HubSession::favShowJoins() const {
 }
 
 void HubSession::setShowJoins(bool on) {
-	client->get(HubSettings::ShowJoins) = on;
+	client->set(HubSettings::ShowJoins, on);
 }
 
 void HubSession::setFavShowJoins(bool on) {
-	client->get(HubSettings::FavShowJoins) = on;
+	client->set(HubSettings::FavShowJoins, on);
 }
 
 QStringList HubSession::info(int users) const {
@@ -463,7 +494,7 @@ bool HubSession::logsMainChat() const {
 }
 
 void HubSession::setLogMainChat(bool on) {
-	client->get(HubSettings::LogMainChat) = on;
+	client->set(HubSettings::LogMainChat, on);
 }
 
 void HubSession::log(bool status, const QString& text) const {
@@ -474,10 +505,6 @@ void HubSession::log(bool status, const QString& text) const {
 	params["hubURL"] = [this] { return client->getHubUrl(); };
 	client->getMyIdentity().getParams(params, "my", true);
 	LogManager::getInstance()->log(status ? LogManager::STATUS : LogManager::CHAT, params);
-}
-
-void HubSession::post(std::function<void ()> work) {
-	QMetaObject::invokeMethod(this, std::move(work), Qt::QueuedConnection);
 }
 
 void HubSession::deliverPrivate(PmEvent event) {

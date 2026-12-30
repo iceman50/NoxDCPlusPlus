@@ -63,7 +63,7 @@ QString otherProfile() {
 /** The value of a key of the entry; empty when the file or the key is not there. */
 QString entryValue(const QString& path, const QString& key) {
 	QFile file(path);
-	if(!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+	if(path.isEmpty() || !file.open(QIODevice::ReadOnly | QIODevice::Text)) {
 		return QString();
 	}
 	bool inEntry = false;

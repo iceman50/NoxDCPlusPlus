@@ -23,6 +23,7 @@
 #include "StatusRow.h"
 #include "TableState.h"
 #include "UserMenu.h"
+#include "WorkQueue.h"
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
 
@@ -328,14 +329,14 @@ private:
 
 class FinishedFrame::Listener : public dcpp::FinishedManagerListener {
 public:
-	Listener(FinishedFrame* owner, bool upload) : owner(owner), upload(upload) {
+	Listener(FinishedFrame* owner, bool upload) : owner(owner), queue(new WorkQueue(owner)), upload(upload) {
 		dcpp::FinishedManager::getInstance()->addListener(this);
 	}
 	~Listener() override { dcpp::FinishedManager::getInstance()->removeListener(this); }
 
 private:
 	void post(std::function<void (FinishedFrame*)> work) {
-		QMetaObject::invokeMethod(owner, [o = owner, work = std::move(work)] { work(o); }, Qt::QueuedConnection);
+		queue->add([o = owner, work = std::move(work)] { work(o); });
 	}
 
 	// The rows are made on the thread of the window: the items belong to the core and change under its lock.
@@ -380,6 +381,7 @@ private:
 	}
 
 	FinishedFrame* owner;
+	WorkQueue* queue;
 	bool upload;
 };
 

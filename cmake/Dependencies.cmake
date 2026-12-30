@@ -34,6 +34,9 @@ target_compile_definitions(natpmp PRIVATE "errno=WSAGetLastError()" STATICLIB NA
 set_property(TARGET natpmp PROPERTY INTERFACE_INCLUDE_DIRECTORIES "")
 dcpp_c_library(md4c md4c "*.c")
 
+# Where translations are looked for until the program says where its own are. (An empty name stands for the current folder, which can be
+# the one a link or a file was opened from, with whatever was unpacked there. In this one only administrators can make anything.)
+set(intl_place "C:/Windows/System32/noxdcpp")
 if(MINGW AND DCPP_ARCH STREQUAL "x64")
     set(intl_root "${DCPP_ROOT}/intl/modern")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${intl_root}/sources.txt")
@@ -42,11 +45,13 @@ if(MINGW AND DCPP_ARCH STREQUAL "x64")
     add_library(aintl STATIC ${intl_sources})
     target_include_directories(aintl BEFORE PRIVATE "${intl_root}" "${intl_root}/gnulib-lib")
     target_compile_definitions(aintl PRIVATE HAVE_CONFIG_H BUILDING_LIBINTL BUILDING_LIBRARY
-        __USE_MINGW_ANSI_STDIO=0 LOCALEDIR="" LIBDIR="")
+        __USE_MINGW_ANSI_STDIO=0 LOCALEDIR="${intl_place}" LIBDIR="")
     target_link_libraries(aintl PRIVATE dcpp_options)
+    # It calls Windows by the names without A or W, and means the ones for char.
+    target_compile_options(aintl PRIVATE -UUNICODE -U_UNICODE)
 else()
     dcpp_c_library(aintl intl "*.c")
-    target_compile_definitions(aintl PRIVATE LOCALEDIR="" LOCALE_ALIAS_PATH="" INSTALLDIR="" LIBDIR=""
+    target_compile_definitions(aintl PRIVATE LOCALEDIR="${intl_place}" LOCALE_ALIAS_PATH="" INSTALLDIR="" LIBDIR=""
         IN_LIBINTL ENABLE_RELOCATABLE=1 NO_XMALLOC HAVE_CONFIG_H
         set_relocation_prefix=libintl_set_relocation_prefix relocate=libintl_relocate)
 endif()

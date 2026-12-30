@@ -20,6 +20,7 @@
 namespace nox {
 
 class HubWidget;
+class WorkQueue;
 
 class HubBbs {
 public:
@@ -46,6 +47,8 @@ private:
 
 	HubWidget* widget;
 	std::unique_ptr<Data> data;
+	/** From the threads of the core to the one of the window. */
+	std::unique_ptr<WorkQueue> queue;
 	std::unique_ptr<Listener> listener;
 };
 

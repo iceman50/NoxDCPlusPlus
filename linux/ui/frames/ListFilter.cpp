@@ -18,6 +18,7 @@
 #include "ListFilter.h"
 
 #include "Convert.h"
+#include "LineEdit.h"
 #include "settings/Icons.h"
 
 #include <QAction>
@@ -60,10 +61,11 @@ ListFilter::ListFilter(const QStringList& columns, const QVector<bool>& numerica
 	row = new QHBoxLayout;
 	layout->addLayout(row);
 	edit = new QLineEdit(this);
-	edit->setClearButtonEnabled(true);
+	addClearButton(edit);
 	edit->setPlaceholderText(tr("Filter"));
 	// The magnifier of the Windows program; the button that empties the box takes its place while there is a text.
 	magnifier = edit->addAction(resIcon("Search"), QLineEdit::TrailingPosition);
+	nameButton(edit, magnifier, tr("Filter"));
 	connect(magnifier, &QAction::triggered, edit, [this] { edit->setFocus(); });
 	options = new QWidget(this);
 	auto* optionsLayout = new QHBoxLayout(options);

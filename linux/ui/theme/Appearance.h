@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include <QColor>
 #include <QFont>
 #include <QObject>
@@ -48,6 +50,8 @@ public:
 	/** Whether the colors of the interface come from the theme's palette (the dark mode, or the system's when it is dark)
 	 * and not from the platform. */
 	bool isCustom() const { return custom; }
+	/** Whether the system is set to a high contrast: everything has its colors then, whatever the settings say (only on Windows). */
+	bool isHighContrast() const { return contrast.has_value(); }
 
 	/** The style everything is drawn with (as QStyleFactory knows it), for a widget that has one of its own on top of it. */
 	static QString styleName();
@@ -95,6 +99,7 @@ private:
 	bool custom = false;
 	QColor edge;
 	QPalette content;
+	std::optional<QPalette> contrast;
 	QFont platformFont;
 	QPalette platformPalette;
 };

@@ -18,7 +18,7 @@
 #include <QObject>
 #include <QString>
 
-namespace nox { class ProfileLock; }
+namespace nox { class ProfileLock; class WorkQueue; }
 
 namespace nox {
 
@@ -62,6 +62,8 @@ Q_SIGNALS:
 private:
 	class Log;
 
+	/** From the threads of the core to the one of the windows. */
+	WorkQueue* queue;
 	std::unique_ptr<Log> log;
 	std::unique_ptr<ProfileLock> lock;
 	QString config;

@@ -11,12 +11,14 @@
 
 #include "FavoriteDirsPage.h"
 
+#include "Convert.h"
 #include "Dialogs.h"
+#include "FileDialogs.h"
 
 #include <dcpp/favorites/FavoriteManager.h>
+#include <dcpp/util/Util.h>
 
 #include <QDir>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -117,7 +119,7 @@ void FavoriteDirsPage::handleSelectionChanged() {
 }
 
 void FavoriteDirsPage::handleAddClicked() {
-	const auto target = QFileDialog::getExistingDirectory(this);
+	const auto target = filedialogs::folder(this);
 	if(!target.isEmpty()) {
 		askAndAdd(target);
 	}
@@ -160,13 +162,11 @@ void FavoriteDirsPage::addDirectory(const QString& path, const QString& name) {
 }
 
 void FavoriteDirsPage::askAndAdd(QString path) {
-	if(!path.endsWith(QLatin1Char('/'))) {
-		path += QLatin1Char('/');
-	}
+	path = systemFolder(path);
 
 	// the name starts as the last folder of the path
 	ParamDialog dialog(this, tr("Favorite name"), tr("Under what name you see the directory"),
-		QDir(path).dirName());
+		qs(dcpp::Util::getLastDir(ss(path))));
 	if(dialog.exec() == QDialog::Accepted) {
 		addDirectory(path, dialog.value());
 	}

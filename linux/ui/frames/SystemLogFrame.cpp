@@ -26,6 +26,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QFont>
 #include <QGuiApplication>
@@ -83,10 +84,35 @@ QString appearanceKey() {
 	return key;
 }
 
+/** Whether the path of a file can begin at a place of a line. */
+bool startsPath(const QString& line, int at) {
+	if(at > 0 && !line.at(at - 1).isSpace() && !QStringLiteral("\"'([").contains(line.at(at - 1))) {
+		return false;
+	}
+#ifdef _WIN32
+	const auto rest = QStringView(line).mid(at);
+	return rest.startsWith(QLatin1String("\\\\"))
+		|| (rest.size() > 3 && rest.at(0).isLetter() && rest.at(1) == QLatin1Char(':') && rest.at(2) == QLatin1Char('\\'));
+#else
+	return line.at(at) == QLatin1Char('/');
+#endif
+}
+
+bool isFile(const QString& path) {
+#ifdef _WIN32
+	// Windows signs in to another computer to look at a file there, and a line of the log can name one that somebody else has
+	// chosen: only the files that are shared are looked for.
+	if(path.startsWith(QLatin1String("\\\\"))) {
+		return dcpp::ShareManager::getInstance()->getTTHFromReal(ss(path)).has_value();
+	}
+#endif
+	return QFileInfo(path).isFile();
+}
+
 /** A file that a line of the log names, where the point is on it (a path with spaces is taken as far as it is a file). */
 QString pathAt(const QString& line, int position) {
-	for(int start = line.indexOf(QLatin1Char('/')); start >= 0 && start <= position; start = line.indexOf(QLatin1Char('/'), start + 1)) {
-		if(start > 0 && !line.at(start - 1).isSpace() && !QStringLiteral("\"'([").contains(line.at(start - 1))) {
+	for(int start = 0; start <= position && start < line.size(); ++start) {
+		if(!startsPath(line, start)) {
 			continue;
 		}
 		const auto rest = line.mid(start);
@@ -95,7 +121,7 @@ QString pathAt(const QString& line, int position) {
 			while(!candidate.isEmpty() && QStringLiteral(".,;:)]'\"").contains(candidate.back())) {
 				candidate.chop(1);
 			}
-			if(candidate.size() > 1 && QFileInfo(candidate).isFile() && start + candidate.size() >= position) {
+			if(candidate.size() > 1 && isFile(candidate) && start + candidate.size() >= position) {
 				return candidate;
 			}
 			end = rest.lastIndexOf(QLatin1Char(' '), end - 1);
@@ -246,15 +272,26 @@ void SystemLogFrame::refresh() {
 }
 
 void SystemLogFrame::flush() {
-	std::deque<dcpp::LogMessagePtr> batch;
-	{
-		std::lock_guard<std::mutex> guard(data->lock);
-		batch.swap(data->pending);
-		data->flushQueued = false;
-	}
 	const auto limit = dcpp::LogManager::getHistoryLimit();
 	bool added = false;
-	for(const auto& message : batch) {
+	// (A few hundredths of a second at a time: when a thousand messages come at once the keys and the mouse have their turn in between.)
+	QElapsedTimer spent;
+	spent.start();
+	while(true) {
+		dcpp::LogMessagePtr message;
+		{
+			std::lock_guard<std::mutex> guard(data->lock);
+			if(data->pending.empty()) {
+				data->flushQueued = false;
+				break;
+			}
+			if(spent.hasExpired(25)) {
+				QMetaObject::invokeMethod(this, [this] { flush(); }, Qt::QueuedConnection);
+				break;
+			}
+			message = std::move(data->pending.front());
+			data->pending.pop_front();
+		}
 		if(std::find(data->messages.begin(), data->messages.end(), message) != data->messages.end()) {
 			continue;
 		}

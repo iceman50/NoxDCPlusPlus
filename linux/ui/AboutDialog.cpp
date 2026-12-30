@@ -11,25 +11,22 @@
 
 #include "Core.h"
 #include "Convert.h"
+#include "Paths.h"
+#include "SystemInfo.h"
 #include "settings/Icons.h"
 #include "theme/Appearance.h"
 #include "theme/IconPacks.h"
 
 #include <atomic>
-#include <fstream>
 #include <mutex>
 #include <thread>
 #include <vector>
-
-#include <unistd.h>
 
 #include <QApplication>
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QDesktopServices>
-#include <QDir>
 #include <QFile>
-#include <QFileInfo>
 #include <QGroupBox>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -37,7 +34,6 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QStyle>
 #include <QSysInfo>
 #include <QTimer>
@@ -78,21 +74,22 @@ public:
 			return;
 		}
 		started = true;
-		const auto path = QCoreApplication::applicationFilePath().toStdString();
+		const auto path = QCoreApplication::applicationFilePath();
 		worker = std::thread([this, path] {
 			std::string root;
 			try {
-				std::ifstream file(path, std::ios::binary | std::ios::ate);
-				const auto size = static_cast<int64_t>(file.tellg());
-				if(file && size >= 0) {
-					file.seekg(0);
-					dcpp::TigerTree tree(dcpp::TigerTree::calcBlockSize(size, 1));
+				QFile file(path);
+				if(file.open(QIODevice::ReadOnly)) {
+					dcpp::TigerTree tree(dcpp::TigerTree::calcBlockSize(file.size(), 1));
 					std::vector<char> buffer(1 << 20);
-					while(file.read(buffer.data(), static_cast<std::streamsize>(buffer.size())) || file.gcount() > 0) {
-						tree.update(buffer.data(), static_cast<size_t>(file.gcount()));
+					qint64 got = 0;
+					while((got = file.read(buffer.data(), static_cast<qint64>(buffer.size()))) > 0) {
+						tree.update(buffer.data(), static_cast<size_t>(got));
 					}
-					tree.finalize();
-					root = tree.getRoot().toBase32();
+					if(got == 0) {
+						tree.finalize();
+						root = tree.getRoot().toBase32();
+					}
 				}
 			} catch(...) {
 			}
@@ -127,19 +124,8 @@ void addLine(QString& info, const char* name, const std::string& value) {
 	addLine(info, QString::fromLatin1(name), qs(value));
 }
 
-QString fileText(const QString& path) {
-	QFile file(path);
-	return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
-}
-
-/** A value of /proc/self/status or /proc/meminfo in kB, as bytes; -1 when it is not there. */
-qint64 kilobytesOf(const QString& text, const QString& key) {
-	const auto match = QRegularExpression(QLatin1Char('^') + key + QStringLiteral(":\\s+(\\d+)\\s*kB"), QRegularExpression::MultilineOption).match(text);
-	return match.hasMatch() ? match.captured(1).toLongLong() * 1024 : -1;
-}
-
-QString bytesText(qint64 bytes) {
-	return bytes < 0 ? QStringLiteral("Unavailable") : qs(dcpp::Util::formatBytes(bytes));
+QString bytesText(uint64_t bytes) {
+	return qs(dcpp::Util::formatBytes(static_cast<int64_t>(bytes)));
 }
 
 QString openSslVersion() {
@@ -151,36 +137,13 @@ QString openSslVersion() {
 }
 
 void addProcessInfo(QString& info) {
-	addLine(info, QStringLiteral("Process ID"), QString::number(::getpid()));
-	addLine(info, QStringLiteral("Executable"), QCoreApplication::applicationFilePath());
-
-	// /proc/self/stat: what follows the name of the program (in parentheses) starts at the third field.
-	const auto stat = fileText(QStringLiteral("/proc/self/stat"));
-	const auto fields = stat.mid(stat.lastIndexOf(QLatin1Char(')')) + 2).split(QLatin1Char(' '));
-	const double ticks = static_cast<double>(::sysconf(_SC_CLK_TCK));
-	QString uptime = QStringLiteral("Unavailable"), cpu = QStringLiteral("Unavailable");
-	if(fields.size() > 19 && ticks > 0) {
-		const auto system = fileText(QStringLiteral("/proc/uptime")).split(QLatin1Char(' ')).value(0).toDouble();
-		const double started = fields[19].toDouble() / ticks;
-		if(system >= started) {
-			uptime = qs(dcpp::Util::formatSeconds(static_cast<int64_t>(system - started)));
-		}
-		cpu = QStringLiteral("%1 kernel, %2 user (h:mm:ss)")
-			.arg(qs(dcpp::Util::formatSeconds(static_cast<int64_t>(fields[12].toDouble() / ticks))))
-			.arg(qs(dcpp::Util::formatSeconds(static_cast<int64_t>(fields[11].toDouble() / ticks))));
+	addLine(info, QStringLiteral("Process ID"), QString::number(QCoreApplication::applicationPid()));
+	addLine(info, QStringLiteral("Executable"), systemPath(QCoreApplication::applicationFilePath()));
+	const auto uptime = SystemInfo::programSeconds();
+	addLine(info, QStringLiteral("Uptime (h:mm:ss)"), uptime < 0 ? QStringLiteral("Unavailable") : qs(dcpp::Util::formatSeconds(static_cast<int64_t>(uptime))));
+	for(const auto& line: SystemInfo::aboutProcess()) {
+		addLine(info, line.first, line.second);
 	}
-	addLine(info, QStringLiteral("Uptime (h:mm:ss)"), uptime);
-	addLine(info, QStringLiteral("CPU time"), cpu);
-
-	const auto status = fileText(QStringLiteral("/proc/self/status"));
-	const auto threads = QRegularExpression(QStringLiteral("^Threads:\\s+(\\d+)"), QRegularExpression::MultilineOption).match(status);
-	addLine(info, QStringLiteral("Threads"), threads.hasMatch() ? threads.captured(1) : QStringLiteral("Unavailable"));
-	const auto handles = QDir(QStringLiteral("/proc/self/fd")).entryList(QDir::NoDotAndDotDot | QDir::AllEntries).size();
-	addLine(info, QStringLiteral("Open files and sockets"), handles > 0 ? QString::number(handles) : QStringLiteral("Unavailable"));
-	addLine(info, QStringLiteral("Resident memory (VmRSS)"), bytesText(kilobytesOf(status, QStringLiteral("VmRSS"))));
-	addLine(info, QStringLiteral("Peak resident memory (VmHWM)"), bytesText(kilobytesOf(status, QStringLiteral("VmHWM"))));
-	addLine(info, QStringLiteral("Virtual memory (VmSize)"), bytesText(kilobytesOf(status, QStringLiteral("VmSize"))));
-	addLine(info, QStringLiteral("Data segment (VmData)"), bytesText(kilobytesOf(status, QStringLiteral("VmData"))));
 }
 
 void addAppearanceInfo(QString& info) {
@@ -188,7 +151,7 @@ void addAppearanceInfo(QString& info) {
 	const int mode = settings->get(dcpp::SettingsManager::THEME_MODE);
 	addLine(info, QStringLiteral("Theme mode"), mode == dcpp::SettingsManager::THEME_SYSTEM ? QStringLiteral("System") :
 		mode == dcpp::SettingsManager::THEME_DARK ? QStringLiteral("Dark") : QStringLiteral("Light"));
-	addLine(info, QStringLiteral("Effective appearance"), Appearance::instance().isDark() ? QStringLiteral("Dark") : QStringLiteral("Light"));
+	addLine(info, QStringLiteral("Effective appearance"), Appearance::instance().isHighContrast() ? QStringLiteral("High contrast") : Appearance::instance().isDark() ? QStringLiteral("Dark") : QStringLiteral("Light"));
 	addLine(info, QStringLiteral("Qt style"), QApplication::style() ? QApplication::style()->objectName() : QString());
 	const auto configured = qs(settings->get(dcpp::SettingsManager::ICON_PACK));
 	addLine(info, QStringLiteral("Configured icon pack"), configured.isEmpty() ? QStringLiteral("Automatic") :
@@ -231,11 +194,12 @@ QString AboutDialog::runtimeInformation() {
 	info += QLatin1Char('\n');
 
 	info += QStringLiteral("System\n");
-	addLine(info, QStringLiteral("Linux"), QSysInfo::prettyProductName() + QStringLiteral(" (kernel ") + QSysInfo::kernelVersion() + QLatin1Char(')'));
+	for(const auto& line: SystemInfo::aboutSystem()) {
+		addLine(info, line.first, line.second);
+	}
 	addLine(info, QStringLiteral("Native architecture"), QSysInfo::currentCpuArchitecture());
-	const auto memory = fileText(QStringLiteral("/proc/meminfo"));
-	const auto total = kilobytesOf(memory, QStringLiteral("MemTotal")), available = kilobytesOf(memory, QStringLiteral("MemAvailable"));
-	addLine(info, QStringLiteral("Physical memory"), total < 0 ? QStringLiteral("Unknown") : QStringLiteral("%1 total, %2 available").arg(bytesText(total), bytesText(available)));
+	const auto memory = SystemInfo::memory();
+	addLine(info, QStringLiteral("Physical memory"), memory.total ? QStringLiteral("%1 total, %2 available").arg(bytesText(memory.total), bytesText(memory.available)) : QStringLiteral("Unknown"));
 	addLine(info, QStringLiteral("Display platform"), QGuiApplication::platformName());
 	info += QLatin1Char('\n');
 
@@ -246,11 +210,7 @@ QString AboutDialog::runtimeInformation() {
 	info += QLatin1Char('\n');
 
 	info += QStringLiteral("Toolchain\n");
-#ifdef __GNUC__
-	addLine(info, QStringLiteral("Compiler"), QStringLiteral("GCC ") + QString::fromLatin1(__VERSION__));
-#else
-	addLine(info, QStringLiteral("Compiler"), QStringLiteral("Unknown"));
-#endif
+	addLine(info, "Compiler", SystemInfo::compiler());
 	addLine(info, QStringLiteral("C++ standard"), QString::number(static_cast<long long>(__cplusplus)));
 	info += QLatin1Char('\n');
 
@@ -266,8 +226,10 @@ QString AboutDialog::runtimeInformation() {
 	addLine(info, QStringLiteral("libmaxminddb"), geo && *geo ? QString::fromLatin1(geo) : QStringLiteral("Bundled"));
 	const auto qtRuntime = QString::fromLatin1(qVersion());
 	addLine(info, QStringLiteral("Qt"), qtRuntime == QLatin1String(QT_VERSION_STR) ? qtRuntime : qtRuntime + QStringLiteral(" (headers: " QT_VERSION_STR ")"));
+#ifndef _WIN32
 	const auto icu = qs(dcpp::icu::version());
 	addLine(info, QStringLiteral("ICU"), icu.isEmpty() ? QStringLiteral("Not found") : icu);
+#endif
 	return info;
 }
 

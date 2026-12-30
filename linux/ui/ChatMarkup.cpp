@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <vector>
 
 #include <QFontDatabase>
@@ -49,9 +50,7 @@ using std::string;
 namespace {
 
 string trimmed(string text) {
-	const auto isSpace = [](unsigned char c) { return std::isspace(c) != 0; };
-	text.erase(text.begin(), std::find_if_not(text.begin(), text.end(), isSpace));
-	text.erase(std::find_if_not(text.rbegin(), text.rend(), isSpace).base(), text.end());
+	Util::trim(text);
 	return text;
 }
 
@@ -74,7 +73,9 @@ QFont zoomedFont(QFont font, int zoom) {
 
 class Parser : public SimpleXMLReader::CallBack {
 public:
-	Parser(QTextCursor& cursor, const MarkupOptions& options) : cursor(cursor), options(options), baseFont(zoomedFont(options.font, options.zoom)) {
+	Parser(QTextCursor& cursor, const MarkupOptions& options, std::deque<int> tableRows) :
+		cursor(cursor), options(options), baseFont(zoomedFont(options.font, options.zoom)), tableRows(std::move(tableRows))
+	{
 		Context base;
 		base.format.setFont(baseFont);
 		base.format.setForeground(options.text);
@@ -85,15 +86,7 @@ public:
 		const auto name = trimmed(name_);
 		if(name == "rtfimage") {
 			const auto source = getAttrib(attribs, "src", 0);
-			const auto image = options.media ? options.media(source, options.hubUrl) : QImage();
-			const bool rendered = !image.isNull();
-			if(rendered) {
-				insertImage(image, QStringLiteral("nox-media:") + qs(source));
-			}
-			if(!simple) {
-				mediaSuppressions.push_back(rendered);
-				if(rendered) ++suppressDepth;
-			}
+			startPicture(simple, options.media ? options.media(source) : QImage(), QStringLiteral("nox-media:") + qs(source));
 			return;
 		}
 
@@ -103,15 +96,8 @@ public:
 			// put in; a missing picture leaves the text as it is.
 			const int configured = SETTING(EMOTICON_SIZE);
 			const int size = configured == 20 || configured == 24 || configured == 28 || configured == 32 ? configured : 24;
-			const auto image = options.emoticon ? options.emoticon(emoticon, size) : QImage();
-			const bool rendered = !image.isNull();
-			if(rendered) {
-				insertImage(image, QStringLiteral("nox-emoticon:") + qs(emoticon) + QLatin1Char('/') + QString::number(size), zoomed(size));
-			}
-			if(!simple) {
-				emoticonSuppressions.push_back(rendered);
-				if(rendered) ++suppressDepth;
-			}
+			startPicture(simple, options.emoticon ? options.emoticon(emoticon, size) : QImage(),
+				QStringLiteral("nox-emoticon:") + qs(emoticon) + QLatin1Char('/') + QString::number(size), zoomed(size));
 			return;
 		}
 
@@ -234,12 +220,28 @@ public:
 	}
 
 	void data(const string& text) override {
-		if(suppressDepth != 0 || text.empty()) {
+		QString shown = QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+		if(suppressDepth != 0) {
+			pictures.back().text += shown;
+			return;
+		}
+		if(shown.isEmpty()) {
 			return;
 		}
 		auto& context = contexts.back();
-		context.timestampIconPending = false;
-		QString shown = QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+		if(context.timestampIconPending) {
+			// A message that was sent earlier says when, with a check mark in front of the time.
+			context.timestampIconPending = false;
+			const auto icon = options.icon ? options.icon("OK", 16) : QImage();
+			if(!icon.isNull()) {
+				if(shown.startsWith(QLatin1Char('['))) {
+					cursor.insertText(QStringLiteral("["), context.format);
+					shown.remove(0, 1);
+				}
+				insertImage(icon, QStringLiteral("nox-icon:OK"), zoomed(16));
+				shown.prepend(QLatin1Char(' '));
+			}
+		}
 		// A line break inside a message stays inside its block.
 		shown.replace(QStringLiteral("\r\n"), QString(QChar::LineSeparator));
 		shown.replace(QLatin1Char('\n'), QChar::LineSeparator);
@@ -249,17 +251,13 @@ public:
 
 	void endTag(const string& name) override {
 		const auto closing = trimmed(name);
-		if(closing == "rtfimage") {
-			if(!mediaSuppressions.empty()) {
-				if(mediaSuppressions.back() && suppressDepth) --suppressDepth;
-				mediaSuppressions.pop_back();
-			}
-			return;
-		}
-		if(closing == "emoticon") {
-			if(!emoticonSuppressions.empty()) {
-				if(emoticonSuppressions.back() && suppressDepth) --suppressDepth;
-				emoticonSuppressions.pop_back();
+		if(closing == "rtfimage" || closing == "emoticon") {
+			if(!pictures.empty()) {
+				const auto picture = std::move(pictures.back());
+				pictures.pop_back();
+				if(!picture.image.isNull() && --suppressDepth == 0) {
+					insertImage(picture.image, picture.name, picture.height, picture.text);
+				}
 			}
 			return;
 		}
@@ -281,6 +279,14 @@ private:
 		bool timestampIconPending = false;
 	};
 
+	/** A picture that takes the place of the text in its tag, which it keeps for the clipboard; with a null image the text stays. */
+	struct Picture {
+		QImage image;
+		QString name;
+		int height = 0;
+		QString text;
+	};
+
 	/** A size in pixels (of a picture in the line) at the zoom of the options. */
 	int zoomed(int pixels) const {
 		return std::max(1, static_cast<int>(std::lround(pixels * options.zoom / 100.0)));
@@ -292,8 +298,10 @@ private:
 	QFont baseFont;
 	std::vector<Context> contexts;
 	unsigned suppressDepth = 0;
-	std::vector<bool> emoticonSuppressions, mediaSuppressions;
+	std::vector<Picture> pictures;
 
+	/** How many rows the tables have that are still to come. */
+	std::deque<int> tableRows;
 	QTextTable* table = nullptr;
 	int tableColumns = 0, tableRow = -1, tableColumn = -1;
 
@@ -405,7 +413,7 @@ private:
 		} else if(id.compare(0, 10, "rtfHeading") == 0 && id.size() == 11 && id[10] >= '1' && id[10] <= '6') {
 			context.format.setFontWeight(QFont::Bold);
 			static const int percentages[] = { 0, 160, 145, 130, 120, 110, 100 };
-			const auto size = context.format.fontPointSize() > 0 ? context.format.fontPointSize() : baseFont.pointSizeF();
+			const auto size = context.format.fontPointSize() > 0 ? context.format.fontPointSize() : pointSize(baseFont);
 			context.format.setFontPointSize(std::max(1.0, size * percentages[id[10] - '0'] / 100.0));
 		}
 		// A theme is the last word, including colors that are meant to be subtle.
@@ -420,7 +428,17 @@ private:
 		context.format.setForeground(readable(text, ground));
 	}
 
-	void insertImage(const QImage& image, const QString& name, int height = 0) {
+	/** @param simple Whether the tag has no text in it (nor an end). */
+	void startPicture(bool simple, const QImage& image, const QString& name, int height = 0) {
+		if(!simple) {
+			suppressDepth += !image.isNull();
+			pictures.push_back({ image, name, height, QString() });
+		} else if(!image.isNull() && suppressDepth == 0) {
+			insertImage(image, name, height);
+		}
+	}
+
+	void insertImage(const QImage& image, const QString& name, int height = 0, const QString& text = QString()) {
 		auto* document = cursor.document();
 		document->addResource(QTextDocument::ImageResource, QUrl(name), image);
 		QTextImageFormat format;
@@ -430,6 +448,14 @@ private:
 			format.setWidth(image.height() > 0 ? height * static_cast<double>(image.width()) / image.height() : height);
 		}
 		format.setVerticalAlignment(QTextCharFormat::AlignMiddle);
+		if(!text.isEmpty()) {
+			format.setProperty(QTextFormat::ImageAltText, text);
+		}
+		// A picture in a link is a part of it.
+		if(const auto& around = contexts.back().format; around.isAnchor()) {
+			format.setAnchor(true);
+			format.setAnchorHref(around.anchorHref());
+		}
 		cursor.insertImage(format);
 	}
 
@@ -449,7 +475,11 @@ private:
 		if(cursor.position() > 0 && !cursor.atBlockStart()) {
 			cursor.insertText(QString(QChar::LineSeparator), contexts.back().format);
 		}
-		table = cursor.insertTable(1, columns, format);
+		// (All rows at once: Qt goes through the whole table for each one that is added.)
+		table = cursor.insertTable(tableRows.empty() ? 1 : std::max(tableRows.front(), 1), columns, format);
+		if(!tableRows.empty()) {
+			tableRows.pop_front();
+		}
 	}
 
 	void startRow() {
@@ -458,13 +488,10 @@ private:
 		}
 		++tableRow;
 		tableColumn = -1;
-		if(tableRow > 0) {
-			table->appendRows(1);
-		}
 	}
 
 	void startCell() {
-		if(!table || tableRow < 0) {
+		if(!table || tableRow < 0 || tableRow >= table->rows()) {
 			return;
 		}
 		++tableColumn;
@@ -499,8 +526,18 @@ QColor readable(const QColor& color, const QColor& ground) {
 }
 
 void insertMarkup(QTextCursor& cursor, const std::string& markup, const MarkupOptions& options) {
+	static const std::string tableTag = "<span id=\"rtfTable";
+	std::deque<int> tableRows;
+	for(auto i = markup.find(tableTag); i != string::npos; i = markup.find(tableTag, i)) {
+		i += tableTag.size();
+		if(markup[i] == '"') {
+			tableRows.push_back(0);
+		} else if(!tableRows.empty() && markup.compare(i, 4, "Row\"") == 0) {
+			++tableRows.back();
+		}
+	}
 	cursor.beginEditBlock();
-	Parser parser(cursor, options);
+	Parser parser(cursor, options, std::move(tableRows));
 	try {
 		SimpleXMLReader(&parser).parse(markup);
 	} catch(const SimpleXMLException& e) {

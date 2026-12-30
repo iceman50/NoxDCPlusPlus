@@ -12,6 +12,7 @@
 #include "PluginDialogs.h"
 
 #include "Convert.h"
+#include "FileDialogs.h"
 #include "FormArea.h"
 #include "settings/SettingsPage.h"
 
@@ -24,7 +25,6 @@
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
-#include <QFileDialog>
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -343,7 +343,7 @@ void PluginSettingsDialog::addField(QFormLayout* form, const PluginSettingDecl& 
 		line->addWidget(box, 1);
 		auto* file = new QPushButton(tr("&File..."), row);
 		connect(file, &QPushButton::clicked, this, [this, box] {
-			const auto path = QFileDialog::getOpenFileName(this, QString(), box->text());
+			const auto path = filedialogs::openFile(this, QString(), box->text());
 			if(!path.isEmpty()) {
 				box->setText(path);
 			}
@@ -351,7 +351,7 @@ void PluginSettingsDialog::addField(QFormLayout* form, const PluginSettingDecl& 
 		line->addWidget(file);
 		auto* folder = new QPushButton(tr("F&older..."), row);
 		connect(folder, &QPushButton::clicked, this, [this, box] {
-			const auto path = QFileDialog::getExistingDirectory(this, QString(), box->text());
+			const auto path = filedialogs::folder(this, QString(), box->text());
 			if(!path.isEmpty()) {
 				box->setText(path);
 			}

@@ -21,7 +21,9 @@
 
 #include "Convert.h"
 #include "Core.h"
+#include "FileDialogs.h"
 #include "FilePickers.h"
+#include "LineEdit.h"
 #include "MagnetDialog.h"
 #include "MenuTitle.h"
 #include "StatusRow.h"
@@ -30,13 +32,15 @@
 #include "UserMenu.h"
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
+#ifdef Q_OS_WIN
+#include "win/ShellMenu.h"
+#endif
 
 #include <QAction>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QCoreApplication>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
 #include <QGuiApplication>
@@ -58,6 +62,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <atomic>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -96,13 +101,6 @@ bool shiftHeld() {
 	return QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier);
 }
 
-QString withSeparator(QString folder) {
-	if(!folder.isEmpty() && !folder.endsWith(QLatin1Char('/')) && !folder.endsWith(QLatin1Char('\\'))) {
-		folder += QLatin1Char('/');
-	}
-	return folder;
-}
-
 /** What was asked for in the find bar before, newest first (shared by the windows, as in the Windows program). */
 struct Search {
 	QString text;
@@ -121,7 +119,13 @@ public:
 
 private:
 	void changed() {
-		QMetaObject::invokeMethod(owner, [o = owner] { o->userChanged(); }, Qt::QueuedConnection);
+		// (Once for all that comes until the window gets to it.)
+		if(!told.exchange(true)) {
+			QMetaObject::invokeMethod(owner, [this] {
+				told = false;
+				owner->userChanged();
+			}, Qt::QueuedConnection);
+		}
 	}
 
 	void on(dcpp::ClientManagerListener::UserUpdated, const dcpp::OnlineUser& online) noexcept override {
@@ -142,6 +146,7 @@ private:
 
 	FileListFrame* owner;
 	dcpp::UserPtr user;
+	std::atomic<bool> told { false };
 };
 
 /** Everything of the window that is typed by the core. */
@@ -348,7 +353,7 @@ struct FileListFrame::Data {
 	/** Downloads one row to a folder (a folder is downloaded with what is under it). */
 	void download(const FileListItem* item, const QString& folder, bool view) {
 		try {
-			const auto target = ss(withSeparator(folder));
+			const auto target = ss(systemFolder(folder));
 			if(item->file) {
 				if(view) {
 					dcpp::File::deleteFile(target + dcpp::Util::validateFileName(item->file->getName()));
@@ -393,6 +398,7 @@ FileListFrame::FileListFrame(const QString& cid, const QString& hub, const QStri
 		auto* row = new QHBoxLayout();
 		row->setContentsMargins(2, 2, 2, 2);
 		navigation = new QToolBar(content);
+		navigation->setAccessibleName(tr("Toolbar"));
 		navigation->setObjectName(QStringLiteral("fileListNavigation"));
 		navigation->setToolButtonStyle(Qt::ToolButtonIconOnly);
 		auto* backAction = navigation->addAction(resIcon("Left"), tr("Back"), this, [this] { back(); });
@@ -412,10 +418,11 @@ FileListFrame::FileListFrame(const QString& cid, const QString& hub, const QStri
 		setHelp(path, "IDH_FILE_LIST");
 		row->addWidget(path, 1);
 		operations = new QToolBar(content);
+		operations->setAccessibleName(tr("File List"));
 		operations->setObjectName(QStringLiteral("fileListOperations"));
 		operations->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 		auto* subtract = operations->addAction(tr("Subtract list"), this, [this] {
-			const auto file = QFileDialog::getOpenFileName(this, tr("Subtract list"), qs(dcpp::Util::getListPath()),
+			const auto file = filedialogs::openFile(this, tr("Subtract list"), qs(dcpp::Util::getListPath()),
 				tr("File Lists (*.xml.bz2 *.xml.zst *.xml);;All files (*)"));
 			if(!file.isEmpty()) {
 				subtractList(file);
@@ -455,7 +462,7 @@ FileListFrame::FileListFrame(const QString& cid, const QString& hub, const QStri
 		searchBox->setEditable(true);
 		searchBox->setInsertPolicy(QComboBox::NoInsert);
 		searchBox->lineEdit()->setPlaceholderText(tr("Find files"));
-		searchBox->lineEdit()->setClearButtonEnabled(true);
+		addClearButton(searchBox->lineEdit());
 		setHelp(searchBox, "IDH_FILE_LIST_SEARCH_BOX");
 		row->addWidget(searchBox, 1);
 		searchMethod = new QComboBox(findBar);
@@ -786,14 +793,14 @@ void FileListFrame::updateStatus() {
 		count = proxy->rowCount();
 		for(int i = 0; i < count; ++i) {
 			if(const auto* item = proxy->itemAt(proxy->index(i, 0))) {
-				total += item->size > 0 ? item->size : 0;
+				total = dcpp::Util::addSizes(total, std::max<qint64>(item->size, 0));
 			}
 		}
 	} else {
 		count = static_cast<int>(rows.size());
 		for(const auto& index : rows) {
 			if(const auto* item = proxy->itemAt(index)) {
-				total += item->size > 0 ? item->size : 0;
+				total = dcpp::Util::addSizes(total, std::max<qint64>(item->size, 0));
 			}
 		}
 	}
@@ -1275,13 +1282,13 @@ QMenu* FileListFrame::makeMenu(bool tree) {
 		sub->addAction(tr("&Browse..."), this, [this, tree, single] {
 			if(!tree && single && single->file) {
 				const QString name = single->name();
-				const auto target = QFileDialog::getSaveFileName(this, tr("Download to..."), filepickers::downloadToFolder() + name);
+				const auto target = filedialogs::saveFile(this, tr("Download to..."), filepickers::downloadToFolder() + name);
 				if(!target.isEmpty()) {
 					filepickers::addLastDir(QFileInfo(target).absolutePath());
 					downloadTo(target);
 				}
 			} else {
-				const auto folder = QFileDialog::getExistingDirectory(this, tr("Download to..."), filepickers::downloadToFolder());
+				const auto folder = filedialogs::folder(this, tr("Download to..."), filepickers::downloadToFolder());
 				if(!folder.isEmpty()) {
 					filepickers::addLastDir(folder);
 					downloadChosen(folder, tree);
@@ -1324,6 +1331,25 @@ QMenu* FileListFrame::makeMenu(bool tree) {
 		menu->addSeparator();
 		menu->addAction(tr("&Go to directory"), this, [this] { goToDirectory(); });
 	}
+
+#ifdef Q_OS_WIN
+	if(isOwn()) {
+		// What is in the own list is on this computer.
+		QStringList paths;
+		const auto addPaths = [&paths](const dcpp::StringList& found) {
+			for(const auto& path: found) {
+				paths << qs(path);
+			}
+		};
+		if(tree) {
+			addPaths(data->dl->getLocalPaths(chosenDirectory));
+		}
+		for(const auto* item: items) {
+			addPaths(item->file ? data->dl->getLocalPaths(item->file) : data->dl->getLocalPaths(item->directory));
+		}
+		shellmenu::add(menu, paths, this);
+	}
+#endif
 
 	// The user of the list.
 	{

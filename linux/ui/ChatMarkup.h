@@ -46,8 +46,6 @@ struct MarkupOptions {
 	/** What text looks like where nothing says otherwise: the view's font, the color of its text and of its ground. */
 	QFont font;
 	QColor text, background;
-	/** Where the line was said and to whom, for the media that a hub or a user shares only with its own chat. */
-	std::string hubUrl;
 	/** A draft theme (the preview of the theme editor) instead of the settings; null for the settings. */
 	const ThemeManager::Theme* theme = nullptr;
 	/** The image of an emoticon of the pack in use, for the pixel size asked for; a null image leaves the text as it is. */
@@ -55,7 +53,7 @@ struct MarkupOptions {
 	/** The image of an icon of the program (a resource id of the Windows program's list), for the pixel size asked for. */
 	std::function<QImage (const std::string& name, int size)> icon;
 	/** What a magnet link of a picture shows in the line, when the file is at hand; null leaves the link as text. */
-	std::function<QImage (const std::string& uri, const std::string& hubUrl)> media;
+	std::function<QImage (const std::string& uri)> media;
 	/** Whether the links can be clicked (CLICKABLE_CHAT_LINKS). */
 	bool links = true;
 	/** How large the text is drawn compared with the fonts it asks for, in percent; the emoticons and icons in a line go

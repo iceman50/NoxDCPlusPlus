@@ -42,6 +42,8 @@ public:
 	static void attach(MainWindow* window);
 	/** The window is going away: what plugins ask for from now on is ignored. */
 	static void detach();
+	/** Windows only: the window of the platform is another one now, or the first (interface thread). */
+	static void nativeWindowChanged();
 
 	/** A log tab went (interface thread). The log goes on until the plugin closes it. */
 	static void logFrameGone(quint64 viewId);
@@ -70,6 +72,7 @@ public:
 	void closeLog(uint64_t id) override;
 	bool connectHub(const std::string& url, const std::string& nick) override;
 	bool post(std::function<void ()> work) override;
+	void* nativeMainWindow() override;
 	uint32_t nativeFlags() const override;
 };
 

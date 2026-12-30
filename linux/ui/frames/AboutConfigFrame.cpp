@@ -19,6 +19,7 @@
 #include "AboutConfigFrame.h"
 
 #include "Convert.h"
+#include "FileDialogs.h"
 #include "ListFilter.h"
 #include "MenuTitle.h"
 #include "StatusRow.h"
@@ -30,7 +31,6 @@
 #include <QAbstractTableModel>
 #include <QApplication>
 #include <QClipboard>
-#include <QFileDialog>
 #include <QFont>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -487,7 +487,7 @@ void AboutConfigFrame::exportSettings() {
 	if(exportPrompt()) {
 		target = exportPrompt()(this);
 	} else {
-		target = QFileDialog::getSaveFileName(this, tr("Export settings"), QStringLiteral("NoxDCPlusPlus.xml"), tr("XML files (*.xml);;All files (*)"));
+		target = filedialogs::saveFile(this, tr("Export settings"), QStringLiteral("NoxDCPlusPlus.xml"), tr("XML files (*.xml);;All files (*)"));
 	}
 	if(!target.isEmpty()) {
 		SettingsManager::getInstance()->save(ss(target));

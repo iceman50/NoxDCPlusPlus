@@ -83,12 +83,22 @@ int tableSortSetting(int column, bool ascending) {
 	return ascending || column == -1 ? column : -column - 2;
 }
 
-void restoreSort(QTreeView* view, int setting) {
-	if(setting < -1) {
-		view->sortByColumn(-setting - 2, Qt::DescendingOrder);
-	} else if(setting >= 0 && setting < view->header()->count()) {
-		view->sortByColumn(setting, Qt::AscendingOrder);
+namespace {
+
+/** (-2 is the first column from the top down, -3 the second, and so on. What stands for no column is left alone.) */
+template<typename View>
+void restoreSort(View* view, const QHeaderView* header, int setting) {
+	const bool descending = setting < -1;
+	const int column = descending ? -(setting + 2) : setting;
+	if(column >= 0 && column < header->count()) {
+		view->sortByColumn(column, descending ? Qt::DescendingOrder : Qt::AscendingOrder);
 	}
+}
+
+}
+
+void restoreSort(QTreeView* view, int setting) {
+	restoreSort(view, view->header(), setting);
 }
 
 int sortSetting(const QTreeView* view) {
@@ -101,11 +111,7 @@ int sortSetting(const QTreeView* view) {
 }
 
 void restoreSort(QTableView* view, int setting) {
-	if(setting < -1) {
-		view->sortByColumn(-setting - 2, Qt::DescendingOrder);
-	} else if(setting >= 0 && setting < view->horizontalHeader()->count()) {
-		view->sortByColumn(setting, Qt::AscendingOrder);
-	}
+	restoreSort(view, view->horizontalHeader(), setting);
 }
 
 int sortSetting(const QTableView* view) {

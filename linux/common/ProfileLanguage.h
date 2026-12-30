@@ -26,7 +26,7 @@ namespace nox {
 inline std::string languageOfProfile(const std::string& folder) {
 	try {
 		dcpp::SimpleXML xml;
-		xml.fromXML(dcpp::File(folder + "NoxDCPlusPlus.xml", dcpp::File::READ, dcpp::File::OPEN).read());
+		xml.fromXML(dcpp::File(folder + "NoxDCPlusPlus.xml", dcpp::File::READ, dcpp::File::OPEN).read(), dcpp::SimpleXMLReader::FLAG_REPLACE_INVALID_UTF8);
 		xml.resetCurrentChild();
 		xml.stepIn();
 		if(xml.findChild("Settings")) {
@@ -46,6 +46,10 @@ program that is started by this one should get). */
 inline void setMessageLanguage(const std::string& language) {
 	static const char* const variable = std::getenv("LANGUAGE");
 	static const std::string before = variable ? variable : "";
+#ifdef _WIN32
+	// (An empty one takes the variable away.)
+	::_putenv_s("LANGUAGE", language.empty() ? before.c_str() : language.c_str());
+#else
 	if(!language.empty()) {
 		::setenv("LANGUAGE", language.c_str(), 1);
 	} else if(!before.empty()) {
@@ -53,6 +57,7 @@ inline void setMessageLanguage(const std::string& language) {
 	} else {
 		::unsetenv("LANGUAGE");
 	}
+#endif
 }
 
 } // namespace nox

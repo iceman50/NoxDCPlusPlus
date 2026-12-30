@@ -23,6 +23,8 @@
 
 namespace nox {
 
+class WorkQueue;
+
 class PrivateChats : public QObject {
 	Q_OBJECT
 
@@ -138,10 +140,14 @@ Q_SIGNALS:
 	void peerChanged(const QString& cid);
 	/** The direct channel to a user closed; `reason` is what went wrong, empty when nothing did. */
 	void directClosed(const QString& cid, const QString& reason);
+	/** So many messages of this user over a direct channel came faster than they can be shown, and are not. */
+	void messagesLeftOut(const QString& cid, quint64 count);
 
 private:
 	class Listener;
 
+	/** From the threads of the core to the one of the windows. */
+	WorkQueue* queue;
 	std::unique_ptr<Listener> listener;
 };
 

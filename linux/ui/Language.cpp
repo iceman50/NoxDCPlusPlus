@@ -11,6 +11,7 @@
 #include "Language.h"
 
 #include "Convert.h"
+#include "Paths.h"
 #include "theme/DataFolder.h"
 #include "../common/ProfileLanguage.h"
 
@@ -28,6 +29,15 @@
 #include <QStringList>
 #include <QTranslator>
 #include <QtEndian>
+
+#ifdef _WIN32
+// What gettext goes by on Windows when nothing in the environment names a language: the languages the user has in the settings of
+// Windows, and the one of the region (intl/).
+extern "C" {
+const char* _libintl_language_preferences_default(void);
+const char* _nl_locale_name_default(void);
+}
+#endif
 
 namespace nox {
 
@@ -193,19 +203,46 @@ QStringList wantedLanguages(const std::string& chosen) {
 	if(!chosen.empty()) {
 		return { qs(chosen) };
 	}
+#ifdef _WIN32
+	QString locale;
+	for(const char* variable: { "LC_ALL", "LC_MESSAGES", "LANG" }) {
+		if(locale.isEmpty()) {
+			locale = qEnvironmentVariable(variable);
+		}
+	}
+	const bool named = !locale.isEmpty();
+	if(!named) {
+		locale = QString::fromLatin1(::_nl_locale_name_default());
+	}
+#else
 	const auto locale = QString::fromLocal8Bit(std::setlocale(LC_MESSAGES, nullptr));
+#endif
 	if(locale.isEmpty() || locale == QLatin1String("C") || locale == QLatin1String("POSIX") || locale.startsWith(QLatin1String("C."))) {
 		return {};
 	}
 	const auto listed = qEnvironmentVariable("LANGUAGE").split(QLatin1Char(':'), Qt::SkipEmptyParts);
+#ifdef _WIN32
+	if(const char* const preferred = listed.isEmpty() && !named ? ::_libintl_language_preferences_default() : nullptr) {
+		return QString::fromLatin1(preferred).split(QLatin1Char(':'), Qt::SkipEmptyParts);
+	}
+#endif
 	return listed.isEmpty() ? QStringList(locale) : listed;
+}
+
+/** Where the translations of Qt itself are: in the program on Windows, which has none but its own files. */
+QString qtTranslations() {
+#ifdef _WIN32
+	return QStringLiteral(":/qt-translations");
+#else
+	return QLibraryInfo::path(QLibraryInfo::TranslationsPath);
+#endif
 }
 
 }
 
 std::string languageFolder() {
 	const auto data = dataFolder();
-	return data.empty() ? data : data + "locale/";
+	return data.empty() ? data : ss(systemFolder(qs(data + "locale")));
 }
 
 QString currentLanguage() {
@@ -225,11 +262,7 @@ void useLanguage(const QString& profileFolder) {
 	qt = nullptr;
 	current.clear();
 
-	auto folder = ss(profileFolder);
-	if(!folder.empty() && folder.back() != '/') {
-		folder += '/';
-	}
-	const auto chosen = languageOfProfile(folder);
+	const auto chosen = languageOfProfile(ss(systemFolder(profileFolder)));
 	setMessageLanguage(chosen);
 
 	for(const auto& wanted: wantedLanguages(chosen)) {
@@ -249,7 +282,7 @@ void useLanguage(const QString& profileFolder) {
 			QCoreApplication::installTranslator(windows);
 			// The texts of Qt itself (the buttons and the dialogs for files), when its translations are installed. Asked first.
 			auto own = std::make_unique<QTranslator>(QCoreApplication::instance());
-			if(own->load(QStringLiteral("qtbase_") + name, QLibraryInfo::path(QLibraryInfo::TranslationsPath))) {
+			if(own->load(QStringLiteral("qtbase_") + name, qtTranslations())) {
 				qt = own.release();
 				QCoreApplication::installTranslator(qt);
 			}

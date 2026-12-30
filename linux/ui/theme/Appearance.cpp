@@ -19,6 +19,7 @@
 
 #include "Convert.h"
 #include "IconPacks.h"
+#include "Platform.h"
 #include "ThemeManager.h"
 #include "UserStyle.h"
 
@@ -240,6 +241,11 @@ void Appearance::start() {
 			refresh();
 		}
 	});
+	platform::watchContrast(this, [this] {
+		if(platform::contrastColors() != contrast) {
+			refresh();
+		}
+	});
 	apply();
 	applyDefaults();
 }
@@ -259,13 +265,19 @@ void Appearance::apply() {
 	const int mode = SETTING(THEME_MODE);
 	if(mode == SettingsManager::THEME_LIGHT) {
 		hints->setColorScheme(Qt::ColorScheme::Light);
+#ifdef _WIN32
+	} else if(mode == SettingsManager::THEME_DARK) {
+		// The title bars go by this. (With the colors of a theme that is light all the same, Qt leaves them light.)
+		hints->setColorScheme(Qt::ColorScheme::Dark);
+#endif
 	} else {
 		hints->unsetColorScheme();
 	}
 	const bool systemDark = hints->colorScheme() == Qt::ColorScheme::Dark;
-	custom = mode == SettingsManager::THEME_DARK || (mode == SettingsManager::THEME_SYSTEM && systemDark);
+	contrast = platform::contrastColors();
+	custom = !contrast && (mode == SettingsManager::THEME_DARK || (mode == SettingsManager::THEME_SYSTEM && systemDark));
 
-	const auto standard = QApplication::style()->standardPalette();
+	const auto standard = contrast ? *contrast : QApplication::style()->standardPalette();
 	const auto stored = storedPalette();
 	// The colors of the content are the ones of the settings, and these of the appearance where the settings have none. (They are
 	// the defaults before anything asks: what the appearance before this one left there would make a color that is set look like
@@ -287,7 +299,8 @@ void Appearance::apply() {
 			content.setColor(QPalette::Disabled, QPalette::Text, mixed(contentText, ground, 110));
 		}
 		dark = !isLight(standard.color(QPalette::Window));
-		edge = dark ? mixed(standard.color(QPalette::Window), standard.color(QPalette::WindowText), 50) : QColor();
+		// (With a high contrast Fusion draws the edges in the color of the text.)
+		edge = dark && !contrast ? mixed(standard.color(QPalette::Window), standard.color(QPalette::WindowText), 50) : QColor();
 		QApplication::setPalette(standard);
 	} else {
 		const auto background = colorOf(stored.background), surface = colorOf(stored.surface), text = colorOf(stored.text),
@@ -411,11 +424,11 @@ QColor colorOrDefault(SettingsManager::IntSetting setting) {
 } // namespace
 
 QColor Appearance::textColor() const {
-	return colorOrDefault(SettingsManager::TEXT_COLOR);
+	return contrast ? contrast->color(QPalette::Text) : colorOrDefault(SettingsManager::TEXT_COLOR);
 }
 
 QColor Appearance::backgroundColor() const {
-	return colorOrDefault(SettingsManager::BACKGROUND_COLOR);
+	return contrast ? contrast->color(QPalette::Base) : colorOrDefault(SettingsManager::BACKGROUND_COLOR);
 }
 
 } // namespace nox

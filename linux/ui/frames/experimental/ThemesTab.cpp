@@ -20,6 +20,7 @@
 
 #include "ChatMarkup.h"
 #include "Convert.h"
+#include "FileDialogs.h"
 #include "LiveSettings.h"
 #include "UserStyle.h"
 #include "settings/Icons.h"
@@ -34,7 +35,6 @@
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDir>
-#include <QFileDialog>
 #include <QFontDialog>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -588,7 +588,7 @@ struct ThemesTab::Impl {
 	}
 
 	void importTheme() {
-		const auto path = QFileDialog::getOpenFileName(&tab, tr("Import theme"), qs(ThemeManager::getDirectory()), tr("NoxDC++ themes (*.xml)"));
+		const auto path = filedialogs::openFile(&tab, tr("Import theme"), qs(ThemeManager::getDirectory()), tr("NoxDC++ themes (*.xml)"));
 		if(path.isEmpty()) {
 			return;
 		}
@@ -605,7 +605,7 @@ struct ThemesTab::Impl {
 	void saveTheme() {
 		const auto directory = ThemeManager::getDirectory();
 		dcpp::File::ensureDirectory(directory);
-		const auto path = QFileDialog::getSaveFileName(&tab, tr("Save theme"), QDir(qs(directory)).filePath(tr("Custom theme.xml")),
+		const auto path = filedialogs::saveFile(&tab, tr("Save theme"), QDir(qs(directory)).filePath(tr("Custom theme.xml")),
 			tr("NoxDC++ themes (*.xml)"));
 		if(path.isEmpty()) {
 			return;

@@ -18,10 +18,10 @@
 #include "MagnetDialog.h"
 
 #include "Convert.h"
+#include "FileDialogs.h"
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
-#include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -99,7 +99,7 @@ MagnetDialog::MagnetDialog(QWidget* parent, const dcpp::Magnet::Metadata& metada
 	auto* browse = new QPushButton(tr("Browse..."), this);
 	browse->setEnabled(metadata.canDownload());
 	connect(browse, &QPushButton::clicked, this, [this] {
-		const auto path = QFileDialog::getSaveFileName(this, tr("Download magnet file"), destination->text(), tr("All files (*)"));
+		const auto path = filedialogs::saveFile(this, tr("Download magnet file"), destination->text(), tr("All files (*)"));
 		if(!path.isEmpty()) {
 			destination->setText(path);
 		}

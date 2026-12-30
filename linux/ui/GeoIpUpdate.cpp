@@ -16,14 +16,18 @@
 #include <atomic>
 #include <cstring>
 
+#include <QByteArray>
+
+#ifdef _WIN32
+#include <wincrypt.h>
+#else
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <QByteArray>
-
 #include <openssl/evp.h>
 #include <openssl/rand.h>
+#endif
 
 #include <dcpp/connection/http/HttpConnection.h>
 #include <dcpp/connection/http/HttpManager.h>
@@ -43,9 +47,6 @@ namespace nox {
 
 namespace {
 
-const char* const Prefix = "v1:";
-const size_t KeyBytes = 32, NonceBytes = 12, TagBytes = 16;
-
 std::string base64(const std::string& data) {
 	const auto encoded = QByteArray::fromRawData(data.data(), static_cast<qsizetype>(data.size())).toBase64();
 	return std::string(encoded.constData(), static_cast<size_t>(encoded.size()));
@@ -55,6 +56,12 @@ std::string fromBase64(const std::string& text) {
 	const auto decoded = QByteArray::fromBase64(QByteArray::fromRawData(text.data(), static_cast<qsizetype>(text.size())));
 	return std::string(decoded.constData(), static_cast<size_t>(decoded.size()));
 }
+
+#ifndef _WIN32
+
+/** What a protected key begins with here. */
+const char* const Prefix = "v1:";
+const size_t KeyBytes = 32, NonceBytes = 12, TagBytes = 16;
 
 std::string keyFile() {
 	return Util::getPath(Util::PATH_USER_CONFIG) + "GeoIP.key";
@@ -103,6 +110,8 @@ bool masterKey(std::array<unsigned char, KeyBytes>& key, bool create) {
 	return true;
 }
 
+#endif
+
 /** What a MaxMind license key looks like as typed (not the base 64 of a protected one). */
 bool looksTyped(const std::string& value) {
 	return value.size() >= 16 && value.size() <= 64 && std::all_of(value.begin(), value.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; });
@@ -143,7 +152,12 @@ public:
 
 	void abort() override {
 		cancelled = true;
-		if(!pthread_equal(pthread_self(), threadHandle)) {
+#ifdef _WIN32
+		const bool own = ::GetCurrentThreadId() == threadId;
+#else
+		const bool own = pthread_equal(pthread_self(), threadHandle);
+#endif
+		if(!own) {
 			join();
 		}
 	}
@@ -183,6 +197,43 @@ private:
 	std::atomic<int64_t> totalSize { -1 }, transferred { 0 };
 	std::atomic<double> speed { 0 };
 };
+
+#ifdef _WIN32
+
+// With the data protection of Windows, which only the account of the user can undo, as the program of win32/ does it.
+
+std::string GeoIpUpdate::protectKey(const std::string& key) {
+	if(key.empty()) {
+		return {};
+	}
+	DATA_BLOB in { static_cast<DWORD>(key.size()), reinterpret_cast<BYTE*>(const_cast<char*>(key.data())) }, out {};
+	if(!::CryptProtectData(&in, L"" APPNAME " MaxMind license key", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) {
+		throw Exception("Could not protect MaxMind license key");
+	}
+	const std::string sealed(reinterpret_cast<const char*>(out.pbData), out.cbData);
+	::LocalFree(out.pbData);
+	return base64(sealed);
+}
+
+std::string GeoIpUpdate::unprotectKey(const std::string& stored) {
+	if(stored.empty() || stored.size() > 16384) {
+		return {};
+	}
+	if(looksTyped(stored)) {
+		return stored;   // typed in before the keys were protected
+	}
+	auto sealed = fromBase64(stored);
+	DATA_BLOB in { static_cast<DWORD>(sealed.size()), reinterpret_cast<BYTE*>(&sealed[0]) }, out {};
+	if(sealed.empty() || !::CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) {
+		return {};
+	}
+	const std::string key(reinterpret_cast<const char*>(out.pbData), out.cbData);
+	::SecureZeroMemory(out.pbData, out.cbData);
+	::LocalFree(out.pbData);
+	return key;
+}
+
+#else
 
 std::string GeoIpUpdate::protectKey(const std::string& key) {
 	if(key.empty()) {
@@ -251,10 +302,13 @@ std::string GeoIpUpdate::unprotectKey(const std::string& stored) {
 	return key;
 }
 
+#endif
+
 void GeoIpUpdate::protectStoredKey() {
 	auto* settings = SettingsManager::getInstance();
 	const auto stored = settings->get(SettingsManager::MAXMIND_LICENSE_KEY);
-	if(stored.empty() || stored.compare(0, std::strlen(Prefix), Prefix) == 0 || !looksTyped(stored)) {
+	// (What is protected is longer than a key, or has other signs in it.)
+	if(stored.empty() || !looksTyped(stored)) {
 		return;
 	}
 	try {

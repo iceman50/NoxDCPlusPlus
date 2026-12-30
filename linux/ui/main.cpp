@@ -15,7 +15,6 @@
 #include "Convert.h"
 #include "CoreHost.h"
 #include "DesktopIntegration.h"
-#include "DesktopNotifier.h"
 #include "HubSession.h"
 #include "Language.h"
 #include "MainWindow.h"
@@ -24,38 +23,31 @@
 #include "theme/Appearance.h"
 #include "theme/DataFolder.h"
 #include "PlainText.h"
+#include "Platform.h"
 #include "ProfileImportUi.h"
 #include "Smoke.h"
 #include "SingleInstance.h"
 #include "SplashWindow.h"
 #include "UserStyle.h"
 #include "settings/Icons.h"
+#include "CrashSmoke.h"
 #include "FramesSmoke.h"
 #include "SettingsSmoke.h"
 
-#include <csignal>
 #include <cstdio>
 #include <memory>
 
-#include <sys/socket.h>
-#include <unistd.h>
-
 #include <QApplication>
 #include <QCommandLineParser>
-#include <QDBusConnection>
 #include <QDir>
-#include <QEventLoop>
 #include <QFont>
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPixmap>
 #include <QProcess>
-#include <QSocketNotifier>
 #include <QRandomGenerator>
 #include <QRegularExpression>
-#include <QScreen>
-#include <QThread>
 #include <QTimer>
 
 #include <dcpp/core/version.h>
@@ -66,97 +58,6 @@
 #include "../common/ProfileLanguage.h"
 
 namespace {
-
-int signalPipe[2] = { -1, -1 };
-
-void onSignal(int) {
-	const char byte = 1;
-	if(::write(signalPipe[0], &byte, 1) < 0) {
-		// Nothing to do: the next signal tries again.
-	}
-}
-
-/** SIGINT, SIGTERM and SIGHUP close the main window, as the user's click would. */
-void watchSignals(QApplication& app, nox::MainWindow*& window) {
-	if(::socketpair(AF_UNIX, SOCK_STREAM, 0, signalPipe) != 0) {
-		return;
-	}
-	struct sigaction action;
-	action.sa_handler = onSignal;
-	sigemptyset(&action.sa_mask);
-	action.sa_flags = SA_RESTART;
-	for(const int number: { SIGINT, SIGTERM, SIGHUP }) {
-		sigaction(number, &action, nullptr);
-	}
-	auto* notifier = new QSocketNotifier(signalPipe[1], QSocketNotifier::Read, &app);
-	QObject::connect(notifier, &QSocketNotifier::activated, &app, [&app, &window] {
-		char byte;
-		if(::read(signalPipe[1], &byte, 1) < 0) {
-			return;
-		}
-		if(window) {
-			// A signal says to end, not to ask.
-			window->closeNow();
-		} else {
-			app.quit();
-		}
-	});
-}
-
-/** The main window while there is one, for `onMessage`. */
-nox::MainWindow* const* mainWindow = nullptr;
-QtMessageHandler messagesBefore = nullptr;
-
-/** Some desktops end without a word to the programs, and one that crashes does, too. All there is then is that Qt cannot reach the
-desktop anymore: it says so, and ends the program at once. So this is the moment to save. */
-void onMessage(QtMsgType type, const QMessageLogContext& context, const QString& text) {
-	messagesBefore(type, context, text);
-	const bool wayland = text.startsWith(QStringLiteral("The Wayland connection "));
-	const bool x11 = text.startsWith(QStringLiteral("The X11 connection broke"));
-	if((!wayland && !x11) || !mainWindow || !*mainWindow || QThread::currentThread() != qApp->thread()) {
-		return;
-	}
-	(*mainWindow)->sessionEnds();
-	if(x11) {
-		// Qt would end the program by way of the destructors of everything, under the threads of the core that still run.
-		std::fflush(nullptr);
-		::_exit(1);
-	}
-}
-
-/** Whether the only screen is the one WSLg makes up until its connection to the Windows desktop is there. */
-bool placeholderScreen() {
-	const auto screens = QGuiApplication::screens();
-	return screens.size() == 1 && screens.front()->manufacturer() == QStringLiteral("weston") && screens.front()->model() == QStringLiteral("rdp")
-		&& screens.front()->geometry().size() == QSize(640, 480);
-}
-
-/** Under WSL the first program that is started also starts WSLg, which connects to the Windows desktop a few seconds later. A
-window that comes up while it connects is never shown there, and the program runs without one. So no window is opened until
-the real screen has taken the place of the 640x480 one; when that does not happen, the program goes on as it is. */
-void waitForDesktop() {
-	if(!QGuiApplication::platformName().startsWith(QStringLiteral("wayland")) || !placeholderScreen()) {
-		return;
-	}
-	QEventLoop loop;
-	QTimer look;
-	QObject::connect(&look, &QTimer::timeout, &loop, [&loop, &look] {
-		if(!placeholderScreen()) {
-			// The screen comes in the middle of the connecting: a window 30 ms later was lost all the same.
-			look.stop();
-			QTimer::singleShot(500, &loop, &QEventLoop::quit);
-		}
-	});
-	look.start(50);
-	QTimer::singleShot(15000, &loop, [&loop, &look] {
-		if(!look.isActive()) {
-			return;
-		}
-		std::fprintf(stderr, "nox-qt: the Windows desktop did not connect to WSLg; the window may not be shown\n");
-		loop.quit();
-	});
-	loop.exec();
-}
 
 /** What hubs show for the user. A hub does not log anybody in without one, so the profile has one before a hub is
 opened: the one asked for with --nick, else what the user types at the first start (or, when nobody can be asked, a
@@ -171,17 +72,20 @@ void ensureNick(const QString& wanted, bool canAsk) {
 		nick = QInputDialog::getText(nullptr, QApplication::translate("main", "Welcome to NoxDC++"),
 			QApplication::translate("main", "Choose the nick other users will see in the hubs:")).trimmed();
 	}
+	// What NMDC hubs cannot carry in a nick.
+	nick.remove(QRegularExpression(QStringLiteral("[$|<>\\s]")));
 	if(nick.isEmpty()) {
 		nick = QStringLiteral("nox-%1").arg(QRandomGenerator::global()->bounded(1000, 10000));
 	}
-	// What NMDC hubs cannot carry in a nick.
-	nick.remove(QRegularExpression(QStringLiteral("[$|<>\\s]")));
 	settings->set(dcpp::SettingsManager::NICK, nox::ss(nick));
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
+	if(const auto result = nox::platform::start(argc, argv)) {
+		return *result;
+	}
 	QApplication app(argc, argv);
 	QApplication::setApplicationName(QStringLiteral("NoxDC++"));
 	// The program ends when its main window is closed (it asks for that), not when the last window is hidden: the main
@@ -193,11 +97,11 @@ int main(int argc, char** argv) {
 	nox::watchTexts();
 
 	QCommandLineParser parser;
-	parser.setApplicationDescription(QApplication::translate("main", "NoxDC++, the desktop interface for Linux."));
+	parser.setApplicationDescription(nox::platform::description());
 	parser.addHelpOption();
 	parser.addVersionOption();
 	const QCommandLineOption config({ QStringLiteral("c"), QStringLiteral("config") },
-		QApplication::translate("main", "Use this profile folder (default: ~/.noxdc++)."), QStringLiteral("folder"));
+		nox::platform::profileHelp(), QStringLiteral("folder"));
 	const QCommandLineOption downloads(QStringLiteral("downloads"),
 		QApplication::translate("main", "Where downloads go when the profile does not say."), QStringLiteral("folder"));
 	const QCommandLineOption nickOption(QStringLiteral("nick"),
@@ -247,13 +151,15 @@ int main(int argc, char** argv) {
 	const QCommandLineOption smokeHubList(QStringLiteral("smoke-hublist"), QString(), QStringLiteral("url"));
 	const QCommandLineOption smokeWindows(QStringLiteral("smoke-windows"), QString(), QStringLiteral("windows"));
 	const QCommandLineOption smokeFramesHub(QStringLiteral("smoke-frames-hub"), QString(), QStringLiteral("address"));
+	const QCommandLineOption smokeFramesPart(QStringLiteral("smoke-frames-part"), QString(), QStringLiteral("name"));
 	const QCommandLineOption smokeGeoUrl(QStringLiteral("smoke-geo-url"), QString(), QStringLiteral("address"));
 	const QCommandLineOption smokePlugin(QStringLiteral("smoke-plugin"), QString(), QStringLiteral("package"));
 	const QCommandLineOption smokeImportAuto(QStringLiteral("smoke-import-auto"));
-	for(const auto* option: { &smokeImportAuto, &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeGeoUrl, &smokePlugin, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeRtf, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
+	const QCommandLineOption smokeCrash(QStringLiteral("smoke-crash"), QString(), QStringLiteral("kind"));
+	for(const auto* option: { &smokeCrash, &smokeImportAuto, &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeFramesPart, &smokeGeoUrl, &smokePlugin, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeRtf, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
 		parser.addOption(*option);
 	}
-	parser.process(app);
+	parser.process(QStringList(QApplication::applicationFilePath()) + nox::platform::arguments());
 
 	// The links that the desktop hands to the program. The copy that uses this profile folder takes them when there is one;
 	// then this one has nothing more to do (it is the Windows program's way, too).
@@ -268,15 +174,15 @@ int main(int argc, char** argv) {
 			std::fprintf(stderr, "nox-qt: %s is not a link to a hub, a magnet link or the package of a plugin; ignored\n", qPrintable(argument));
 		}
 	}
-	const bool testing = parser.isSet(smokeHub) || parser.isSet(smokeSettings) || parser.isSet(smokeFrames);
-	const auto profileFolder = parser.value(config).isEmpty() ? QDir::homePath() + QStringLiteral("/.noxdc++") : parser.value(config);
+	const bool testing = parser.isSet(smokeHub) || parser.isSet(smokeSettings) || parser.isSet(smokeFrames) || parser.isSet(smokeCrash);
+	const auto profileFolder = parser.value(config).isEmpty() ? nox::platform::defaultProfile() : parser.value(config);
 	if(!testing && nox::SingleInstance::handOver(profileFolder, links, parser.values(connectTo))) {
 		return 0;
 	}
 
 	// Before anything that can open a window (the import's question, an error, the splash).
 	nox::useLanguage(profileFolder);
-	waitForDesktop();
+	nox::platform::waitForDesktop();
 
 	nox::CoreHost core;
 	nox::CoreOptions coreOptions;
@@ -344,9 +250,21 @@ int main(int argc, char** argv) {
 	splash.setStage(QApplication::translate("main", "Starting user interface"));
 	QApplication::processEvents();
 
+	// Files with saved data that were damaged: the program goes on without what they had, and the user has to know.
+	QStringList lost;
+	for(const auto& text: dcpp::Util::getUnreadable()) {
+		lost += nox::qs(text);
+		std::fprintf(stderr, "nox-qt: %s\n", text.c_str());
+	}
+
 	// The first start asks for a nick: the splash does not stay in front of the question.
 	if(parser.value(nickOption).trimmed().isEmpty() && dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::NICK).empty()) {
 		splash.finish();
+		if(visible && !lost.isEmpty()) {
+			// (This is no first start, then.)
+			QMessageBox::warning(nullptr, QStringLiteral("NoxDC++"), lost.join(QStringLiteral("\n\n")));
+			lost.clear();
+		}
 	}
 	ensureNick(parser.value(nickOption), QGuiApplication::platformName() != QStringLiteral("offscreen"));
 	// The emoticon packages that come with the program are in its data folder.
@@ -359,20 +277,23 @@ int main(int argc, char** argv) {
 	nox::ensureUserMatching();
 
 	nox::MainWindow* window = nullptr;
-	watchSignals(app, window);
-	mainWindow = &window;
-	messagesBefore = qInstallMessageHandler(onMessage);
+	nox::platform::watch(app, window);
 	window = new nox::MainWindow(&core);
 	// With --passive the program does not download the country database on its own either (File > GeoIP database update does).
 	window->setGeoAutoUpdate(!coreOptions.passive);
 	if(!testing) {
 		// (A self-test shows nothing on the desktop of whoever runs it.)
-		nox::notifications::setDesktop(new nox::DesktopNotifier(QDBusConnection::sessionBus(), window));
+		nox::notifications::useDesktop(window);
 		window->watchSessionEnd();
 	}
 	window->show();
 	window->restoreWindows();
 	splash.finish();
+	if(visible && !lost.isEmpty()) {
+		auto* box = new QMessageBox(QMessageBox::Warning, QStringLiteral("NoxDC++"), lost.join(QStringLiteral("\n\n")), QMessageBox::Ok, window);
+		box->setAttribute(Qt::WA_DeleteOnClose);
+		box->open();
+	}
 	for(const auto& address: parser.values(connectTo)) {
 		window->openHub(address);
 	}
@@ -412,6 +333,10 @@ int main(int argc, char** argv) {
 		}
 	}
 
+	if(parser.isSet(smokeCrash)) {
+		QTimer::singleShot(0, window, [kind = parser.value(smokeCrash)] { nox::crashSmoke(kind); });
+	}
+
 	int settingsResult = -1;
 	if(parser.isSet(smokeSettings)) {
 		settingsResult = nox::runSettingsSmoke(window, parser.value(smokeSettings));
@@ -420,6 +345,7 @@ int main(int argc, char** argv) {
 		nox::FramesSmokeOptions frameOptions;
 		frameOptions.hubList = parser.value(smokeHubList);
 		frameOptions.hub = parser.value(smokeFramesHub);
+		frameOptions.part = parser.value(smokeFramesPart);
 		frameOptions.geoServer = parser.value(smokeGeoUrl);
 		frameOptions.plugin = parser.value(smokePlugin);
 		settingsResult = nox::runFramesSmoke(window, parser.value(smokeFrames), frameOptions);

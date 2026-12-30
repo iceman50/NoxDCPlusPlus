@@ -78,7 +78,9 @@ StatusMessage::StatusMessage(QWidget* parent) : ElidedLabel(parent) {
 void StatusMessage::say(const QString& text, qint64 time) {
 	// As the Windows program shows it: the time it was said in front.
 	const auto at = time > 0 ? time : static_cast<qint64>(::time(nullptr));
-	const auto line = QStringLiteral("[") + qs(dcpp::Util::getShortTimeString(static_cast<time_t>(at))) + QStringLiteral("] ") + text;
+	// (No more of it than a tool tip has room for.)
+	constexpr qsizetype most = 1000;
+	const auto line = QStringLiteral("[") + qs(dcpp::Util::getShortTimeString(static_cast<time_t>(at))) + QStringLiteral("] ") + (text.size() > most ? text.left(most) + QChar(0x2026) : text);
 	setText(line);
 	// The tool tip lists the messages before this one too (and shows one that is cut off whole).
 	lines.push_back(line);

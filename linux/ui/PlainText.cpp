@@ -15,6 +15,7 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QHelpEvent>
+#include <QLabel>
 #include <QMessageBox>
 #include <QStyle>
 #include <QStyleOptionViewItem>
@@ -35,6 +36,8 @@ public:
 		if(event->type() == QEvent::Polish) {
 			if(auto* box = qobject_cast<QMessageBox*>(watched)) {
 				box->setTextFormat(Qt::PlainText);
+			} else if(auto* label = qobject_cast<QLabel*>(watched); label && label->textFormat() == Qt::AutoText) {
+				label->setTextFormat(Qt::PlainText);
 			}
 		} else if(event->type() == QEvent::ToolTip) {
 			auto* view = qobject_cast<QAbstractItemView*>(watched->parent());

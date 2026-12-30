@@ -19,9 +19,9 @@
 #include "EmoticonPackDialog.h"
 
 #include "Convert.h"
+#include "FileDialogs.h"
 #include "settings/Icons.h"
 
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -181,14 +181,14 @@ void EmoticonPackDialog::selectRule() {
 }
 
 void EmoticonPackDialog::browseIcon() {
-	const auto path = QFileDialog::getOpenFileName(this, tr("Image"), iconPath->text(), tr("Emoticon images (*.bmp *.ico *.png);;All files (*)"));
+	const auto path = filedialogs::openFile(this, tr("Image"), iconPath->text(), tr("Emoticon images (*.bmp *.ico *.png);;All files (*)"));
 	if(!path.isEmpty()) {
 		iconPath->setText(path);
 	}
 }
 
 void EmoticonPackDialog::importPackage() {
-	const auto path = QFileDialog::getOpenFileName(this, tr("Import"), QString(),
+	const auto path = filedialogs::openFile(this, tr("Import"), QString(),
 		tr("NoxDC++ emoticon packages (*.dcemo);;XML emoticon packages (*.xml);;All files (*)"));
 	if(!path.isEmpty()) {
 		importPackage(path);
@@ -253,7 +253,7 @@ bool EmoticonPackDialog::exportTo(const QString& path) {
 }
 
 void EmoticonPackDialog::exportPackage() {
-	auto path = QFileDialog::getSaveFileName(this, tr("Export .dcemo"), defaultExport, tr("NoxDC++ emoticon packages (*.dcemo)"));
+	auto path = filedialogs::saveFile(this, tr("Export .dcemo"), defaultExport, tr("NoxDC++ emoticon packages (*.dcemo)"));
 	if(path.isEmpty()) {
 		return;
 	}

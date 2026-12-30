@@ -28,6 +28,8 @@ namespace dcpp { class Client; class UserCommand; }
 
 namespace nox {
 
+class WorkQueue;
+
 class HubSession : public QObject {
 	Q_OBJECT
 
@@ -131,11 +133,12 @@ private:
 	/** What the listener gathered; delivered in one piece, so that a hub that lists ten thousand users makes a few
 	signals, not ten thousand. */
 	void deliverUsers();
-	void post(std::function<void ()> work);
 	void deliverPrivate(PmEvent event);
 
 	QString address;
 	dcpp::Client* client = nullptr;
+	/** From the threads of the core to the one of the window. */
+	WorkQueue* queue;
 	std::unique_ptr<Listener> listener;
 	State current = Connecting;
 	QString name, description;

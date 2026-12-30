@@ -17,6 +17,8 @@
 
 #include "DataFolder.h"
 
+#include "../Paths.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -30,12 +32,15 @@ std::string dataFolder() {
 		if(!asked.isEmpty()) {
 			candidates << asked;
 		}
+#ifdef _WIN32
+		candidates << QCoreApplication::applicationDirPath();
+#else
 		candidates << QCoreApplication::applicationDirPath() + QStringLiteral("/../share/noxdcpp")
 			<< QStringLiteral("/usr/local/share/noxdcpp") << QStringLiteral("/usr/share/noxdcpp");
+#endif
 		for(const auto& candidate: candidates) {
 			if(QFileInfo(candidate + QStringLiteral("/Themes")).isDir()) {
-				auto path = QDir::cleanPath(QDir(candidate).absolutePath());
-				return path.toStdString() + "/";
+				return systemFolder(QDir::cleanPath(QDir(candidate).absolutePath())).toStdString();
 			}
 		}
 		return std::string();

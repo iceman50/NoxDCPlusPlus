@@ -19,10 +19,10 @@
 #include "EmoticonImages.h"
 
 #include "Convert.h"
+#include "PictureReader.h"
 
 #include <QGuiApplication>
 #include <QHash>
-#include <QImageReader>
 #include <QScreen>
 
 #include <algorithm>
@@ -69,16 +69,14 @@ std::vector<unsigned> readIconBitDepths(const std::string& path) {
 /** The picture of a file that is nearest to what is asked for: for an .ico file the frame closest in height, then in color
  * depth (never one of fewer than 16 bits when another exists), else the only picture. */
 QImage bestFrame(const QString& path, int targetHeight, int preferredDepth, bool selectBest) {
-	QImageReader reader(path);
-	const int count = selectBest ? std::max(reader.imageCount(), 1) : 1;
+	// (What scaled() takes at most needs 64 MB.)
+	PictureReader reader(path, selectBest ? PictureReader::ICON : 64);
+	const int count = selectBest ? reader.count() : std::min(reader.count(), 1);
 	const auto depths = selectBest ? readIconBitDepths(ss(path)) : std::vector<unsigned>();
 	QImage best;
 	uint64_t bestScore = UINT64_MAX;
 	for(int index = 0; index < count; ++index) {
-		if(count > 1 && !reader.jumpToImage(index)) {
-			continue;
-		}
-		const auto candidate = reader.read();
+		const auto candidate = reader.read(index);
 		if(candidate.isNull() || !candidate.width() || !candidate.height()) {
 			continue;
 		}
@@ -152,10 +150,8 @@ QImage emoticonImage(const std::string& name, int size, int bitDepth) {
 		return found.value();
 	}
 	const auto isIcon = Text::toLower(Util::getFileExt(path)) == ".ico";
-	auto image = scaled(bestFrame(qs(path), raster, bitDepth, isIcon), raster, 0, true);
-	if(image.isNull()) {
-		return image;
-	}
+	// (A file without a usable picture is remembered as well: a chat asks for it each time.)
+	const auto image = scaled(bestFrame(qs(path), raster, bitDepth, isIcon), raster, 0, true);
 	if(cache.size() >= 128) {
 		cache.erase(cache.begin());
 	}

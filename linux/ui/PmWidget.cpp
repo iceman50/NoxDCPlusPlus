@@ -56,6 +56,7 @@ PmWidget::PmWidget(const QString& cid, const QString& hub, const QString& nick, 
 	header = new PageHeader(this);
 	chat = new ChatView(this);
 	chat->setAccessibleName(tr("Chat"));
+	chat->setRoute([this] { return ChatView::Route { hubUrl, userCid }; });
 	// A double click on the name of the other user: their file list, as the setting says (the other choices of it are
 	// about a hub, where the user is among others).
 	chat->setNickHandler([this](const QString&) {

@@ -14,6 +14,7 @@
 #include "ChatInput.h"
 #include "ChatView.h"
 #include "Convert.h"
+#include "Paths.h"
 
 #include <algorithm>
 #include <atomic>
@@ -107,7 +108,7 @@ QStringList ChatDrops::filesOf(const QMimeData* mime) {
 	if(mime && mime->hasUrls()) {
 		for(const auto& url: mime->urls()) {
 			if(url.isLocalFile()) {
-				files << url.toLocalFile();
+				files << systemPath(url.toLocalFile());
 			}
 		}
 	}
@@ -153,9 +154,14 @@ bool ChatDrops::dropText(const QString& text) {
 	return true;
 }
 
-bool ChatDrops::dropFiles(const QStringList& files) {
-	if(files.isEmpty() || !takesFiles()) {
+bool ChatDrops::dropFiles(const QStringList& paths) {
+	if(paths.isEmpty() || !takesFiles()) {
 		return false;
+	}
+	// The core takes the name of a file from its path, with the separator of the system.
+	QStringList files;
+	for(const auto& path: paths) {
+		files << systemPath(path);
 	}
 	auto* settings = dcpp::SettingsManager::getInstance();
 	auto batch = std::make_shared<Batch>();

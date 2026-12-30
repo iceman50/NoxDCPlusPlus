@@ -130,10 +130,14 @@ connections(nullptr)
 
 	if(SETTING(NICK).empty()) {
 		// fill the Nick field with the name of the user's account.
+#ifdef _WIN32
+		auto name = qEnvironmentVariable("USERNAME");
+#else
 		auto name = qEnvironmentVariable("USER");
 		if(name.isEmpty()) {
 			name = qEnvironmentVariable("LOGNAME");
 		}
+#endif
 		if(!name.isEmpty()) {
 			static_cast<QLineEdit*>(items[0].widget)->setText(name);
 		}

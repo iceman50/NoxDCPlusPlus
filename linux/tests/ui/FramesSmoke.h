@@ -28,6 +28,10 @@ struct FramesSmokeOptions {
 	QString geoServer;
 	/** A plugin package (.dcext2) to install, use and remove: the SDK's example plugin, which the build packs for the test. */
 	QString plugin;
+	/** Which part of it to do, so that several copies of the program can do them at the same time: "commands", "parts", "tools" or "lists".
+	 * Empty for all of them, one after the other. */
+	QString part;
+	bool does(const char* name) const { return part.isEmpty() || part == QLatin1String(name); }
 };
 
 /** Returns 0 when every check passed. */

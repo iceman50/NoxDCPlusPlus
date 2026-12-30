@@ -19,13 +19,13 @@
 #include "IconsTab.h"
 
 #include "Convert.h"
+#include "FileDialogs.h"
 #include "LiveSettings.h"
 #include "settings/SettingsPage.h"
 #include "theme/IconPacks.h"
 
 #include <QComboBox>
 #include <QDesktopServices>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -415,7 +415,7 @@ void IconsTab::useSelected() {
 }
 
 void IconsTab::browse() {
-	const auto path = QFileDialog::getOpenFileName(this, tr("Browse"), IconPacks::directory(),
+	const auto path = filedialogs::openFile(this, tr("Browse"), IconPacks::directory(),
 		tr("NoxDC++ icon packages (*.dcico);;All files (*)"));
 	if(path.isEmpty()) {
 		return;

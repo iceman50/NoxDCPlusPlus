@@ -13,6 +13,7 @@
 
 #include <QApplication>
 #include <QKeyEvent>
+#include <QScreen>
 #include <QTextDocument>
 
 #include <dcpp/settings/SettingsManager.h>
@@ -70,8 +71,11 @@ QString ChatInput::take() {
 }
 
 int ChatInput::heightFor(int lines) const {
-	const int content = lines * fontMetrics().lineSpacing() + static_cast<int>(2 * document()->documentMargin());
-	return content + 2 * frameWidth() + contentsMargins().top() + contentsMargins().bottom();
+	const int around = static_cast<int>(2 * document()->documentMargin()) + 2 * frameWidth() + contentsMargins().top() + contentsMargins().bottom();
+	// However many lines the settings ask for, the box takes no more than half of the screen: the window has to fit on it.
+	const auto* display = screen();
+	const int most = std::max(display ? display->availableGeometry().height() / 2 : 0, fontMetrics().lineSpacing());
+	return static_cast<int>(std::min<qint64>(static_cast<qint64>(lines) * fontMetrics().lineSpacing(), most)) + around;
 }
 
 int ChatInput::shownLines() const {

@@ -13,8 +13,14 @@
 #include "Convert.h"
 #include "CrashLog.h"
 #include "Language.h"
+#include "WorkQueue.h"
 #include "plugins/PluginUiQt.h"
+#include "theme/DataFolder.h"
+#ifdef _WIN32
+#include "win/HostUtil.h"
+#else
 #include "../common/HostUtil.h"
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -25,6 +31,7 @@
 
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QFileInfo>
 #include <QMetaObject>
 
 #include <dcpp/DCPlusPlus.h>
@@ -56,9 +63,9 @@ public:
 			// For finding out what the core is doing while the windows are not up yet (NOX_LOG_STDERR=1).
 			std::fprintf(stderr, "[%s] %s\n", qPrintable(area), qPrintable(text));
 		}
-		QMetaObject::invokeMethod(host, [host = host, time, severity, area, text] {
+		host->queue->addLine(std::string(), message->getText().size(), [host = host, time, severity, area, text] {
 			Q_EMIT host->logMessage(time, severity, area, text);
-		}, Qt::QueuedConnection);
+		});
 	}
 
 private:
@@ -66,7 +73,7 @@ private:
 	const bool echo = qEnvironmentVariableIntValue("NOX_LOG_STDERR") != 0;
 };
 
-CoreHost::CoreHost(QObject* parent) : QObject(parent) { }
+CoreHost::CoreHost(QObject* parent) : QObject(parent), queue(new WorkQueue(this)) { }
 
 CoreHost::~CoreHost() {
 	stop();
@@ -81,41 +88,67 @@ bool CoreHost::start(const CoreOptions& options, QString& error,
 
 	Util::PathsMap paths;
 	string configDir;
+#ifndef _WIN32
 	bool newProfile = false;
+#endif
 	if(!options.config.isEmpty()) {
-		configDir = withSlash(ss(options.config));
+		configDir = withSlash(ss(QFileInfo(options.config).absoluteFilePath()));
+#ifndef _WIN32
 		newProfile = !isFolder(configDir);
+#endif
 		paths[Util::PATH_USER_CONFIG] = configDir;
 		paths[Util::PATH_USER_LOCAL] = configDir;
-		paths[Util::PATH_FILE_LISTS] = configDir + "FileLists/";
-		paths[Util::PATH_HUB_LISTS] = configDir + "HubLists/";
+		paths[Util::PATH_FILE_LISTS] = configDir + "FileLists" PATH_SEPARATOR_STR;
+		paths[Util::PATH_HUB_LISTS] = configDir + "HubLists" PATH_SEPARATOR_STR;
 		paths[Util::PATH_NOTEPAD] = configDir + "Notepad.txt";
-	} else {
+#ifdef _WIN32
+		// (The default is the user's own folder for downloads only when the settings are in the one for settings.)
+		paths[Util::PATH_DOWNLOADS] = configDir + "Downloads" PATH_SEPARATOR_STR;
+#endif
+	}
+#ifndef _WIN32
+	else {
 		const char* home = std::getenv("HOME");
 		newProfile = !isFolder(string(home ? home : "/tmp") + "/.noxdc++");
 	}
+#endif
 	if(!options.downloads.isEmpty()) {
 		paths[Util::PATH_DOWNLOADS] = withSlash(ss(options.downloads));
 	}
+#ifndef _WIN32
+	// (The core knows where they are on Windows, and how to write a folder there that gettext can read.)
 	if(const auto languages = languageFolder(); !languages.empty()) {
 		paths[Util::PATH_LOCALE] = languages;
 	}
+	// The pages that the web server shows are where the themes and the icon packs are.
+	if(const auto data = dataFolder(); !data.empty()) {
+		paths[Util::PATH_RESOURCES] = withSlash(data);
+	}
+#endif
 	Util::initialize(paths);
 	configDir = Util::getPath(Util::PATH_USER_CONFIG);
 	config = qs(configDir);
 
+#ifndef _WIN32
 	// What is in the profile (keys, accounts) is nobody else's business. A folder that already existed is left as
 	// its owner made it.
 	struct stat info;
 	if(newProfile && ::stat(configDir.c_str(), &info) == 0 && (info.st_mode & 077)) {
 		::chmod(configDir.c_str(), 0700);
 	}
+#endif
 
 	lock = std::make_unique<ProfileLock>();
 	if(!lock->take(configDir + "noxdcppd.lock", "noxdc++")) {
+#ifdef _WIN32
+		error = lock->couldNotOpen()
+			? tr("The profile folder %1 cannot be used: %2").arg(config, qs(lock->reason()))
+			: tr("Another copy of NoxDC++ is already using %1.").arg(config);
+#else
 		error = lock->couldNotOpen()
 			? tr("The profile folder %1 cannot be used (see the terminal).").arg(config)
 			: tr("Another copy of NoxDC++ (or noxdcppd) is already using %1.").arg(config);
+#endif
 		lock.reset();
 		return false;
 	}
@@ -125,6 +158,13 @@ bool CoreHost::start(const CoreOptions& options, QString& error,
 	if(options.beforeLoad && !options.beforeLoad(qs(Util::getPath(Util::PATH_USER_CONFIG)), qs(Util::getPath(Util::PATH_USER_LOCAL)))) {
 		lock.reset();
 		error.clear();
+		return false;
+	}
+
+	string reason;
+	if(const auto file = findUnreadable(reason); !file.empty()) {
+		error = tr("%1 cannot be opened: %2").arg(qs(file), qs(reason));
+		lock.reset();
 		return false;
 	}
 

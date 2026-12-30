@@ -18,6 +18,7 @@
 #include "FilePickers.h"
 
 #include "Convert.h"
+#include "Paths.h"
 
 #include <QDir>
 
@@ -36,20 +37,14 @@ QStringList& recent() {
 	return list;
 }
 
-QString withSeparator(QString folder) {
-	if(!folder.isEmpty() && !folder.endsWith(QLatin1Char('/'))) {
-		folder += QLatin1Char('/');
-	}
-	return folder;
-}
-
 } // namespace
 
 const QStringList& lastDirs() {
 	return recent();
 }
 
-void addLastDir(const QString& folder) {
+void addLastDir(const QString& chosen) {
+	const auto folder = systemPath(chosen);
 	auto& list = recent();
 	list.removeAll(folder);
 	while(list.size() >= 10) {
@@ -66,7 +61,7 @@ QString downloadFolder() {
 	if(folder.empty()) {
 		folder = dcpp::Util::getPath(dcpp::Util::PATH_DOWNLOADS);
 	}
-	return withSeparator(qs(folder));
+	return systemFolder(qs(folder));
 }
 
 QString downloadToFolder() {
@@ -74,7 +69,7 @@ QString downloadToFolder() {
 	if(folder.empty() || !dcpp::File::isDirectory(folder)) {
 		return downloadFolder();
 	}
-	return withSeparator(qs(folder));
+	return systemFolder(qs(folder));
 }
 
 } // namespace filepickers
