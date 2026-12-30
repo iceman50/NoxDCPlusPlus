@@ -242,6 +242,9 @@ private:
 	size_t failoverIndex;
 	bool usingFailover;
 	CountType countType;
+	/** What the settings said of these two when they were last read; the window of the hub can choose otherwise (/showjoins). */
+	tribool settingsShowJoins { indeterminate };
+	tribool settingsFavShowJoins { indeterminate };
 };
 
 } // namespace dcpp

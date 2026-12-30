@@ -77,6 +77,7 @@ void Client::reloadSettings(bool updateNick) {
 	string prevNick;
 	if(!updateNick)
 		prevNick = get(Nick);
+	const auto showJoins = get(ShowJoins), favShowJoins = get(FavShowJoins);
 
 	*static_cast<HubSettings*>(this) = SettingsManager::getInstance()->getHubSettings();
 	setFailoverUrls(StringList());
@@ -98,6 +99,17 @@ void Client::reloadSettings(bool updateNick) {
 
 		setFailoverUrls(fav->getFailoverServers());
 	}
+
+	// What /showjoins and /favshowjoins chose in the window of the hub lasts until the settings change: this runs
+	// each time our information is sent, once a minute at least.
+	const auto keepChoice = [this](HubBoolSetting setting, tribool chosen, tribool& before) {
+		const auto now = get(setting);
+		if(toInt(now) == toInt(before))
+			get(setting) = chosen;
+		before = now;
+	};
+	keepChoice(ShowJoins, showJoins, settingsShowJoins);
+	keepChoice(FavShowJoins, favShowJoins, settingsFavShowJoins);
 
 	// This runs on every NMDC info refresh while other threads read the encoding,
 	// so only replace the string when it actually changes.

@@ -64,6 +64,8 @@ public:
 		outgoing.push_back(command.toString(sid));
 	}
 
+	using Client::reloadSettings;
+
 	StringList outgoing;
 };
 
@@ -191,6 +193,41 @@ TEST_F(AdcLoginTest, UnregisteredLoginDefersUpdatesAndReconnectSendsCompleteIden
 		hub.infoImpl();
 		EXPECT_EQ(3u, hub.outgoing.size());
 	}
+}
+
+// /showjoins and /favshowjoins choose for the window of the hub what the settings say for all of them, and those are read again
+// each time our information is sent.
+TEST_F(AdcLoginTest, JoinsChosenInTheWindowOutlastARefresh) {
+	LoginHub hub;
+	hub.begin();
+	const auto joins = [&hub] { return static_cast<bool>(hub.get(HubSettings::ShowJoins)); };
+	const auto favJoins = [&hub] { return static_cast<bool>(hub.get(HubSettings::FavShowJoins)); };
+	EXPECT_FALSE(joins());
+	EXPECT_FALSE(favJoins());
+
+	hub.get(HubSettings::ShowJoins) = true;
+	hub.reloadSettings(false);
+	EXPECT_TRUE(joins());
+	EXPECT_FALSE(favJoins());
+	hub.reloadSettings(false);
+	EXPECT_TRUE(joins());
+	// Connecting again is the same window.
+	hub.reloadSettings(true);
+	EXPECT_TRUE(joins());
+	hub.get(HubSettings::ShowJoins) = false;
+	hub.get(HubSettings::FavShowJoins) = true;
+	hub.reloadSettings(false);
+	EXPECT_FALSE(joins());
+	EXPECT_TRUE(favJoins());
+
+	// The settings change: the window follows them, and can choose otherwise again.
+	SettingsManager::getInstance()->set(SettingsManager::SHOW_JOINS, true);
+	hub.reloadSettings(false);
+	EXPECT_TRUE(joins());
+	EXPECT_TRUE(favJoins());
+	hub.get(HubSettings::ShowJoins) = false;
+	hub.reloadSettings(false);
+	EXPECT_FALSE(joins());
 }
 
 TEST_F(AdcLoginTest, OnlyHubInfoMayReplaceFavoriteFailoverServers) {
