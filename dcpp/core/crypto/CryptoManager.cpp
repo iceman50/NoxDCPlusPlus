@@ -371,7 +371,7 @@ bool CryptoManager::checkCertificate(int minValidityDays) noexcept {
 		return false;
 	}
 
-	X509_NAME* name = X509_get_subject_name(x509);
+	const X509_NAME* name = X509_get_subject_name(x509);
 	if(!name) {
 		return false;
 	}
@@ -573,7 +573,7 @@ void CryptoManager::locking_function(int mode, int n, const char* /*file*/, int 
 string CryptoManager::formatError(X509_STORE_CTX *ctx, const string& message) {
 	X509* cert = NULL;
 	if((cert = X509_STORE_CTX_get_current_cert(ctx)) != NULL) {
-		X509_NAME* subject = X509_get_subject_name(cert);
+		const X509_NAME* subject = X509_get_subject_name(cert);
 		string tmp, line;
 
 		tmp = getNameEntryByNID(subject, NID_commonName);
@@ -735,14 +735,14 @@ int CryptoManager::verify_callback(int preverify_ok, X509_STORE_CTX *ctx) {
 	return preverify_ok;
 }
 
-string CryptoManager::getNameEntryByNID(X509_NAME* name, int nid) noexcept {
+string CryptoManager::getNameEntryByNID(const X509_NAME* name, int nid) noexcept {
 	int i = X509_NAME_get_index_by_NID(name, nid, -1);
 	if(i == -1) {
 		return Util::emptyString;
 	}
 
-	X509_NAME_ENTRY* entry = X509_NAME_get_entry(name, i);
-	ASN1_STRING* str = X509_NAME_ENTRY_get_data(entry);
+	const X509_NAME_ENTRY* entry = X509_NAME_get_entry(name, i);
+	const ASN1_STRING* str = X509_NAME_ENTRY_get_data(entry);
 	if(!str) {
 		return Util::emptyString;
 	}

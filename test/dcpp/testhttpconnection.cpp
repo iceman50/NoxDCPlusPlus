@@ -210,9 +210,10 @@ Cert selfSigned(EVP_PKEY* key, const char* host) {
 	X509_gmtime_adj(X509_getm_notBefore(cert.get()), -60);
 	X509_gmtime_adj(X509_getm_notAfter(cert.get()), 86400);
 	X509_set_pubkey(cert.get(), key);
-	auto name = X509_get_subject_name(cert.get());
-	X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>(host), -1, -1, 0);
-	X509_set_issuer_name(cert.get(), name);
+	std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)> name(X509_NAME_new(), X509_NAME_free);
+	X509_NAME_add_entry_by_txt(name.get(), "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>(host), -1, -1, 0);
+	X509_set_subject_name(cert.get(), name.get());
+	X509_set_issuer_name(cert.get(), name.get());
 	X509V3_CTX v3;
 	X509V3_set_ctx_nodb(&v3);
 	X509V3_set_ctx(&v3, cert.get(), cert.get(), nullptr, nullptr, 0);

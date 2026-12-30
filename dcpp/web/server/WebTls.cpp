@@ -175,12 +175,14 @@ void WebTlsContext::generate(const string& certPath, const string& keyPath) {
 	WEBTLS_CHECK(X509_gmtime_adj(X509_getm_notAfter(x.get()), 60L * 60 * 24 * validDays) != nullptr);
 	WEBTLS_CHECK(X509_set_pubkey(x.get(), key.get()) == 1);
 
-	::X509_NAME* name = X509_get_subject_name(x.get());
-	WEBTLS_CHECK(X509_NAME_add_entry_by_txt(name, "O", MBSTRING_ASC,
+	std::unique_ptr< ::X509_NAME, decltype(&X509_NAME_free)> name(X509_NAME_new(), &X509_NAME_free);
+	WEBTLS_CHECK(name);
+	WEBTLS_CHECK(X509_NAME_add_entry_by_txt(name.get(), "O", MBSTRING_ASC,
 		reinterpret_cast<const unsigned char*>("NoxDCPlusPlus (OSS/SelfSigned)"), -1, -1, 0) == 1);
-	WEBTLS_CHECK(X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
+	WEBTLS_CHECK(X509_NAME_add_entry_by_txt(name.get(), "CN", MBSTRING_ASC,
 		reinterpret_cast<const unsigned char*>("NoxDC++ web server"), -1, -1, 0) == 1);
-	WEBTLS_CHECK(X509_set_issuer_name(x.get(), name) == 1);
+	WEBTLS_CHECK(X509_set_subject_name(x.get(), name.get()) == 1);
+	WEBTLS_CHECK(X509_set_issuer_name(x.get(), name.get()) == 1);
 
 	string alt = "DNS:localhost,IP:127.0.0.1,IP:0:0:0:0:0:0:0:1";
 	const auto host = localHostName();

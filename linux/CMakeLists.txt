@@ -146,17 +146,6 @@ endif()
 target_link_libraries(nox_core PUBLIC nox_zlib nox_zstd nox_sqlite nox_bzip2 nox_maxminddb nox_md4c
     nox_miniupnpc nox_natpmp OpenSSL::SSL OpenSSL::Crypto Threads::Threads ${CMAKE_DL_LIBS})
 
-# Private Send accepts a file name only in Unicode normalization form C, which takes ICU to check (Windows has
-# IsNormalizedString). Without ICU, the build still works and Private Send takes ASCII names only.
-find_package(ICU COMPONENTS uc QUIET)
-if(ICU_FOUND)
-    target_link_libraries(nox_core PUBLIC ICU::uc)
-    target_compile_definitions(nox_core PUBLIC DCPP_HAVE_ICU=1)
-    message(STATUS "ICU ${ICU_VERSION} found: Private Send accepts Unicode file names")
-else()
-    message(STATUS "ICU not found (libicu-dev): Private Send accepts only ASCII file names")
-endif()
-
 # --- programs -------------------------------------------------------------------------------------
 
 # Starts the core on a scratch profile, loads it and shuts it down: proof that it links and runs.

@@ -33,6 +33,13 @@ struct TestTLS :
 	using SSLSocket::SSLSocket;
 };
 
+// A name for a certificate. It is made apart and then set: the name that a certificate hands out is const since OpenSSL 4.
+std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)> organization(const char* text) {
+	std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)> name(X509_NAME_new(), X509_NAME_free);
+	X509_NAME_add_entry_by_txt(name.get(), "O", MBSTRING_ASC, reinterpret_cast<const unsigned char*>(text), -1, -1, 0);
+	return name;
+}
+
 // A self-signed certificate that is valid from two years ago until `validForSeconds` from now (negative: expired).
 Cert selfSigned(EVP_PKEY* key, long validForSeconds, bool authority = false) {
 	Cert cert(X509_new(), X509_free);
@@ -41,9 +48,9 @@ Cert selfSigned(EVP_PKEY* key, long validForSeconds, bool authority = false) {
 	X509_gmtime_adj(X509_getm_notBefore(cert.get()), -2 * 365 * 86400L);
 	X509_gmtime_adj(X509_getm_notAfter(cert.get()), validForSeconds);
 	X509_set_pubkey(cert.get(), key);
-	auto name = X509_get_subject_name(cert.get());
-	X509_NAME_add_entry_by_txt(name, "O", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("DCDev"), -1, -1, 0);
-	X509_set_issuer_name(cert.get(), name);
+	const auto name = organization("DCDev");
+	X509_set_subject_name(cert.get(), name.get());
+	X509_set_issuer_name(cert.get(), name.get());
 	if(authority) {
 		auto* constraints = BASIC_CONSTRAINTS_new();
 		constraints->ca = 0xff;
@@ -62,7 +69,7 @@ Cert signedBy(EVP_PKEY* key, X509* ca, EVP_PKEY* caKey, long validForSeconds) {
 	X509_gmtime_adj(X509_getm_notBefore(cert.get()), -2 * 365 * 86400L);
 	X509_gmtime_adj(X509_getm_notAfter(cert.get()), validForSeconds);
 	X509_set_pubkey(cert.get(), key);
-	X509_NAME_add_entry_by_txt(X509_get_subject_name(cert.get()), "O", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("Hub"), -1, -1, 0);
+	X509_set_subject_name(cert.get(), organization("Hub").get());
 	X509_set_issuer_name(cert.get(), X509_get_subject_name(ca));
 	X509_sign(cert.get(), caKey, EVP_sha256());
 	return cert;

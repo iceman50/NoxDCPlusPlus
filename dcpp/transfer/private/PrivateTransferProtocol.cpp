@@ -7,18 +7,16 @@
 #include <dcpp/transfer/private/PrivateTransferProtocol.h>
 
 #include <dcpp/protocol/AdcCommand.h>
+#include <dcpp/util/text/Icu.h>
 #include <dcpp/util/text/Text.h>
 #include <dcpp/core/timer/TimerManager.h>
 
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
+#include <algorithm>
 #include <ctime>
 #include <limits>
-#if !defined(_WIN32) && defined(DCPP_HAVE_ICU)
-#include <unicode/unorm2.h>
-#include <unicode/ustring.h>
-#endif
 
 namespace dcpp {
 namespace pft {
@@ -140,28 +138,6 @@ uint64_t number(const std::string& value, uint64_t maximum) {
 	return result;
 }
 
-#if !defined(_WIN32) && defined(DCPP_HAVE_ICU)
-namespace {
-/** Whether valid UTF-8 is in Unicode normalization form C. */
-bool isNormalizedNfc(const std::string& utf8) {
-	UErrorCode status = U_ZERO_ERROR;
-	const auto* nfc = unorm2_getNFCInstance(&status);
-	if(U_FAILURE(status))
-		return false;
-
-	// UTF-16 never takes more code units than UTF-8 takes bytes.
-	std::vector<UChar> wide(utf8.size() + 1);
-	int32_t length = 0;
-	u_strFromUTF8(wide.data(), static_cast<int32_t>(wide.size()), &length, utf8.data(), static_cast<int32_t>(utf8.size()), &status);
-	if(U_FAILURE(status))
-		return false;
-
-	const auto normalized = unorm2_isNormalized(nfc, wide.data(), length, &status);
-	return U_SUCCESS(status) && normalized;
-}
-}
-#endif
-
 bool safeName(const std::string& name) {
 	if(name.empty() || name.size() > 240 || !Text::validateUtf8(name) || name == "." || name == ".." || name.back() == '.' ||
 		name.back() == ' ')
@@ -170,14 +146,11 @@ bool safeName(const std::string& name) {
 	const auto wide = Text::toT(name);
 	if(!IsNormalizedString(NormalizationC, wide.data(), static_cast<int>(wide.size())))
 		return false;
-#elif defined(DCPP_HAVE_ICU)
-	if(!isNormalizedNfc(name))
-		return false;
 #else
 	// Without ICU there is nothing to check normalization with, so only ASCII names pass.
-	for(unsigned char c : name)
-		if(c >= 128)
-			return false;
+	const auto isAscii = std::none_of(name.begin(), name.end(), [](unsigned char c) { return c >= 128; });
+	if(!isAscii && !icu::isNfc(name).value_or(false))
+		return false;
 #endif
 	for(unsigned char c : name)
 		if(c < 32 || c == 127 || std::string("<>:\"/\\|?*").find(c) != std::string::npos)
