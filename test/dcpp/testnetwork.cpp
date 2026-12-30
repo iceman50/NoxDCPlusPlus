@@ -6,7 +6,16 @@
 #include <dcpp/core/timer/TimerManager.h>
 #include <dcpp/util/Util.h>
 
+#include <algorithm>
 #include <thread>
+
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 using namespace dcpp;
 
@@ -86,6 +95,71 @@ TEST(testnetwork, classifies_ipv6_addresses)
 
 	EXPECT_TRUE(Util::isPublicIp("2606:4700:4700::1111", true));
 }
+
+TEST(testnetwork, lists_the_addresses_of_this_machine)
+{
+	NetworkSession network;
+	ASSERT_TRUE(network.ready());
+
+	for(const bool v6: { false, true }) {
+		for(const auto& info: Util::getIpAddresses(v6)) {
+			SCOPED_TRACE(info.adapterName + " - " + info.ip);
+			EXPECT_FALSE(info.adapterName.empty());
+			EXPECT_TRUE(Util::isPublicIp(info.ip, v6) || Util::isPrivateIp(info.ip, v6) || Util::isLocalIp(info.ip, v6));
+			EXPECT_NE(info.ip, v6 ? "::1" : "127.0.0.1");
+			EXPECT_GT(info.prefix, 0u);
+			EXPECT_LE(info.prefix, v6 ? 128u : 32u);
+		}
+	}
+}
+
+#ifndef _WIN32
+
+TEST(testnetwork, lists_the_address_that_leads_out)
+{
+	for(const bool v6: { false, true }) {
+		// Connecting a datagram socket sends nothing: it only picks the address that would be used.
+		sockaddr_storage address = {};
+		socklen_t length = 0;
+		if(v6) {
+			auto& target = reinterpret_cast<sockaddr_in6&>(address);
+			target.sin6_family = AF_INET6;
+			target.sin6_port = htons(9);
+			ASSERT_EQ(::inet_pton(AF_INET6, "2001:db8::1", &target.sin6_addr), 1);
+			length = sizeof(target);
+		} else {
+			auto& target = reinterpret_cast<sockaddr_in&>(address);
+			target.sin_family = AF_INET;
+			target.sin_port = htons(9);
+			ASSERT_EQ(::inet_pton(AF_INET, "192.0.2.1", &target.sin_addr), 1);
+			length = sizeof(target);
+		}
+		const auto sock = ::socket(v6 ? AF_INET6 : AF_INET, SOCK_DGRAM, 0);
+		if(sock < 0) {
+			continue;
+		}
+		string ip;
+		if(::connect(sock, reinterpret_cast<sockaddr*>(&address), length) == 0) {
+			char buf[NI_MAXHOST] = { 0 };
+			length = sizeof(address);
+			if(::getsockname(sock, reinterpret_cast<sockaddr*>(&address), &length) == 0 &&
+				::getnameinfo(reinterpret_cast<sockaddr*>(&address), length, buf, sizeof(buf), nullptr, 0, NI_NUMERICHOST) == 0)
+			{
+				ip = buf;
+			}
+		}
+		::close(sock);
+		if(ip.empty() || Util::isLocalIp(ip, v6)) {
+			// this machine has no way out of this kind
+			continue;
+		}
+
+		const auto addresses = Util::getIpAddresses(v6);
+		EXPECT_TRUE(std::any_of(addresses.begin(), addresses.end(), [&ip](const Util::AddressInfo& info) { return info.ip == ip; })) << ip;
+	}
+}
+
+#endif
 
 TEST(testnetwork, validates_peer_endpoints)
 {

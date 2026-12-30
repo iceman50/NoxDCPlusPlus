@@ -851,6 +851,31 @@ bool Util::isIpV4(const string& ip) noexcept {
 	return inet_addr(ip.c_str()) != INADDR_NONE;
 }
 
+#ifndef _WIN32
+namespace {
+
+/** The number of leading bits that are set in a network mask. */
+uint8_t prefixLength(const sockaddr* mask, bool v6) noexcept {
+	if(!mask) {
+		return 0;
+	}
+	const auto bytes = v6 ? reinterpret_cast<const uint8_t*>(&reinterpret_cast<const sockaddr_in6*>(mask)->sin6_addr) :
+		reinterpret_cast<const uint8_t*>(&reinterpret_cast<const sockaddr_in*>(mask)->sin_addr);
+	uint8_t bits = 0;
+	for(size_t i = 0; i < (v6 ? sizeof(in6_addr) : sizeof(in_addr)); ++i) {
+		for(auto byte = bytes[i]; byte & 0x80; byte = static_cast<uint8_t>(byte << 1)) {
+			++bits;
+		}
+		if(bytes[i] != 0xff) {
+			break;
+		}
+	}
+	return bits;
+}
+
+} // namespace
+#endif
+
 vector<Util::AddressInfo> Util::getIpAddresses(bool v6) {
 	vector<Util::AddressInfo> adapterData;
 
@@ -890,47 +915,26 @@ vector<Util::AddressInfo> Util::getIpAddresses(bool v6) {
 
 
 #else
-
-#ifdef HAVE_IFADDRS_H
-	struct ifaddrs *ifap = nullptr;
-
-	if (getifaddrs(&ifap) == 0) {
-		for (struct ifaddrs *i = ifap; i != NULL; i = i->ifa_next) {
-			struct sockaddr *sa = i->ifa_addr;
-
-			// If the interface is up, is not a loopback and it has an address
-			if ((i->ifa_flags & IFF_UP) && !(i->ifa_flags & IFF_LOOPBACK) && sa != NULL) {
-				void* src = nullptr;
-				socklen_t len;
-				uint32_t scope = 0;
-
-				if (!v6 && sa->sa_family == AF_INET) {
-					// IPv4 address
-					struct sockaddr_in* sai = (struct sockaddr_in*)sa;
-					src = (void*) &(sai->sin_addr);
-					len = INET_ADDRSTRLEN;
-					scope = 4;
-				} else if (v6 && sa->sa_family == AF_INET6) {
-					// IPv6 address
-					struct sockaddr_in6* sai6 = (struct sockaddr_in6*)sa;
-					src = (void*) &(sai6->sin6_addr);
-					len = INET6_ADDRSTRLEN;
-					scope = sai6->sin6_scope_id;
-				}
-				char *name = i->ifa_name;
-				// Convert the binary address to a string and add it to the output list
-				if (src) {
-					char address[len];
-					inet_ntop(sa->sa_family, src, address, len);
-					adapterData.emplace_back(string(name), string(address), scope);
-				}
+	struct ifaddrs* interfaces = nullptr;
+	if(getifaddrs(&interfaces) == 0) {
+		for(auto i = interfaces; i; i = i->ifa_next) {
+			// only the interfaces that are up and lead somewhere
+			if(!i->ifa_addr || i->ifa_addr->sa_family != (v6 ? AF_INET6 : AF_INET) ||
+				!(i->ifa_flags & IFF_UP) || (i->ifa_flags & IFF_LOOPBACK))
+			{
+				continue;
 			}
+			// As on Windows, a link-local IPv6 address comes with its interface (fe80::1%eth0): binding to it takes both.
+			char buf[NI_MAXHOST] = { 0 };
+			if(getnameinfo(i->ifa_addr, v6 ? sizeof(sockaddr_in6) : sizeof(sockaddr_in), buf, sizeof(buf), nullptr, 0, NI_NUMERICHOST) != 0) {
+				continue;
+			}
+			adapterData.emplace_back(i->ifa_name, buf, prefixLength(i->ifa_netmask, v6));
 		}
-		freeifaddrs(ifap);
+		freeifaddrs(interfaces);
 	}
 #endif
 
-#endif
 	return adapterData;
 }
 
@@ -1447,7 +1451,16 @@ string Util::getTempPath() {
 	}
 	return emptyString;
 #else
-	return "/tmp/";
+	// TMPDIR names the folder when it is not the usual one.
+	const auto folder = ::getenv("TMPDIR");
+	if(!folder || *folder != '/') {
+		return "/tmp/";
+	}
+	string path(folder);
+	if(path.back() != '/') {
+		path += '/';
+	}
+	return path;
 #endif
 }
 

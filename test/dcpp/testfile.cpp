@@ -203,6 +203,24 @@ TEST(FileTest, DISABLED_reservesLargeDownloadFilesWithoutSparseAllocation) {
 	checkLargeFileSizes(file, fixture.file);
 }
 
+#else
+
+TEST(FileTest, temporaryFolderFollowsTMPDIR) {
+	const auto before = ::getenv("TMPDIR");
+	const string saved = before ? before : "";
+	::setenv("TMPDIR", "/var/tmp", 1);
+	EXPECT_EQ("/var/tmp/", Util::getTempPath());
+	::setenv("TMPDIR", "/var/tmp/", 1);
+	EXPECT_EQ("/var/tmp/", Util::getTempPath());
+	::setenv("TMPDIR", "not/absolute", 1);
+	EXPECT_EQ("/tmp/", Util::getTempPath());
+	::unsetenv("TMPDIR");
+	EXPECT_EQ("/tmp/", Util::getTempPath());
+	if(before) {
+		::setenv("TMPDIR", saved.c_str(), 1);
+	}
+}
+
 #endif
 
 namespace {
