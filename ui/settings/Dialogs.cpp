@@ -41,7 +41,7 @@ public:
 			auto widget = qobject_cast<QWidget*>(watched);
 			auto help = static_cast<QHelpEvent*>(event);
 			auto position = help->pos();
-			const auto text = widget ? helpText(helpIdOf(widget, &position)) : QString();
+			const auto text = widget ? helpTip(helpIdOf(widget, &position)) : QString();
 			if(!text.isEmpty()) {
 				QToolTip::showText(help->globalPos(), text, widget);
 				return true;

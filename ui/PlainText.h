@@ -18,7 +18,8 @@
 
 namespace nox {
 
-/** The text for a tool tip that shows it as it is, whatever is in it; a line that is too long for one is broken. */
+/** The text for a tool tip that shows it as it is, whatever is in it; a line that is too long for one is broken. Each tool tip with a text
+ * from outside needs this (or toHtmlEscaped): watchTexts() does it only for the cells of the lists. */
 QString plain(const QString& text);
 
 /** From now on, in the whole program: a message box shows its text as it is, and so does a label, unless it was told that its text is HTML

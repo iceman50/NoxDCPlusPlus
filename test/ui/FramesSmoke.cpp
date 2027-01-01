@@ -376,6 +376,24 @@ private:
 	QPointer<QMenu> menu;
 };
 
+/** The window of Qt that shows the tool tip of a widget, as if the pointer rested on it (null when none comes up). */
+QLabel* showTipOf(QWidget* widget) {
+	// (Windows can let a tool tip fade in: then it is not there at once.)
+	QApplication::setEffectEnabled(Qt::UI_FadeTooltip, false);
+	QApplication::setEffectEnabled(Qt::UI_AnimateTooltip, false);
+	QToolTip::hideText();
+	waitFor([] { return !QToolTip::isVisible(); }, 3000);
+	const auto at = widget->rect().center();
+	QHelpEvent help(QEvent::ToolTip, at, widget->mapToGlobal(at));
+	QApplication::sendEvent(widget, &help);
+	for(auto* top: QApplication::topLevelWidgets()) {
+		if(top->isVisible() && top->inherits("QTipLabel")) {
+			return qobject_cast<QLabel*>(top);
+		}
+	}
+	return nullptr;
+}
+
 void shoot(QWidget* widget, const QString& folder, const QString& name) {
 	widget->resize(1000, 560);
 	settle();
@@ -4725,6 +4743,17 @@ void statusBarSection(MainWindow* window, const QString& folder, Report& report)
 	if(!message || cells.contains(nullptr)) {
 		return;
 	}
+
+	// What is on the screen: the window of a tool tip is a label as well, and has to show the text as formatted, not its HTML.
+	window->setStatusText(QStringLiteral("Loaded <G:\\NoxDC++\\ShareCache.sqlite3>, and then so much more that there is no room for all of it in one line of the tool tip, and that one can see where the next line of the same message begins"));
+	auto* seen = showTipOf(message);
+	report.check(QStringLiteral("status bar: the tool tip on the screen is formatted text, and not the HTML of it"), seen && seen->text() == message->toolTip() && seen->textFormat() == Qt::AutoText,
+		seen ? QStringLiteral("format %1").arg(static_cast<int>(seen->textFormat())) : QStringLiteral("no tool tip"));
+	if(seen) {
+		seen->grab().save(QDir(folder).filePath(QStringLiteral("frames-statustip.png")));
+	}
+	QToolTip::hideText();
+
 	window->statusBar()->show();
 	QApplication::processEvents();
 	bool ordered = message->x() < cells.front()->x();
@@ -12220,6 +12249,16 @@ QWidget* helpWindowOf(QWidget* window) {
 void whatsThisSection(MainWindow* window, HubWidget* hub, Report& report) {
 	auto* toolbar = window->toolBar();
 	const auto textAt = [](const QWidget* widget) { return helpText(WhatsThis::idAt(widget, widget->rect().center())); };
+	{
+		QStringList guessed;
+		for(int i = 0; i < helpTextCount; ++i) {
+			const auto tip = helpTip(QString::fromLatin1(helpTexts[i].id));
+			if(!tip.isEmpty() && !Qt::mightBeRichText(tip)) {
+				guessed << QString::fromLatin1(helpTexts[i].id);
+			}
+		}
+		report.check(QStringLiteral("help: a tool tip takes each of the help texts for formatted text"), helpTextCount > 100 && guessed.isEmpty() && helpTip(QStringLiteral("no such text")).isEmpty(), guessed.join(QLatin1Char(' ')));
+	}
 	window->showPage(hub);
 	settle();
 	{
@@ -12957,6 +12996,15 @@ void outsideTextSection(HubWidget* hub, Report& report) {
 		const bool guesses = label.textFormat() == Qt::AutoText;
 		label.ensurePolished();
 		markup.ensurePolished();
+		QWidget pointed;
+		pointed.resize(200, 50);
+		pointed.show();
+		waitFor([&pointed] { return pointed.windowHandle()->isExposed(); }, 3000);
+		pointed.setToolTip(plain(trap));
+		const auto* tip = showTipOf(&pointed);
+		report.check(QStringLiteral("outside text: a tool tip on the screen shows it as it is, with no HTML of ours around it"), tip && tip->textFormat() == Qt::AutoText && Qt::mightBeRichText(tip->text()) && shown(tip->text()) == trap,
+			tip ? tip->text() : QStringLiteral("no tool tip"));
+		QToolTip::hideText();
 		report.check(QStringLiteral("outside text: and so does a label, unless it was told that it gets HTML"), guesses && label.textFormat() == Qt::PlainText && markup.textFormat() == Qt::RichText);
 	}
 

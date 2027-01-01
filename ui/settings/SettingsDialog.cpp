@@ -441,7 +441,7 @@ bool SettingsDialog::eventFilter(QObject* watched, QEvent* event) {
 	case QEvent::ToolTip:
 		{
 			auto position = static_cast<QHelpEvent*>(event)->pos();
-			const auto text = helpText(helpIdOf(widget, &position));
+			const auto text = helpTip(helpIdOf(widget, &position));
 			if(!text.isEmpty()) {
 				QToolTip::showText(static_cast<QHelpEvent*>(event)->globalPos(), text, widget);
 				return true;

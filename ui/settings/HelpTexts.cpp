@@ -24,4 +24,9 @@ QString helpText(const QString& id) {
 	return table.value(id);
 }
 
+QString helpTip(const QString& id) {
+	const auto text = helpText(id);
+	return text.isEmpty() ? text : QStringLiteral("<div>") + text + QStringLiteral("</div>");
+}
+
 }

@@ -27,4 +27,7 @@ extern const int helpTextCount;
 /** The help of a field as rich text; empty when the id has none. */
 QString helpText(const QString& id);
 
+/** The same for a tool tip, which would otherwise guess whether the text is rich text (and show a "&gt;" in it as it is written). */
+QString helpTip(const QString& id);
+
 }

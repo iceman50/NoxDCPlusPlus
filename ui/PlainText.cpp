@@ -36,7 +36,9 @@ public:
 		if(event->type() == QEvent::Polish) {
 			if(auto* box = qobject_cast<QMessageBox*>(watched)) {
 				box->setTextFormat(Qt::PlainText);
-			} else if(auto* label = qobject_cast<QLabel*>(watched); label && label->textFormat() == Qt::AutoText) {
+			} else if(auto* label = qobject_cast<QLabel*>(watched); label && label->textFormat() == Qt::AutoText && !label->inherits("QTipLabel")) {
+				// (The window in which Qt shows the tool tips is a label too: as plain text it would show the HTML of each of them, also of
+				// those that plain() made.)
 				label->setTextFormat(Qt::PlainText);
 			}
 		} else if(event->type() == QEvent::ToolTip) {
