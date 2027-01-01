@@ -24,6 +24,12 @@
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/core/timer/TimerManager.h>
 
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <system_error>
+#include <thread>
+
 /// @todo remove when MinGW has this
 #ifdef __MINGW32__
 #ifndef EADDRNOTAVAIL
@@ -445,7 +451,7 @@ void Socket::connect(const string& aAddr, const string& aPort, const string& loc
 	ip.clear();
 
 	// We try to connect to both IPv4 and IPv6 if available
-	auto addr = resolveAddr(aAddr, aPort);
+	auto addr = lookUp(aAddr, aPort);
 
 	string lastError;
 
@@ -988,6 +994,57 @@ Socket::addrinfo_p Socket::resolveAddr(const string& name, const string& port, i
 		resolveName(result->ai_addr, result->ai_addrlen).c_str(), result->ai_next);
 
 	return addrinfo_p(result, &freeaddrinfo);
+}
+
+Socket::addrinfo_p Socket::lookUp(const string& name, const string& port) {
+	if(!givenUp) {
+		return resolveAddr(name, port);
+	}
+	// An address needs no name server.
+	try {
+		return resolveAddr(name, port, AF_UNSPEC, AI_NUMERICHOST);
+	} catch(const SocketException&) { }
+
+	// The system has no way to break off a lookup, so it runs on a thread of its own that is left behind when nobody waits for
+	// it anymore. What it uses belongs to both.
+	struct Lookup {
+		~Lookup() { if(result) ::freeaddrinfo(result); }
+		std::mutex mutex;
+		std::condition_variable changed;
+		bool done = false;
+		int error = 0;
+		addrinfo* result = nullptr;
+	};
+	auto lookup = std::make_shared<Lookup>();
+	addrinfo hints = { 0 };
+	hints.ai_family = AF_UNSPEC;
+	hints.ai_socktype = type == TYPE_TCP ? SOCK_STREAM : SOCK_DGRAM;
+	hints.ai_protocol = type;
+	try {
+		std::thread([lookup, name, port, hints] {
+			addrinfo* result = nullptr;
+			const auto error = ::getaddrinfo(name.c_str(), port.empty() ? nullptr : port.c_str(), &hints, &result);
+			std::lock_guard<std::mutex> l(lookup->mutex);
+			lookup->error = error;
+			lookup->result = error ? nullptr : result;
+			lookup->done = true;
+			lookup->changed.notify_all();
+		}).detach();
+	} catch(const std::system_error&) {
+		return resolveAddr(name, port);
+	}
+
+	std::unique_lock<std::mutex> l(lookup->mutex);
+	while(!lookup->done) {
+		if(*givenUp) {
+			throw SocketException(_("Disconnected"));
+		}
+		lookup->changed.wait_for(l, std::chrono::milliseconds(50));
+	}
+	if(lookup->error) {
+		throw SocketException(lookup->error);
+	}
+	return addrinfo_p(std::exchange(lookup->result, nullptr), &freeaddrinfo);
 }
 
 string Socket::resolveName(const sockaddr* sa, socklen_t sa_len, int flags) {

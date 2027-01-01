@@ -204,8 +204,8 @@ def main():
     parser.add_argument("--pack", choices=PACKS, action="append", help="Check only the selected pack(s)")
     args = parser.parse_args()
     expected = {p.name for p in (ROOT / "res").glob("*.ico")}
-    mapped = set(re.findall(r'"([A-Za-z]+\.ico)"', (ROOT / "win32/util/IconManager.cpp").read_text()))
-    require(mapped == expected, "Compiled icon mapping and source files differ")
+    embedded = set(re.findall(r'/res/([A-Za-z]+\.ico)<', (ROOT / "ui/settings/icons.qrc").read_text()))
+    require(embedded == expected, "The icons in the program and those of res/ differ")
     load = native_loader()
     total_frames = total_native = 0
     with tempfile.TemporaryDirectory(prefix="dcico-check-") as temp:

@@ -1,16 +1,17 @@
-# NoxDC-Qt
+# NoxDC++
 
-NoxDC-Qt is [NoxDC++](https://github.com/iceman50/NoxDCPlusPlus) with one interface, in Qt 6, for Windows 10 and 11 and
-for Linux. NoxDC++ is a client for the Direct Connect (NMDC) and Advanced Direct Connect (ADC) networks. It is based on
-[DC++](https://dcplusplus.sourceforge.io/) 0.884 by the DC++ Project, and continues the DC++ Experimental fork: it
-adds new ADC protocol features, a web server, a dark theme and appearance customization, an SQLite hash database and
-extensive protocol hardening.
+NoxDC++ is a client for the Direct Connect (NMDC) and Advanced Direct Connect (ADC) networks, for Windows 10 and 11 and for
+Linux. It is based on [DC++](https://dcplusplus.sourceforge.io/) 0.884 by the DC++ Project, and continues the DC++
+Experimental fork: it adds new ADC protocol features, a web server, a dark theme and appearance customization, an SQLite
+hash database and extensive protocol hardening.
 
-This repository starts at NoxDC++ `a59732a` and has its whole history. The program is `nox-qt` (`linux/ui`, on both
-systems). The older interface for Windows (`win32/` and `dwt/`) is still here and still builds. Both use the same
-settings files.
+Both systems have the same interface, made with Qt 6 (`ui`): `NoxDCPlusPlus.exe` on Windows and `nox-qt` on Linux,
+which also has `noxdcppd`, a daemon without windows that is used from a browser. The older interface for Windows, made
+with DWT, is gone; the program takes over its settings, and Windows 10 is the oldest version it runs on.
 
 It is young software. Expect rough edges, and back up your settings before you try it.
+
+Downloads: [GitHub releases](https://github.com/iceman50/NoxDCPlusPlus/releases)
 
 ## Coming from DC++
 
@@ -59,11 +60,11 @@ Several new protocol features are off by default or opt-in. Most of the new limi
 - **Web server** (off by default): control the client from a browser or a phone over HTTPS
   with the built-in web interface, or from programs through its web API. The API is modeled on the
   [AirDC++](https://airdcpp.net) Web API, with credit to the AirDC++ Project, but it is not an exact replica.
-- **Dark mode and themes:** a Windows 7-compatible dark theme that also follows the Windows setting and high-contrast mode. Ships with 31 themes, a theme editor for colors, fonts and text effects, and a theme selector on the main toolbar.
-- **Custom title bars and menus** in dark and custom appearances, with themed native dialogs and scrollbars.
+- **Dark mode and themes:** a light and a dark appearance, or the one the system has. Ships with 31 themes, a theme editor for colors, fonts and text effects, and a theme selector on the main toolbar.
 - **Emoticon and icon packs:** `.dcemo` and `.dcico` packages, with 3 emoticon packs and 5 icon packs bundled, including a dark icon set chosen automatically.
 - **Chat:** separate colors and fonts for timestamps, nicknames, your own messages and mentions, and smoother updates in busy chats.
-- **Windows and tabs:** a redesigned Network Statistics window, a System Log with severity levels, an in-tab hub login prompt, per-favorite tab names, touchscreen panning, and adjustable user-list icon sizes.
+- **Windows and tabs:** a redesigned Network Statistics window, a System Log with severity levels, an in-tab hub login prompt, per-favorite tab names, and adjustable user-list icon sizes.
+- **Languages:** 46 translations, with right-to-left layouts.
 
 ### Security and robustness
 
@@ -73,60 +74,54 @@ Several new protocol features are off by default or opt-in. Most of the new limi
 - Safer settings files: values too long to load back are trimmed when saving.
 - NMDC nicks and text are decoded with each hub's configured encoding only, so a user cannot pose as another
   user by sending the UTF-8 form of their nick. A default encoding for NMDC hubs is under **Settings > Experimental**.
-- Several fixes from DC++ 0.884 have been ported, as noted in the changelog.
+- Several fixes from DC++ 0.884 have been ported.
 
 ### Building and dependencies
 
 - Boost has been removed in favor of the C++ standard library.
-- The primary toolchain is MinGW-w64 13.2 (x64) with SCons. An experimental CMake build supports Visual Studio, and optional x86-64-v2/v3 targets are available.
-- Bundled libraries: OpenSSL 3.5.8, zlib 1.3.2, SQLite 3.53.4, Zstandard 1.5.7, md4c 0.6.0, libmaxminddb 1.14.1, JSON for Modern C++ 3.12.0 and the gettext 1.0 runtime.
+- CMake builds everything, and `build.py` runs it: with MinGW-w64 GCC 15.2 for Windows (x64), and with the compiler and the Qt of the distribution for Linux.
+- The program for Windows is one file: Qt 6.12.1 and OpenSSL 4.1.1 are linked into it. On Linux it uses those of the distribution (Qt 6.2 or later, OpenSSL 3 or 4).
+- Bundled libraries: zlib 1.3.2, SQLite 3.53.4, Zstandard 1.5.7, md4c 0.6.0, libmaxminddb 1.14.1, JSON for Modern C++ 3.12.0 and the gettext 1.0 runtime.
 - Tests live under `test/<component>` and use GoogleTest 1.18.0.
 
 ## Building
 
-### The Qt program on Windows
-
-Needs Windows 10 or 11 (x64), CMake 3.25 or later, Python 3, Git for Windows and a Perl for Windows such as Strawberry
-Perl. Everything else is fetched into a folder of its own, and checked by SHA-256:
-
-```
-python scripts/get-qt-toolchain.py ../toolchain
-python scripts/build-qt-libraries.py ../toolchain
-python scripts/build-qt.py
-```
-
-The program is in `../build/qt/bin`. `--target component_tests` builds the tests of the core, and `--checks` a program
-with AddressSanitizer and UndefinedBehaviorSanitizer. The tests of the program are in `linux/tests`: start with
-`python linux/tests/ui_smoke.py --ui ../build/qt/bin/nox-qt.exe --logs <folder>`.
-
-### The Qt program on Linux
-
-`linux/tools/install-build-tools.sh` installs what is needed on Debian, Fedora and Arch Linux; then
-`cmake -S linux -B build && cmake --build build`. `linux/tools/package-all.py` makes the packages.
-
-### The older program for Windows
-
-See [Compile.txt](Compile.txt) for the required tools. With them on your `PATH`:
+Start `build.cmd` on Windows or `./build.sh` on Linux. Both need Python 3.9 or later and open a menu that shows what a build
+needs and whether it is there, gets what is missing, builds the program, starts and tests it, and makes the packages. The
+same can be done with commands:
 
 ```
-scons tools=mingw mode=release arch=x64
-python test/run.py
+python build.py setup
+python build.py build
+python build.py test
 ```
 
-The first command builds `build/release-mingw-x64/bin/NoxDCPlusPlus.exe`. The second runs the tests that are critical
-to the core. You can also name `dwt`, `win32`, `zlib` or `dwarf`, or `all` for every component. The tests listed in
-`test/dcpp/opt-in.txt` and `test/win32/opt-in.txt` build and run only with `--extended`.
+- **Windows** 10 or 11 (x64) needs CMake 3.25 or later, Git for Windows and a Perl for Windows such as Strawberry Perl. The
+  compiler, Qt and OpenSSL are fetched into a folder of their own and checked by SHA-256. The program is
+  `build/windows/bin/NoxDCPlusPlus.exe`.
+- **Linux:** on Debian, Fedora and Arch Linux, `setup` installs what is needed. The programs are `nox-qt` and `noxdcppd` in
+  `~/nox-build/bin`.
 
-## Changelogs
+[Compile.txt](Compile.txt) has the details.
 
-- [changelog-bfe.txt](changelog-bfe.txt): changes in NoxDC++ and, before it, DC++ Experimental.
-- [changelog.txt](changelog.txt): upstream DC++ history.
+| Folder | What it has |
+|---|---|
+| `dcpp` | The core: hubs, transfers, sharing, settings, the web server |
+| `ui` | The interface in Qt; `ui/win` and `ui/linux` have what is different on each system |
+| `daemon` | `noxdcppd`, the program without windows for Linux |
+| `help`, `res`, `Themes`, `Emoticons`, `IconPacks`, `web-resources` | What the programs show |
+| `installer` | The installer for Windows, and in `installer/linux` the packages for Linux |
+| `sdk` | The SDK for plugins |
+| `test` | The tests of the core, the interface and the bundled libraries |
+
+## Changelog
+
+[CHANGELOG.md](CHANGELOG.md) has the major features of NoxDC++.
 
 ## License
 
 NoxDC++ is licensed under the GNU General Public License v3 or later, with an exception permitting linking
-with OpenSSL. See [License.txt](License.txt). Bundled third-party components and their licenses are listed in
-[ThirdPartyLicenses.txt](ThirdPartyLicenses.txt).
+with OpenSSL. [License.txt](License.txt) has its text, and the licenses of the bundled third-party components.
 
 DC++ is copyright © 2001-2025 Jacek Sieka. The modifications made in DC++ Experimental and NoxDC++ are copyright © 2026
 iceman50.

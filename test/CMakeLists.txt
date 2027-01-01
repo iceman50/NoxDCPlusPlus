@@ -1,188 +1,141 @@
 # Copyright (C) 2026 iceman50
-# The CMake test graph is opt-in and uses only CMake-built production objects.
-set(valid_components dcpp dwt win32 zlib dwarf)
-foreach(component IN LISTS DCPP_TEST_COMPONENTS)
-    if(NOT component IN_LIST valid_components)
-        message(FATAL_ERROR "Unknown test component: ${component}")
-    endif()
-    if(component STREQUAL "dwarf" AND NOT MINGW)
-        message(FATAL_ERROR "The DWARF tests require MinGW")
-    endif()
-endforeach()
-add_custom_target(component_tests)
-set(test_workspace "${CMAKE_BINARY_DIR}/test/runtime/$<CONFIG>")
-# Existing tests use paths relative to the repository root. Mirror only their
-# input fixtures so their output files never overlap a SCons test run.
+#
+# The tests of the core and of the libraries. The target "tests" builds them; build.py test builds and runs them (ctest does, too, one
+# after the other). The ones of the programs are in test/programs: they start the program and look at what it does.
+add_custom_target(tests)
+set(tests_dir "${CMAKE_BINARY_DIR}/test")
+
+# The tests find their files by paths relative to the root of the repository. Only what they read is put into a folder like it, so
+# nothing they write gets into the sources.
+set(workspace "${tests_dir}/runtime")
 file(GLOB_RECURSE fixture_files CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/dcpp/data/*" "${DCPP_ROOT}/Themes/*.xml"
-    "${DCPP_ROOT}/Emoticons/*.dcemo")
+    "${CMAKE_CURRENT_SOURCE_DIR}/dcpp/data/*" "${NOX_ROOT}/Themes/*.xml" "${NOX_ROOT}/Emoticons/*.dcemo")
 list(FILTER fixture_files EXCLUDE REGEX "/data/out/")
-foreach(config IN ITEMS Debug Release)
-    set(workspace "${CMAKE_BINARY_DIR}/test/runtime/${config}")
-    file(MAKE_DIRECTORY "${workspace}/test/dcpp/data/out" "${workspace}/build")
-    foreach(fixture IN LISTS fixture_files)
-        file(RELATIVE_PATH relative "${DCPP_ROOT}" "${fixture}")
-        configure_file("${fixture}" "${workspace}/${relative}" COPYONLY)
-    endforeach()
-endforeach()
-function(register_component_test target component)
-    # EXCLUDE_FROM_ALL alone does not exclude projects from VS Build Solution.
-    set_target_properties(${target} PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test/${component}/$<CONFIG>"
-        EXCLUDE_FROM_DEFAULT_BUILD TRUE
-        FOLDER "Tests/${component}")
-    add_dependencies(component_tests ${target})
-    add_test(NAME "${component}/${target}" COMMAND ${target} ${ARGN})
-    set_tests_properties("${component}/${target}" PROPERTIES
-        WORKING_DIRECTORY "${test_workspace}"
-        LABELS "${component}" TIMEOUT 600 RUN_SERIAL TRUE)
-endfunction()
-
-if("dcpp" IN_LIST DCPP_TEST_COMPONENTS OR "win32" IN_LIST DCPP_TEST_COMPONENTS OR "dwarf" IN_LIST DCPP_TEST_COMPONENTS)
-    add_library(dcpp_gtest STATIC EXCLUDE_FROM_ALL googletest/gtest-all.cpp support/gtest_main.cpp)
-    target_link_libraries(dcpp_gtest PRIVATE dcpp_options)
-    target_include_directories(dcpp_gtest PUBLIC googletest/include support PRIVATE googletest)
-    set_target_properties(dcpp_gtest PROPERTIES FOLDER Tests EXCLUDE_FROM_DEFAULT_BUILD TRUE)
-endif()
-# The tests named in <component>/opt-in.txt build only with DCPP_TEST_EXTENDED.
-function(read_opt_in component result)
-    set(opt_in_list "${CMAKE_CURRENT_SOURCE_DIR}/${component}/opt-in.txt")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${opt_in_list}")
-    file(STRINGS "${opt_in_list}" names REGEX "^[ \t]*[A-Za-z0-9_]+[ \t]*$")
-    list(TRANSFORM names STRIP)
-    foreach(name IN LISTS names)
-        if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${component}/${name}.cpp")
-            message(FATAL_ERROR "${component}/opt-in.txt names a missing test: ${name}")
-        endif()
-    endforeach()
-    set(${result} "${names}" PARENT_SCOPE)
-endfunction()
-
-# The build of the interface in Qt has no DWT, and its core comes without the version (each program of that build has one of its own).
-if(NOX_QT)
-    set(interface_library "")
-    set(version_objects "$<TARGET_OBJECTS:nox_version_plain>")
-else()
-    set(interface_library dwt)
-    set(version_objects "")
-endif()
-
-foreach(component IN ITEMS dcpp win32 dwarf)
-    if(NOT component IN_LIST DCPP_TEST_COMPONENTS)
-        continue()
-    endif()
-    file(GLOB unit_sources CONFIGURE_DEPENDS "${component}/test*.cpp")
-    set(extended_sources "")
-    if(component STREQUAL "dcpp")
-        read_opt_in(dcpp opt_in_tests)
-        foreach(name IN LISTS opt_in_tests)
-            list(REMOVE_ITEM unit_sources "${CMAKE_CURRENT_SOURCE_DIR}/dcpp/${name}.cpp")
-            list(APPEND extended_sources "dcpp/${name}.cpp")
-        endforeach()
-    endif()
-    add_executable(${component}_tests EXCLUDE_FROM_ALL ${unit_sources})
-    target_link_libraries(${component}_tests PRIVATE dcpp_options dcpp_gtest)
-    if(component STREQUAL "dwarf")
-        target_link_libraries(${component}_tests PRIVATE dwarf imagehlp)
-        set(companion "${CMAKE_BINARY_DIR}/test/dwarf/$<CONFIG>/dwarf_tests.pdb")
-        add_custom_command(OUTPUT "${companion}"
-            COMMAND "${CMAKE_OBJCOPY}" --only-keep-debug "$<TARGET_FILE:dwarf_tests>" "${companion}"
-            DEPENDS dwarf_tests VERBATIM)
-        add_custom_target(dwarf_test_symbols DEPENDS "${companion}")
-        add_dependencies(component_tests dwarf_test_symbols)
-    else()
-        target_link_libraries(${component}_tests PRIVATE dcpp ${interface_library})
-        target_sources(${component}_tests PRIVATE ${version_objects})
-    endif()
-    register_component_test(${component}_tests ${component} --gtest_fail_if_no_test_linked)
-    if(component STREQUAL "dcpp")
-        add_library(plugin_dcapi2_fixture SHARED EXCLUDE_FROM_ALL dcpp/plugin-dcapi2-fixture.cpp)
-        target_link_libraries(plugin_dcapi2_fixture PRIVATE dcpp_options)
-        set_target_properties(plugin_dcapi2_fixture PROPERTIES
-            PREFIX "" OUTPUT_NAME "plugin-dcapi2-fixture"
-            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test/dcpp/$<CONFIG>"
-            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test/dcpp/$<CONFIG>"
-            EXCLUDE_FROM_DEFAULT_BUILD TRUE FOLDER Tests/dcpp)
-        add_dependencies(dcpp_tests plugin_dcapi2_fixture)
-        if(DCPP_TEST_EXTENDED AND extended_sources)
-            add_executable(dcpp_extended_tests EXCLUDE_FROM_ALL ${extended_sources})
-            target_link_libraries(dcpp_extended_tests PRIVATE dcpp_options dcpp_gtest dcpp ${interface_library})
-            target_sources(dcpp_extended_tests PRIVATE ${version_objects})
-            # The SDK's C++ wrapper is tested with the host it is written for; it finds dcapi2.h in the core.
-            target_include_directories(dcpp_extended_tests PRIVATE
-                "${DCPP_ROOT}/sdk/dcapi2/include" "${DCPP_ROOT}/dcpp/plugins")
-            register_component_test(dcpp_extended_tests dcpp --gtest_fail_if_no_test_linked)
-            add_dependencies(dcpp_extended_tests plugin_dcapi2_fixture)
-            # The SDK's example plugin, built as a plugin author builds it, with its manifest next to it.
-            add_library(plugin_dcapi2_sdk_hello SHARED EXCLUDE_FROM_ALL "${DCPP_ROOT}/sdk/dcapi2/examples/hello/hello.cpp")
-            target_link_libraries(plugin_dcapi2_sdk_hello PRIVATE dcpp_options)
-            target_include_directories(plugin_dcapi2_sdk_hello PRIVATE
-                "${DCPP_ROOT}/sdk/dcapi2/include" "${DCPP_ROOT}/dcpp/plugins")
-            set_target_properties(plugin_dcapi2_sdk_hello PROPERTIES
-                PREFIX "" OUTPUT_NAME "dcapi2-sdk-hello"
-                RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test/dcpp/$<CONFIG>"
-                LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test/dcpp/$<CONFIG>"
-                EXCLUDE_FROM_DEFAULT_BUILD TRUE FOLDER Tests/dcpp)
-            add_custom_command(TARGET plugin_dcapi2_sdk_hello POST_BUILD
-                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                    "${DCPP_ROOT}/sdk/dcapi2/examples/hello/info.xml"
-                    "$<TARGET_FILE_DIR:plugin_dcapi2_sdk_hello>/dcapi2-sdk-hello.info.xml"
-                VERBATIM)
-            add_dependencies(dcpp_extended_tests plugin_dcapi2_sdk_hello)
-        endif()
-    endif()
+file(MAKE_DIRECTORY "${workspace}/test/dcpp/data/out" "${workspace}/build")
+foreach(fixture IN LISTS fixture_files)
+    file(RELATIVE_PATH relative "${NOX_ROOT}" "${fixture}")
+    configure_file("${fixture}" "${workspace}/${relative}" COPYONLY)
 endforeach()
 
-if("dwt" IN_LIST DCPP_TEST_COMPONENTS)
-    file(GLOB dwt_tests CONFIGURE_DEPENDS "dwt/*.cpp")
-    file(GLOB dwt_resources CONFIGURE_DEPENDS "dwt/*.rc")
-    set_source_files_properties(${dwt_resources} PROPERTIES COMPILE_DEFINITIONS "${DCPP_ARCH}"
-        OBJECT_DEPENDS "${DCPP_ROOT}/res/DCPlusPlus.manifest.${DCPP_ARCH}")
-    set(manual_tests RichTextBoxTest SplitTest TableTest TableTreeTest TreeTest)
-    foreach(source IN LISTS dwt_tests)
-        get_filename_component(name "${source}" NAME_WE)
-        if(name IN_LIST manual_tests)
-            continue()
-        endif()
-        add_executable(${name} WIN32 EXCLUDE_FROM_ALL "${source}" ${dwt_resources})
-        target_link_libraries(${name} PRIVATE dwt)
-        if(MSVC)
-            target_link_options(${name} PRIVATE /MANIFEST:NO)
-        endif()
-        register_component_test(${name} dwt)
+add_library(nox_gtest STATIC EXCLUDE_FROM_ALL googletest/gtest-all.cpp support/main.cpp)
+target_link_libraries(nox_gtest PUBLIC nox_options)
+target_compile_options(nox_gtest PRIVATE -w)
+target_include_directories(nox_gtest PUBLIC googletest/include support PRIVATE googletest)
+if(NOT WIN32)
+    target_link_libraries(nox_gtest PUBLIC Threads::Threads)
+endif()
+
+# nox_test_program(<name> <source>...): a program that is built with the target "tests".
+function(nox_test_program name)
+    add_executable(${name} EXCLUDE_FROM_ALL ${ARGN})
+    target_compile_options(${name} PRIVATE ${NOX_WARNINGS})
+    target_link_libraries(${name} PRIVATE nox_options)
+    set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${tests_dir}")
+    add_dependencies(tests ${name})
+endfunction()
+
+# --- the core -------------------------------------------------------------------------------------
+
+# opt-in.txt names the tests that are not in the usual run.
+set(opt_in_list "${CMAKE_CURRENT_SOURCE_DIR}/dcpp/opt-in.txt")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${opt_in_list}")
+file(STRINGS "${opt_in_list}" opt_in_names REGEX "^[ \t]*[A-Za-z0-9_]+[ \t]*$")
+list(TRANSFORM opt_in_names STRIP)
+file(GLOB core_test_sources CONFIGURE_DEPENDS dcpp/test*.cpp)
+set(extended_test_sources "")
+foreach(name IN LISTS opt_in_names)
+    set(source "${CMAKE_CURRENT_SOURCE_DIR}/dcpp/${name}.cpp")
+    if(NOT EXISTS "${source}")
+        message(FATAL_ERROR "dcpp/opt-in.txt names a missing test: ${name}")
+    endif()
+    list(REMOVE_ITEM core_test_sources "${source}")
+    list(APPEND extended_test_sources "${source}")
+endforeach()
+if(NOT WIN32)
+    # Written for Windows only so far: testchatformat uses RGB(), the last tests of testwebapi sit outside its #ifdef _WIN32, and
+    # testdisplaytext and teststatstemplate expect Windows paths (C:\Downloads\).
+    foreach(name IN ITEMS testchatformat testwebapi testdisplaytext teststatstemplate)
+        list(REMOVE_ITEM extended_test_sources "${CMAKE_CURRENT_SOURCE_DIR}/dcpp/${name}.cpp")
     endforeach()
 endif()
 
-if("win32" IN_LIST DCPP_TEST_COMPONENTS)
-    set_source_files_properties("${generated}/DCPlusPlus.rc" PROPERTIES
-        COMPILE_DEFINITIONS "${DCPP_ARCH}"
-        OBJECT_DEPENDS "${generated}/help/cshelp.h;${DCPP_ROOT}/res/DCPlusPlus.manifest.${DCPP_ARCH};${resource_assets}")
-    # Each window test links the whole program, so the ones in opt-in.txt build only
-    # with DCPP_TEST_EXTENDED.
-    read_opt_in(win32 opt_in_tests)
-    file(GLOB integrations CONFIGURE_DEPENDS "win32/*Test.cpp")
-    foreach(source IN LISTS integrations)
-        get_filename_component(name "${source}" NAME_WE)
-        if(name IN_LIST opt_in_tests AND NOT DCPP_TEST_EXTENDED)
-            continue()
-        endif()
-        add_executable(${name} WIN32 EXCLUDE_FROM_ALL "${source}" "${generated}/DCPlusPlus.rc")
-        target_link_libraries(${name} PRIVATE win32_objects)
-        add_dependencies(${name} cmake_help_ids)
-        register_component_test(${name} win32)
-    endforeach()
+# (The core comes without the version: each program has one of its own.)
+nox_test_program(core_tests ${core_test_sources} $<TARGET_OBJECTS:nox_version_plain>)
+target_link_libraries(core_tests PRIVATE nox_core nox_gtest)
+nox_test_program(core_extended_tests ${extended_test_sources} $<TARGET_OBJECTS:nox_version_plain>)
+target_link_libraries(core_extended_tests PRIVATE nox_core nox_gtest)
+# The SDK's C++ wrapper is tested with the host it is written for; it finds dcapi2.h in the core.
+target_include_directories(core_extended_tests PRIVATE "${NOX_ROOT}/sdk/dcapi2/include" "${NOX_ROOT}/dcpp/plugins")
+foreach(name IN ITEMS core_tests core_extended_tests)
+    add_test(NAME ${name} COMMAND ${name} --gtest_fail_if_no_test_linked WORKING_DIRECTORY "${workspace}")
+    set_tests_properties(${name} PROPERTIES TIMEOUT 1800 RUN_SERIAL TRUE)
+endforeach()
+
+# What measures how fast something is; no part of the tests.
+file(GLOB benchmark_sources CONFIGURE_DEPENDS dcpp/benchmarks/*.cpp)
+add_executable(core_benchmarks EXCLUDE_FROM_ALL ${benchmark_sources} $<TARGET_OBJECTS:nox_version_plain>)
+target_link_libraries(core_benchmarks PRIVATE nox_core nox_gtest)
+set_target_properties(core_benchmarks PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${tests_dir}")
+
+# --- plugins --------------------------------------------------------------------------------------
+
+# A plugin is built here the way its author builds it: a module that exports only the three dcapi2_plugin_ functions.
+function(nox_plugin_module name output)
+    add_library(${name} MODULE EXCLUDE_FROM_ALL ${ARGN})
+    target_include_directories(${name} PRIVATE "${NOX_ROOT}/sdk/dcapi2/include" "${NOX_ROOT}/dcpp/plugins")
+    target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic)
+    set_target_properties(${name} PROPERTIES PREFIX "" OUTPUT_NAME "${output}" LIBRARY_OUTPUT_DIRECTORY "${tests_dir}"
+        CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+    if(MINGW AND NOT NOX_CHECKS)
+        target_link_options(${name} PRIVATE -static -s)
+    endif()
+endfunction()
+
+# The libraries that the tests of the core load are next to them: one that misbehaves on request, and the SDK's example.
+nox_plugin_module(nox_plugin_fixture plugin-dcapi2-fixture dcpp/plugin-dcapi2-fixture.cpp)
+target_include_directories(nox_plugin_fixture PRIVATE "${NOX_ROOT}")     # it includes <dcpp/plugins/dcapi2.h>
+set(hello_source "${NOX_ROOT}/sdk/dcapi2/examples/hello")
+nox_plugin_module(nox_plugin_hello dcapi2-sdk-hello "${hello_source}/hello.cpp")
+add_custom_command(TARGET nox_plugin_hello POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${hello_source}/info.xml" "${tests_dir}/dcapi2-sdk-hello.info.xml" VERBATIM)
+add_dependencies(core_tests nox_plugin_fixture)
+add_dependencies(core_extended_tests nox_plugin_fixture nox_plugin_hello)
+
+# The example as a package, for the self-test of the interface.
+if(WIN32)
+    set(plugin_platform pe-x64)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    set(plugin_platform elf-x64)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    set(plugin_platform elf-arm64)
+endif()
+if(plugin_platform)
+    set(hello_package "${tests_dir}/hello.dcext2")
+    add_custom_command(OUTPUT "${hello_package}"
+        COMMAND "${Python3_EXECUTABLE}" -B "${NOX_ROOT}/sdk/dcapi2/tools/dcext2-pack.py" --manifest "${hello_source}/info.xml"
+            --binary "${plugin_platform}=$<TARGET_FILE:nox_plugin_hello>" -o "${hello_package}"
+        DEPENDS nox_plugin_hello "${hello_source}/info.xml" "${NOX_ROOT}/sdk/dcapi2/tools/dcext2-pack.py" VERBATIM
+        COMMENT "Packing the example plugin of the SDK")
+    add_custom_target(nox_test_plugin ALL DEPENDS "${hello_package}")
 endif()
 
-if("zlib" IN_LIST DCPP_TEST_COMPONENTS)
-    foreach(name IN ITEMS example minigzip)
-        add_executable(zlib_${name} EXCLUDE_FROM_ALL "zlib/${name}.c")
-        target_link_libraries(zlib_${name} PRIVATE dcpp_options zlib)
-        set_target_properties(zlib_${name} PROPERTIES
-            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test/zlib/$<CONFIG>"
-            EXCLUDE_FROM_DEFAULT_BUILD TRUE FOLDER Tests/zlib)
-        add_dependencies(component_tests zlib_${name})
-        add_test(NAME "zlib/${name}" COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/zlib/run_cmake.py" ${name} "$<TARGET_FILE:zlib_${name}>")
-        set_tests_properties("zlib/${name}" PROPERTIES LABELS zlib TIMEOUT 600)
-    endforeach()
+# --- the libraries --------------------------------------------------------------------------------
+
+foreach(name IN ITEMS example minigzip)
+    nox_test_program(zlib_${name} zlib/${name}.c)
+    target_link_libraries(zlib_${name} PRIVATE nox_zlib)
+    target_compile_options(zlib_${name} PRIVATE -w)
+    add_test(NAME zlib_${name} COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/zlib/run.py" ${name} "$<TARGET_FILE:zlib_${name}>")
+endforeach()
+if(WIN32)
+    file(GLOB dwarf_sources CONFIGURE_DEPENDS dwarf/test*.cpp)
+    nox_test_program(dwarf_tests ${dwarf_sources})
+    target_link_libraries(dwarf_tests PRIVATE nox_gtest nox_dwarf imagehlp)
+    # (It reads its own debug information from a file like the one beside the program.)
+    add_custom_command(OUTPUT "${tests_dir}/dwarf_tests.pdb"
+        COMMAND "${CMAKE_OBJCOPY}" --only-keep-debug "$<TARGET_FILE:dwarf_tests>" "${tests_dir}/dwarf_tests.pdb"
+        DEPENDS dwarf_tests VERBATIM)
+    add_custom_target(dwarf_test_symbols DEPENDS "${tests_dir}/dwarf_tests.pdb")
+    add_dependencies(tests dwarf_test_symbols)
+    add_test(NAME dwarf_tests COMMAND dwarf_tests --gtest_fail_if_no_test_linked WORKING_DIRECTORY "${workspace}")
 endif()

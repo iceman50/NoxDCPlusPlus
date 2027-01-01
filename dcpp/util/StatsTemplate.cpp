@@ -35,6 +35,7 @@ const char* const statsPlain = R"TPL(\n_[ %[app] %[version] Client Information ]
  |\tVER\t%[version]
  |\tCMP\t%[compiler]
  |\tDOB\t%[built]
+ |\tMEM\t%[ram.client] (peak %[ram.clientpeak])
  |
  | System
  |\tOS\t%[os]
@@ -47,6 +48,7 @@ const char* const statsPlain = R"TPL(\n_[ %[app] %[version] Client Information ]
  |\tRES\t%[resolution]
  |
  | Libs
+ |\tQt version: %[lib.qt]
  |\tZLib version: %[lib.zlib]
  |\tBZip2 version: %[lib.bzip2]
  |\tOpenSSL version: %[lib.openssl]
@@ -97,9 +99,11 @@ const char* const cinfoPlain = R"TPL(\n | Client
  |\tAPP\t%[app]
  |\tVER\t%[version]
  |\tCMP\t%[compiler]
- |\tDOB\t%[built])TPL";
+ |\tDOB\t%[built]
+ |\tMEM\t%[ram.client] (peak %[ram.clientpeak]))TPL";
 
 const char* const libsPlain = R"TPL(\n | Libs
+ |\tQt version: %[lib.qt]
  |\tZLib version: %[lib.zlib]
  |\tBZip2 version: %[lib.bzip2]
  |\tOpenSSL version: %[lib.openssl]
@@ -107,6 +111,16 @@ const char* const libsPlain = R"TPL(\n | Libs
  |\tGeoIP2 version: %[lib.geoip]
  |\tSQLite version: %[lib.sqlite]
  |\tZstandard version: %[lib.zstd])TPL";
+
+const char* const meminfoPlain = R"TPL(\n | Memory
+ |\tCLI\t%[ram.client] (peak %[ram.clientpeak])
+ |\tSYS\t%[ram.usedbytes] / %[ram.total] (%[ram.used]% used)
+ |\tFRE\t%[ram.free])TPL";
+
+const char* const shareinfoPlain = R"TPL(\n | Share
+ |\tSHR\t%[share.size] in %[share.files] file(s)
+ |\tSLT\t%[slots.free]/%[slots.total] (free/total)
+ |\tHUB\t%[hubs] (normal/registered/operator))TPL";
 
 // The rich templates are Markdown (RTF0 is CommonMark with tables), so they need a header row for
 // every table and at least some formatting to be sent as rich text.
@@ -123,6 +137,7 @@ const char* const statsRich = R"TPL(### %[app] %[version] - Client Information
 | Version | %[version] |
 | Compiler | %[compiler] |
 | Built | %[built] |
+| Memory use | %[ram.client] (peak %[ram.clientpeak]) |
 
 | System | |
 |:--|:--|
@@ -137,6 +152,7 @@ const char* const statsRich = R"TPL(### %[app] %[version] - Client Information
 
 | Libraries | |
 |:--|:--|
+| Qt | %[lib.qt] |
 | ZLib | %[lib.zlib] |
 | BZip2 | %[lib.bzip2] |
 | OpenSSL | %[lib.openssl] |
@@ -192,10 +208,12 @@ const char* const cinfoRich = R"TPL(| Client | |
 | Application | %[app] |
 | Version | %[version] |
 | Compiler | %[compiler] |
-| Built | %[built] |)TPL";
+| Built | %[built] |
+| Memory use | %[ram.client] (peak %[ram.clientpeak]) |)TPL";
 
 const char* const libsRich = R"TPL(| Libraries | |
 |:--|:--|
+| Qt | %[lib.qt] |
 | ZLib | %[lib.zlib] |
 | BZip2 | %[lib.bzip2] |
 | OpenSSL | %[lib.openssl] |
@@ -203,6 +221,18 @@ const char* const libsRich = R"TPL(| Libraries | |
 | GeoIP2 | %[lib.geoip] |
 | SQLite | %[lib.sqlite] |
 | Zstandard | %[lib.zstd] |)TPL";
+
+const char* const meminfoRich = R"TPL(| Memory | |
+|:--|:--|
+| Client | %[ram.client] (peak %[ram.clientpeak]) |
+| System | %[ram.usedbytes] of %[ram.total] (%[ram.used]% used) |
+| Free | %[ram.free] |)TPL";
+
+const char* const shareinfoRich = R"TPL(| Share | |
+|:--|:--|
+| Shared | %[share.size] in %[share.files] file(s) |
+| Slots | %[slots.free] free of %[slots.total] |
+| Hubs | %[hubs] (normal/registered/operator) |)TPL";
 
 struct Builtin {
 	const char* section;
@@ -217,7 +247,9 @@ const Builtin builtins[] = {
 	{ "uptime", uptimePlain }, { "uptime-rich", uptimeRich },
 	{ "osinfo", osinfoPlain }, { "osinfo-rich", osinfoRich },
 	{ "cinfo", cinfoPlain }, { "cinfo-rich", cinfoRich },
-	{ "libs", libsPlain }, { "libs-rich", libsRich }
+	{ "libs", libsPlain }, { "libs-rich", libsRich },
+	{ "meminfo", meminfoPlain }, { "meminfo-rich", meminfoRich },
+	{ "shareinfo", shareinfoPlain }, { "shareinfo-rich", shareinfoRich }
 };
 
 string lower(string s) {
@@ -361,8 +393,10 @@ const vector<StatsTemplate::Report>& StatsTemplate::reports() {
 		{ "diskfree", "Free and total space of the system's drives (/diskfree, /df)" },
 		{ "uptime", "Client and system uptime (/uptime, /ut)" },
 		{ "osinfo", "Operating system and hardware (/osinfo, /os)" },
-		{ "cinfo", "Client version and build (/cinfo, /ci)" },
-		{ "libs", "Versions of the libraries in use (/libs)" }
+		{ "cinfo", "Client version, build and memory use (/cinfo, /ci)" },
+		{ "libs", "Versions of the libraries in use (/libs)" },
+		{ "meminfo", "Memory used by the client and by the system (/meminfo, /mem)" },
+		{ "shareinfo", "Share size, upload slots and hubs (/shareinfo, /share)" }
 	};
 	return list;
 }
@@ -386,11 +420,16 @@ const vector<StatsTemplate::Token>& StatsTemplate::tokens() {
 		{ "ram.total", "installed memory" },
 		{ "ram.used", "percentage of memory in use" },
 		{ "ram.usedbytes", "memory in use" },
+		{ "ram.client", "memory this program uses" },
+		{ "ram.clientpeak", "the most memory it has used since it started" },
+		{ "threads.client", "threads of this program" },
+		{ "cputime.client", "processor time it has used" },
 		{ "storage.free", "free space on the fixed drives" },
 		{ "storage.total", "size of the fixed drives" },
 		{ "resolution", "primary screen size" },
 		{ "gpu.name", "graphics adapter (repeats for each adapter)" },
 		{ "gpu.vram", "dedicated video memory (repeats for each adapter)" },
+		{ "lib.qt", "Qt version" },
 		{ "lib.zlib", "zlib version" },
 		{ "lib.bzip2", "bzip2 version" },
 		{ "lib.openssl", "OpenSSL version and date" },
@@ -407,6 +446,11 @@ const vector<StatsTemplate::Token>& StatsTemplate::tokens() {
 		{ "net.downloads", "running downloads" },
 		{ "net.down_speed", "current download speed" },
 		{ "net.ratio", "total uploaded divided by total downloaded" },
+		{ "share.size", "size of the shared files" },
+		{ "share.files", "number of shared files" },
+		{ "slots.free", "free upload slots" },
+		{ "slots.total", "upload slots" },
+		{ "hubs", "connected hubs: normal/registered/operator, as in the tag" },
 		{ "drive.path", "drive or mount point (repeats for each drive)" },
 		{ "drive.free", "free space (repeats for each drive)" },
 		{ "drive.total", "size (repeats for each drive)" },
@@ -447,7 +491,8 @@ string StatsTemplate::defaultTemplate(const string& section) {
 
 string StatsTemplate::defaultFile() {
 	string text =
-		"; Layout of the chat reports: /stats, /netstat, /diskinfo, /diskfree, /uptime, /osinfo, /cinfo and /libs.\n"
+		"; Layout of the chat reports: /stats, /netstat, /diskinfo, /diskfree, /uptime, /osinfo, /cinfo, /libs,\n"
+		"; /meminfo and /shareinfo.\n"
 		"; Edit this file and the next report uses it. \"/stats reset\" puts the original back (keeping this one as .bak).\n"
 		";\n"
 		"; Every report has a section for plain chat and one ending in -rich, written in Markdown, for RTF0 chats\n"

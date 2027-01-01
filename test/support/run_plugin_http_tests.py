@@ -14,7 +14,7 @@ import tempfile
 import threading
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--program", default="build/release-mingw-x64/test/dcpp/dcpp_extended_tests.exe")
+parser.add_argument("--program", default="build/windows/test/core_extended_tests.exe")
 parser.add_argument("--https-url", default="https://example.com/")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[2]

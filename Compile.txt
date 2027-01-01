@@ -1,275 +1,141 @@
 = Compiling NoxDC++
 
+NoxDC++ is built with CMake: the core (dcpp/), the interface in Qt 6 (ui/) and the
+tests. The program for Windows is built on Windows and the programs for Linux on
+Linux, both from the same sources and with the same script, build.py.
 
-1.	Application and Dependency versions needed
 
-		Some tools can be found on <https://sourceforge.net/projects/dcplusplus/files/Dev/>,
-		although I recommend getting them directly from their hosts.
+1.  The menu
 
-		* A modern C++ compiler. We are currently using these 2 packages by the MinGW-w64 project for official releases :
+    On Windows, start build.cmd. On Linux, run ./build.sh. Both need Python 3.9 or
+    later and open a menu that lists what a build needs and whether it is there. It
+    gets what is missing, builds the program, starts it, tests it and makes the
+    packages.
 
-		- 64-bit: <https://github.com/niXman/mingw-builds-binaries/releases/download/13.2.0-rt_v11-rev1/x86_64-13.2.0-release-win32-seh-msvcrt-rt_v11-rev1.7z>
-		- 32-bit: <https://github.com/niXman/mingw-builds-binaries/releases/download/13.2.0-rt_v11-rev1/i686-13.2.0-release-win32-dwarf-msvcrt-rt_v11-rev1.7z>
+    The same can be done without the menu:
 
-		Make sure that the compiler's "bin" directory is in your PATH environment variable.
+        python build.py check       what a build needs, and what is there
+        python build.py setup       gets what is missing
+        python build.py build       builds the program
+        python build.py run         builds it and starts it, with a profile of its own
+        python build.py test        tests the core
+        python build.py selftest    tests the program
+        python build.py package     makes packages
+        python build.py clean       removes the build folder
 
-		Have a look at section 2 for additional steps to configure the compiler.
-		Have a look at section 4 for alternative compilers.
+    "python build.py COMMAND --help" lists the options of a command.
 
-		* Python - versions 3.5 to 3.12
-		<https://www.python.org>
 
-		On Windows if you are using the traditional executable installer (and not Python Install Manager) then
-		it is recommended that you enable registering .pyx file associations and install Python for all users.
+2.  Windows
 
-		Make sure that Python is in your PATH environment variable.
+    a. What you need
 
-		* SCons - 4.x.x
-		<https://scons.org/pages/download.html>
+        * Windows 10 or 11, 64-bit
+        * CMake 3.25 or later: <https://cmake.org/download/>
+        * Python 3.9 or later: <https://www.python.org>
 
-		Note: SCons relies on Python so you need to have Python installed first.
+        For the first build, which builds OpenSSL, also:
 
-		On Windows you can install scons from the Python Package Index (PyPi) only.
-		The "python -m pip install scons" command installs scons into the Python\Scripts folder.
+        * Git for Windows, for its shell: <https://git-scm.com>
+        * Perl for Windows, such as <https://strawberryperl.com>
 
-		Make sure that SCons is in your PATH environment variable. 
+        "setup" fetches the compiler (MinGW-w64 GCC 15.2.0), Ninja and the sources of
+        Qt 6.12.1 and OpenSSL 4.1.1, compares each file with the SHA-256 that
+        scripts/get-toolchain.py has for it, and builds Qt and OpenSSL as static
+        libraries. Everything goes into one folder, "toolchain" in the folder of the
+        sources unless --toolchain or the environment variable NOX_TOOLCHAIN names
+        another one. Nothing is installed into the system. It takes about 3 GB, and is
+        done once.
 
-		* Zstandard
+        Do not use a MinGW compiler with the "posix" threads: programs made with it
+        crash now and then when a thread ends. CMake refuses it.
 
-		Zstandard 1.5.7 is bundled in zstd/ and built statically by SCons; no external package is needed.
-		See zstd/README.dcpp for the source archive and checksum.
+    b. The result
 
-		* SQLite
+        The program is build/windows/bin/NoxDCPlusPlus.exe, with the themes, packs,
+        translations and web interface beside it. When you start it there, its settings
+        are in that folder too.
 
-		SQLite is bundled as an amalgamation in the sqlite/ folder and does not require an external package.
-		When updating the bundled copy, use the official sqlite-amalgamation archive from
-		<https://www.sqlite.org/download.html> and verify the archive hash published by SQLite.
+    c. Packages
 
-		* Perl - 5.12.0.1 or later (Strawberry or ActivePerl for native Windows, also MSYS or Cygwin if *nix
-		like environment is preferred; only needed to build help files)
-		<https://www.perl.org/get.html>
+        python build.py package portable    the ZIP
+        python build.py package installer   the installer
 
-		Make sure that Perl is in your PATH environment variable.
+        Both are made in dist/. The installer needs NSIS 3.0 or later:
+        <https://nsis.sourceforge.io>
 
-		* gettext tools (msgfmt, xgettext)
-		<https://www.gnu.org/software/gettext/>
 
-		The runtime is bundled: 1.0 for MinGW x64, with the previous runtime
-		retained for other configurations. See intl/modern/README.dcpp.
+3.  Linux
 
-		Make sure that the gettext tools are in your PATH environment variable.
+    a. What you need
 
-		* Html Help Workshop (only needed to build help files)
-		<https://msdn.microsoft.com/en-us/library/ms669985%28VS.85%29.aspx>
-		Downloads for HTMLHelp binaries are broken at the official MSDN page at the moment. Until that's
-		fixed you can get an archived version of the tool from
-		<http://web.archive.org/web/20160201063255/http://download.microsoft.com/download/0/A/9/0A939EF6-E31C-430F-A3DF-DFAE7960D564/htmlhelp.exe>
+        A compiler with C++17 (GCC 12 or Clang 16, or later), CMake 3.25 or later,
+        Ninja, Python 3, OpenSSL 3 or 4, and Qt 6.2 or later (Widgets, Network and
+        DBus). On Debian, Fedora and Arch Linux, and on distributions based on them,
+        "setup" installs them (installer/linux/install-build-tools.sh).
 
-		Make sure that hhc.exe is in your PATH environment variable.
+        Without Qt, only the daemon (noxdcppd) is built.
 
-		* asciidoc3 (only needed to build help files)
-		<https://pypi.org/project/asciidoc3/#files>
+    b. The result
 
-		Make sure that asciidoc3 is in your PATH environment variable.
+        The programs are nox-qt and noxdcppd in ~/nox-build/bin. The build folder has to
+        be outside the sources; --folder names another one. Plain CMake works as well:
 
-		* NSIS - 3.0 or later (only needed to build the installer)
-		<https://nsis.sourceforge.io> 
+        cmake -S . -B ~/nox-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        cmake --build ~/nox-build
 
-		After installing NSIS,
-			download the CPUFeatures plug-in from <https://nsis.sourceforge.io/CPUFeatures_plug-in>. 
-				From the .zip archive you have to unpack the following files:
-		 		- Plugins\Release_Unicode\CPUFeatures.dll to <NSIS installation folder>\Plugins\x86-unicode\
-		 		- Include\CPUFeatures.nsh to <NSIS installation folder>\Include\
+    c. Packages
 
-		 	download the ShellExecAsUser plug-in (ShellExecAsUserUnicodeUpdate.zip) from 
-		 		<https://nsis.sourceforge.io/ShellExecAsUser_plug-in>.
-				From the .zip archive you have to unpack the following file:
-		 		- unicode\ShellExecAsUser.dll to <NSIS installation folder>\Plugins\x86-unicode\
- 
-		Make sure that makensis.exe is in your PATH environment variable.
+        "package" makes the one for the distribution it runs on. On Windows,
+        "python build.py package deb rpm arch" makes all three in WSL.
 
-		* zip from MSYS / Cygwin or 7-Zip (only needed to build the official distro)
 
-		Make sure that zip is in your PATH environment variable.
+4.  Tests
 
+    "test" runs the tests of the core. The slower ones, which test/dcpp/opt-in.txt lists,
+    are left out unless you add --extended, and those of the libraries unless you add
+    --libraries.
 
-2. Specific configuration of the compiler
+    "selftest" starts the program many times and has it look at its own windows. With
+    --trials it also has hubs and users that do what they should not (test/programs).
 
-	a. HTML Help support (only for MinGW)
+    --checks makes a build that finds faults in the use of memory (AddressSanitizer and
+    UndefinedBehaviorSanitizer). It has a build folder of its own and, on Windows, its own
+    compiler, which "python build.py setup --checks" gets.
 
-		Many modern toolchains include the required HTMLHelp header file and an import library.
 
-		In case the one you use does not, to build a version with HTML Help support, 
-		copy the following files from a Windows SDK (Windows SDK path -> NoxDC++ source code path):
-		Include/shared/winapifamily.h -> mingw/include/winapifamily.h
-		Include/um/HtmlHelp.h -> mingw/include/htmlhelp.h
-		Lib/win8/um/x86/Htmlhelp.Lib -> mingw/lib/htmlhelp.lib
-		Lib/win8/um/x64/Htmlhelp.Lib -> mingw/lib/x64/htmlhelp.lib
-		The source path may differ in case of various SDK versions.
-		
-		The latest Windows SDK is currently at
-		<https://learn.microsoft.com/en-us/windows/apps/windows-sdk/downloads>; depending on the version
-		it installs into "C:\Program Files <(x86)>\Windows Kits\<version>".
+5.  Bundled libraries
 
-	b. OpenSSL
+    The other libraries are in the sources and need nothing: zlib, bzip2, Zstandard,
+    SQLite, libmaxminddb, MiniUPnPc, libnatpmp, MD4C and, for Windows, libdwarf and the
+    runtime of gettext. Where each one comes from, and how to update it, is in its folder
+    (README.dcpp or readme.txt).
 
-		The current dependency baseline is OpenSSL 3.5.8 LTS.
-		See openssl/readme.txt for platform configuration and archive locations.
+    SQLite: use the official sqlite-amalgamation archive from
+    <https://www.sqlite.org/download.html> and verify the archive hash published there.
 
-		Compiling with MinGW
 
-			In a MinGW/MSYS2 shell with the matching GCC, Perl, make, curl,
-			tar and sha256sum on PATH, run:
-				sh scripts/build-openssl.sh x64
-			Use x86 with a matching 32-bit compiler to build the 32-bit archives.
-			The script verifies the source checksum and installs matching headers
-			and static libraries. The static archives are ignored build artifacts.
+6.  Other information
 
-		Compiling with MSVC
+    a. Crashes
 
-			Compilation requires the following additional packages to be installed above MSVS 2022 or later:
+        After a crash, CrashLog.txt in the folder of the settings says where it was. On
+        Windows the names of the functions come from NoxDCPlusPlus.pdb, which has to be
+        beside the program. It is made by GCC, and GDB reads it with this command:
 
-			* Perl v5.32.1 or later (from Strawberry [tested] or ActiveState)
-			  <https://www.perl.org/get.html>
+        gdb -e NoxDCPlusPlus.exe -s NoxDCPlusPlus.pdb
 
-			* NASM version 2.15 or later 
-			  <https://www.nasm.us>
+        A build with --debug has everything a debugger can use.
 
-			Make sure both tools' executables are added in your PATH environment variable.
+    b. Translations
 
-			For generating the 64-bit library open [x64 Native Tools Command Prompt for VS 2022] prompt and run:
-				perl Configure no-shared no-capieng -DOPENSSL_SYS_WIN32 -DOPENSSL_NO_CAPIENG VC-WIN64A --prefix=%CD%
+        scripts/update-translations.py brings the translations up to date with the texts
+        of the core. It needs the tools of gettext:
+        <https://www.gnu.org/software/gettext/>
 
-			For generating the 32-bit library open [x86 Native Tools Command Prompt for VS 2022] prompt and run:
-				perl Configure no-shared no-capieng -DOPENSSL_SYS_WIN32 -DOPENSSL_NO_CAPIENG VC-WIN32 --prefix=%CD%
+    c. Developing plugins
 
-			Then run:
-				nmake 
-			which will compile the makefile and generate your libs and
-				nmake install_sw 
-			This will move all of your libs to the path specified in --openssldir switch
-
-		You may also ask around for help and pre-compiled libs in the DCDev hub; someone might have already built a package.
-
-
-3. Starting the build process
-
-	Open a command prompt and type "scons" followed by some options:
-
-		"tools=mingw" - Use mingw for building (default)
-		"tools=default" - Use msvc for building (yes, the option value is strange)
-		"mode=debug" - Compile a debug build (default)
-		"mode=release" - Compile an optimized release build
-		"arch=x64" - Compile a 64-bit build
-
-		To see more options, type "scons -h".
-
-		Tip: You can create a file custom.py and put your options in there.
-
-		You can choose which targets to build; eg:
-		  scons build/debug-mingw/dwt
-		will only build DWT with MinGW in debug mode. By default, when no target is specified, SCons builds all targets.
-		For more possible arguments, consult the SCons manual.
-
-		If you have problems, use google or ask an LLM. It works for us.
-
-
-4. Alternative compilers
-
-	a. Various builds / versions of MinGW from the MinGW-w64 project or its forks (based on GCC 8.1 or later):
-		- <https://github.com/niXman/mingw-builds-binaries/releases>
-		- <https://sourceforge.net/projects/mingw-w64/files/>
-		- <https://winlibs.com>
-		- <https://gcc-mcf.lhmouse.com>
-		- MinGW-w64 compilers installed as part of MSYS2 <https://www.msys2.org>
-		etc...
-
-		All you have to do to use one is to download and extract it to a folder.
-		Prefer DWARF / SEH versions (usually marked with a "-dw") of the 32/64-bit compilers respectively; SJLJ ones should
-		be avoided for performance reasons.
-		Prefer tools built with MSVCRT rather than UCRT; the latter is currently untested with the project.
-
-		We are currently using these 2 packages by the MinGW-w64 project:
-		- 64-bit: <https://github.com/niXman/mingw-builds-binaries/releases/download/13.2.0-rt_v11-rev1/x86_64-13.2.0-release-win32-seh-msvcrt-rt_v11-rev1.7z>
-		- 32-bit: <https://github.com/niXman/mingw-builds-binaries/releases/download/13.2.0-rt_v11-rev1/i686-13.2.0-release-win32-dwarf-msvcrt-rt_v11-rev1.7z>
-
-		Using compilers from regular MinGW (not MinGW-w64) is not supported.
-		If you still want to use regular MinGW (at your own risk) the easiest way is to install it by using mingw-get. 
-		Extract it to C:\MinGW and run:
-			mingw-get install gcc g++
-		A graphical installer around mingw-get is also available to facilitate the above.
-
-		Make sure that MinGW\bin is in your PATH environment variable.
-
-		If you have Cygwin, a MinGW compiler can be installed as part of Cygwin:
-		select it in the "Devel" category when running the Cygwin installer.
-		To make NoxDC++ use it, add "prefix=i686-pc-mingw32-" to the scons arguments or create a
-		custom.py file containing:
-			prefix='i686-pc-mingw32-'
-		Make sure that Cygwin\bin is in your PATH environment variable.
-		Note that building with MinGW compilers provided by Cygwin is not tested.
-
-		Alternatively, if you're on Linux, you can use the MinGW-w64 cross-compilation package 
-		of your distribution, with the all the applications and dependencies listed in Section 1. 
-		installed, to build the NoxDC++ Windows executable.
-		You can run / test the binary under Wine, with which NoxDC++ maintains full compatibility.
-
-	b. Microsoft Visual Studio 2022 or later:
-		
-		<https://visualstudio.microsoft.com/downloads/>
-
-		To generate project files for MSVC, run "scons" with "msvcproj=1" and "tools=default".
-		The resulting solution file (DCPlusPlus.sln) will be in msvc/[mode-arch]/.
-
-
-5.  Other information and submitting patches
-
-		a. With doxygen, graphviz and some luck, you can use the supplied doxygen configuration
-		file to generate some nice docs. Just check that the paths in the doxyfile are correct.
-
-		b. In the event you experience crashing you can check the howto guide for debugging
-		at <https://answers.launchpad.net/dcplusplus/+faq/337>
-
-		Note that NoxDCPlusPlus.exe is stripped by default when it has been built with MinGW;
-		debugging symbols instead reside in NoxDCPlusPlus.pdb. To get GDB to swallow it, start it with
-		the following command:
-			gdb -e NoxDCPlusPlus.exe -s NoxDCPlusPlus.pdb
-
-		c. Submitting patches
-
-			If you think you've done something that more people could use, you can always submit a
-			patch for inclusion in the original distribution. We will then consider whether we like
-			the patch or not based on things that might seem to be completely random, which just
-			might be the case. Popular reasons for rejecting a patch include, but are not limited
-			to, ugly code, abusable features, features that we don't like that bloat the application
-			and incompatibility with other modifications we've already done.
-
-			The Mercurial code repository is at <https://sourceforge.net/p/dcplusplus/code/>.
-
-			We accept both plain patches and pull requests.
-
-		d. Licensing issues with submitted patches
-
-			In order to avoid future licensing issues, the project's author and copyright holder 
-			asks you to give him copyright over any submitted code. 
-			If you don't like this policy, you are free to start your own distribution (as
-			many have done), and if you're lucky it might become more popular than the original =).
-			Please state explicitly when submitting the patch that you give the author copyright
-			over the code if the submission is larger than trivial.
-			For non-trivial submissions that partly or fully generated with LLM-gen-AI tools, 
-			please follow
-			<https://sfconservancy.org/llm-gen-ai/llm-backed-generative-ai-recommendations.html>,
-			especially points 5, 9, 10 & 13, and provide the information recommended by that
-			document, in particular the fact that such tool was used, the tool's name, and the
-			version used.
- 
-		e. Developing plugins
-
-			The plugin SDK (the DCAPI2 interface) is in sdk/dcapi2; docs/dcapi2-sdk.md explains how
-			to use it, and sdk/dcapi2/tools/make-sdk.py puts together a folder with everything
-			a plugin author needs.
-
-			See dcpp/plugins/dcapi2.h for the interface and the other dcpp/plugins files for
-			implementation details.
-
-			The "Plugin format (dcext2).txt" document describes the way plugins are packaged.
+        The plugin SDK (the DCAPI2 interface) is in sdk/dcapi2, and
+        sdk/dcapi2/tools/make-sdk.py puts together a folder with everything a plugin
+        author needs. See dcpp/plugins/dcapi2.h for the interface and the other files in
+        dcpp/plugins for the implementation.

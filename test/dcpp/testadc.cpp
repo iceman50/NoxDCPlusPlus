@@ -301,6 +301,22 @@ TEST(testadc, validates_failover_urls)
 	EXPECT_FALSE(Client::isValidFailoverUrl("adc://127.0.0.1:411", true, true));
 	EXPECT_FALSE(Client::isValidFailoverUrl("adcs://[::1]:411", true, true));
 	EXPECT_TRUE(Client::isValidFailoverUrl("adc://127.0.0.1:411", true, false));
+
+	// What a hub names has to be a public place, however it is written.
+	for(const char* host: { "example.com", "example.com.", "Hub.Example.ORG", "8.8.8.8", "[2606:4700:4700::1111]", "4hub.example.net",
+		"b\xc3\xbc" "cher.example", "xn--bcher-kva.example", "hub-1.example.co.uk" })
+	{
+		EXPECT_TRUE(Client::isValidFailoverUrl(string("adcs://") + host + ":1511", true, true)) << host;
+	}
+	for(const char* host: { "localhost", "LocalHost.", "hub.localhost", "nas", "router.lan", "hub.local", "hub.LOCAL.", "hub.home.arpa",
+		"db.internal", "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "0.0.0.0", "255.255.255.255", "224.0.0.1",
+		"127.1", "10.1", "2130706433", "0x7f000001", "0x7f.1", "0177.0.0.1", "127.0.0.1.", "192.168.257", "127.0.0.0x1",
+		"[::1]", "[::]", "[::ffff:127.0.0.1]", "[::ffff:8.8.8.8]", "[::127.0.0.1]", "[fe80::1]", "[fe80::1%25eth0]", "[2606:4700:4700::1111%1]",
+		"[fd00::1]", "[ff02::1]", "[127.0.0.1]", "[localhost]", ".example.com", "example..com", "a b.example.com", "user@127.0.0.1", "@example.com" })
+	{
+		EXPECT_FALSE(Client::isValidFailoverUrl(string("adcs://") + host + ":1511", true, true)) << host;
+		EXPECT_FALSE(Client::isValidFailoverUrl(string("dchub://") + host + ":411", false, true)) << host;
+	}
 }
 
 TEST(testadc, favorite_hub_preserves_an_explicit_empty_share_profile)

@@ -143,7 +143,8 @@ public:
 	 * A nonempty hint selects that exact hub. The download scheduler chooses eligible
 	 * failover routes before calling this function.
 	 */
-	void connect(const HintedUser& user, const string& token, ConnectionType type = CONNECTION_TYPE_LAST);
+	/** The type tells the connection that comes of it from one that somebody else asked for (which has CONNECTION_TYPE_LAST). */
+	void connect(const HintedUser& user, const string& token, ConnectionType type);
 	bool privateMessage(const HintedUser& user, const string& msg, bool thirdPerson, bool echo = true,
 		bool explicitRichText = false);
 	void userCommand(const HintedUser& user, const UserCommand& uc, ParamMap& params, bool compatibility);

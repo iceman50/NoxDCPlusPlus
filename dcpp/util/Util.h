@@ -435,6 +435,10 @@ public:
 	static bool isPrivateIp(const string& ip, bool v6) noexcept;
 
 	static bool isPublicIp(const string& ip, bool v6) noexcept;
+	/** Whether a hub may send its users to this host: a public address in its usual form, or a name of the public DNS.
+	Not so are the names of this computer and of the local network ("localhost", "nas", "router.lan"), and the other ways
+	to write an address that the system understands as well ("127.1", "0x7f000001", "2130706433"). */
+	static bool isPublicHost(const string& host) noexcept;
 	/** Accept public numeric peers, or private peers only when the hub itself is private or
 	allowPrivatePeers is set (the hub's Allow peers at private LAN addresses setting). Loopback and
 	link-local peers are accepted only from a hub at such an address itself. */

@@ -1,0 +1,65 @@
+# Copyright (C) 2026 iceman50
+#
+# NoxDC++ for Windows and Linux: the core (dcpp), the interface in Qt 6 (ui), the daemon for Linux (daemon) and the tests (test).
+#
+# build.py is the way to use it: it finds or fetches what a build needs, and has a menu. By hand, on Linux:
+#
+#   cmake -S . -B ~/nox-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+#   cmake --build ~/nox-build
+cmake_minimum_required(VERSION 3.25)
+
+set(NOX_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
+cmake_path(IS_PREFIX NOX_ROOT "${CMAKE_BINARY_DIR}" NORMALIZE in_repository)
+if(in_repository)
+    # (Git ignores build/, and only that.)
+    set(allowed_build_root "${NOX_ROOT}/build")
+    cmake_path(IS_PREFIX allowed_build_root "${CMAKE_BINARY_DIR}" NORMALIZE isolated_build)
+    if(NOT isolated_build OR CMAKE_BINARY_DIR STREQUAL allowed_build_root)
+        message(FATAL_ERROR "In the repository, build in a folder of build/, such as build/windows")
+    endif()
+endif()
+
+project(NoxDCPlusPlus LANGUAGES C CXX)
+if(WIN32)
+    enable_language(RC)
+elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "NoxDC++ is built for Windows and Linux")
+endif()
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build configuration" FORCE)
+endif()
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+# (GCC 15 takes C for C23 when nothing is said, which some of the libraries are not written for.)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+# (Helpers go here; the programs say where they go.)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
+
+option(NOX_QT "Build the interface; on Linux only the daemon is built without it" ON)
+option(NOX_TESTS "Add the tests of the core and of the libraries (the target \"tests\", which ctest runs)" OFF)
+option(NOX_HARDENING "Build with the checks of the compiler and the libraries that distributions use" ON)
+option(NOX_CHECKS "Windows: build with AddressSanitizer and UndefinedBehaviorSanitizer (needs Clang)" OFF)
+option(NOX_PCH "Use a precompiled header for the core" ON)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+include(GNUInstallDirs)
+include(cmake/Compiler.cmake)
+include(cmake/Libraries.cmake)
+include(cmake/Core.cmake)
+include(cmake/Data.cmake)
+if(NOX_QT)
+    add_subdirectory(ui)
+endif()
+if(NOT WIN32)
+    add_subdirectory(daemon)
+endif()
+if(NOX_TESTS)
+    enable_testing()
+    add_subdirectory(test)
+endif()
+if(NOT WIN32)
+    include(installer/linux/packaging.cmake)
+endif()

@@ -12,6 +12,7 @@
 #include <dcpp/hash/value/Encoder.h>
 #include <dcpp/connection/ConnectionManager.h>
 #include <dcpp/core/crypto/CryptoManager.h>
+#include <dcpp/favorites/FavoriteManager.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/core/io/stream/Streams.h>
 #include <dcpp/connection/UserConnection.h>
@@ -595,12 +596,18 @@ void DirectTransferManager::limitTransfers(const Session& candidate) {
 
 /** Whether there is room for one more offer. Ended ones count too: they are kept for some minutes. The user's own
 are counted apart from those of others, and nobody can take all the room there is for the others' by offering and
-taking back: it is there for everybody. */
+taking back: it is there for everybody. The offers of strangers, whom a hub can invent, leave the room of the user's
+favorite users and approved contacts alone. */
 void DirectTransferManager::limitOffers(const UserPtr& peer, bool incoming) {
+	const auto isKnown = [this, incoming](const UserPtr& user) {
+		auto* favorites = FavoriteManager::getInstance();
+		return incoming && (approvedPins.count(user->getCID().toBase32()) || (favorites && favorites->isFavoriteUser(user)));
+	};
+	const bool known = isKnown(peer);
 	size_t all = 0, ofPeer = 0, active = 0, activeOfPeer = 0;
 	for(const auto& entry : sessions) {
 		const auto& session = *entry.second;
-		if(session.incoming != incoming)
+		if(session.incoming != incoming || isKnown(session.peer.user) != known)
 			continue;
 
 		const bool same = session.peer.user == peer;

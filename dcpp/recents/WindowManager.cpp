@@ -210,6 +210,7 @@ void WindowManager::on(SettingsManagerListener::Load, SimpleXML& xml) noexcept {
 	if(xml.findChild("Windows"))
 		parseTags(xml, &WindowManager::add);
 
+	xml.resetCurrentChild();
 	if(xml.findChild("Recent")) {
 		xml.stepIn();
 		while(xml.findChild("Configuration")) {

@@ -23,6 +23,7 @@
 
 #include <atomic>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -125,6 +126,8 @@ public:
 	void setValue(ApiSettingItem& item, const json& value);
 	void setDefaultValue(ApiSettingItem& item, const json& value);
 	void unset(ApiSettingItem& item);
+	/** A value for this run (from a command line). The file keeps the one it has, until the setting is changed. */
+	void useForThisRun(Key key, const json& value);
 
 private:
 	void add(Key key, JsonSettingItem* item);
@@ -137,6 +140,9 @@ private:
 	std::atomic<bool> dirty { false };
 	std::mutex fileMutex;
 	std::mutex saveMutex;
+	/** What the file has for the settings that useForThisRun changed; null for the default. */
+	std::map<const ApiSettingItem*, json> kept;
+	std::mutex keptMutex;
 };
 
 }

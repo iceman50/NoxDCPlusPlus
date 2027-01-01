@@ -1,4 +1,4 @@
-<dl style="margin-left: 40px;">
+<dl>
 	<dt>Get file list</dt>
 	<dd>Download the file list of the selected users.</dd>
 	<dt>Browse file list</dt>

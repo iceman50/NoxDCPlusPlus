@@ -115,6 +115,8 @@ public:
 		CHAT_OWN_TEXT_COLOR, CHAT_OWN_TEXT_BG_COLOR,
 		CHAT_MENTION_COLOR, CHAT_MENTION_BG_COLOR,
 		EMOTICON_SIZE, EMOTICON_BIT_DEPTH, HUB_USER_ICON_SIZE,
+		/** How large emoji are in chats, in percent of the text (EMOJI_SIZE_MIN to EMOJI_SIZE_MAX). */
+		EMOJI_SIZE,
 
 		BANDWIDTH_LIMIT_START, BANDWIDTH_LIMIT_END, MAX_DOWNLOAD_SPEED_ALTERNATE,
 		MAX_UPLOAD_SPEED_ALTERNATE, MAX_DOWNLOAD_SPEED_MAIN, MAX_UPLOAD_SPEED_MAIN,
@@ -168,6 +170,8 @@ public:
 	static constexpr int BBS_MAX_BOARDS_MIN = 1;
 	static constexpr int BBS_MAX_BOARDS_MAX = 1000;
 	// Package (.dcemo) extraction limits; the byte limits are stored in bytes and edited in KiB.
+	static constexpr int EMOJI_SIZE_MIN = 50;
+	static constexpr int EMOJI_SIZE_MAX = 400;
 	static constexpr int ARCHIVE_MAX_ENTRIES_MIN = 1;
 	static constexpr int ARCHIVE_MAX_ENTRIES_MAX = 65535;
 	static constexpr int ARCHIVE_MAX_BYTES_MIN = 1024;
@@ -229,6 +233,8 @@ public:
 		TOOLBAR_EXPERIMENTAL_ADDED,
 		/** Refuse ignored users' connections instead of sending them a file list that only says why. */
 		IGNORED_USERS_BLOCK_CONNECTIONS,
+		/** Let animated pictures in the chat move. */
+		ANIMATE_CHAT_PICTURES,
 		BOOL_LAST };
 
 	enum Int64Setting { INT64_FIRST = BOOL_LAST + 1,

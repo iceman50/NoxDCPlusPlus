@@ -1,4 +1,4 @@
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Open</dt>
   <dd>Opens the file with its respective external viewer software. You should have
   	  the appropriate viewer / player software installed and correctly registered to be able

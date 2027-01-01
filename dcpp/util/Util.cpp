@@ -854,6 +854,43 @@ bool Util::isPublicIp(const string& ip, bool v6) noexcept {
 	return !isLocalIp(ip, v6) && !isPrivateIp(ip, v6);
 }
 
+bool Util::isPublicHost(const string& host) noexcept {
+	if(host.find(':') != string::npos) {
+		// (A zone says which network of this computer is meant.)
+		return host.find('%') == string::npos && isPublicIp(host, true);
+	}
+	if(isPublicIp(host, false)) {
+		return true;
+	}
+
+	// A name: letters, digits and hyphens (or the letters of an international name), in at least two parts.
+	string name = Text::toLower(host);
+	if(!name.empty() && name.back() == '.') {
+		name.pop_back();
+	}
+	if(name.empty() || name.size() > 253 || name.front() == '.' || name.back() == '.' || name.find("..") != string::npos ||
+		std::any_of(name.begin(), name.end(), [](char c) {
+			return !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || (c & 0x80)); }))
+	{
+		return false;
+	}
+	const auto dot = name.rfind('.');
+	if(dot == string::npos) {
+		return false;
+	}
+	// No top-level domain starts with a digit; a last part that does belongs to an address (inet_aton: decimal, octal, "0x").
+	if(name[dot + 1] >= '0' && name[dot + 1] <= '9') {
+		return false;
+	}
+	// The domains that are kept for local use (RFC 6761, 6762, 8375, ICANN's "internal") and those that routers use.
+	for(const char* local: { "localhost", "local", "localdomain", "internal", "intranet", "private", "corp", "home", "lan", "arpa" }) {
+		if(name.compare(dot + 1, string::npos, local) == 0) {
+			return false;
+		}
+	}
+	return true;
+}
+
 bool Util::isSafePeerEndpoint(const string& ip, const string& port, const string& hubIp, bool allowPrivatePeers) noexcept {
 	if(ip.empty() || port.empty() || port.size() > 5) {
 		return false;

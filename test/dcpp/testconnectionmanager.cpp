@@ -53,10 +53,12 @@ class RecordingHub : public NmdcHub {
 public:
 
 	explicit RecordingHub(const string& url) : NmdcHub(url) { }
-	void connect(const OnlineUser&, const string& token, ConnectionType) override {
+	void connect(const OnlineUser&, const string& token, ConnectionType type) override {
 		attempts.push_back(token);
+		types.push_back(type);
 	}
 	StringList attempts;
+	vector<ConnectionType> types;
 };
 
 class ConnectionManagerTest : public ::testing::Test, public ConnectionManagerListener {
@@ -1372,6 +1374,73 @@ TEST_F(ConnectionManagerTest, outgoing_adc_connections_accept_only_the_requested
 		EXPECT_TRUE(manager->cqis[CONNECTION_TYPE_UPLOAD].empty());
 	}
 	gate.looked.set_value();
+	BufferedSocket::waitShutdown();
+	PluginManager::deleteInstance();
+}
+
+TEST_F(ConnectionManagerTest, what_we_ask_for_is_told_from_what_others_ask_for) {
+	const string hub = "adc://one.example";
+	auto u = user(1);
+	online(u, hub);
+	queueFile(u, hub);
+	manager->getCQI(HintedUser(u, hub), CONNECTION_TYPE_DOWNLOAD);
+	manager->on(TimerManagerListener::Second(), 3000);
+	EXPECT_EQ(vector<ConnectionType> { CONNECTION_TYPE_DOWNLOAD }, hubs.back()->types);
+
+	// Somebody who waited for a slot is called back when there is one, or when he is granted one.
+	auto uploads = UploadManager::getInstance();
+	auto waiting = user(2);
+	online(waiting, hub);
+	waiting->setFlag(User::ONLINE);
+	uploads->waitingUsers.emplace_back(HintedUser(waiting, hub), "their-token");
+	uploads->reserveSlot(HintedUser(waiting, hub));
+	EXPECT_EQ(vector<ConnectionType> { CONNECTION_TYPE_UPLOAD }, hubs.back()->types);
+	uploads->notifyQueuedUsers();
+	EXPECT_EQ((vector<ConnectionType> { CONNECTION_TYPE_UPLOAD, CONNECTION_TYPE_UPLOAD }), hubs.back()->types);
+}
+
+TEST_F(ConnectionManagerTest, the_limits_for_what_others_ask_for_do_not_hold_up_our_downloads) {
+	PluginManager::newInstance(); // the greeting runs the outgoing-data hook
+	SettingsManager::getInstance()->set(SettingsManager::REQUIRE_TLS, false);
+	SettingsManager::getInstance()->set(SettingsManager::MAX_MCN_UPLOADS, 2);
+	const string hub = "dchub://one.example";
+	auto& peerUser = online(user(1), hub);
+	peerUser.getIdentity().setIp4("127.0.0.1");
+	hubs.back()->connection.ip = "127.0.0.1";
+	Socket listener(Socket::TYPE_TCP);
+	listener.setV4only(true);
+	listener.setLocalIp4("127.0.0.1");
+	const auto port = listener.listen("0");
+	const auto connections = [this] {
+		Lock l(manager->cs);
+		return manager->userConnections.size();
+	};
+
+	// The hub has had what it can ask for with this address.
+	size_t asked = 0;
+	while(asked < 1000 && manager->mayConnect("127.0.0.1", port, false, hub, false)) ++asked;
+	ASSERT_EQ(ConnectionManager::perUser(), asked);
+	manager->adcConnect(peerUser, port, "unknown", false);
+	EXPECT_EQ(0U, connections());
+	// A token that we have only because he asked for a connection makes no difference.
+	manager->addToken("theirs", peerUser, CONNECTION_TYPE_LAST);
+	manager->adcConnect(peerUser, port, "theirs", false);
+	EXPECT_EQ(0U, connections());
+
+	// What we asked for goes on, once for each time that we ask.
+	manager->addToken("download", peerUser, CONNECTION_TYPE_DOWNLOAD);
+	manager->addToken("upload", peerUser, CONNECTION_TYPE_UPLOAD);
+	manager->adcConnect(peerUser, port, "download", false);
+	EXPECT_EQ(1U, connections());
+	manager->adcConnect(peerUser, port, "upload", false);
+	EXPECT_EQ(2U, connections());
+	manager->adcConnect(peerUser, port, "download", false);
+	EXPECT_EQ(2U, connections());
+
+	{
+		Lock l(manager->cs);
+		for(auto connection: manager->userConnections) connection->disconnect(true);
+	}
 	BufferedSocket::waitShutdown();
 	PluginManager::deleteInstance();
 }

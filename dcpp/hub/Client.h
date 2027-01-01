@@ -138,8 +138,9 @@ public:
 	const string& getHubUrl() const { return hubUrl; }
 	string getConnectionUrl() const { Lock l(stateCS); return connectionUrl; }
 	bool isUsingFailover() const { return usingFailover; }
-	/** Validate a failover URL without changing client state. */
-	static bool isValidFailoverUrl(const string& url, bool adcClient, bool requirePublicNumeric = false);
+	/** Validate a failover URL without changing client state. requirePublic is for the ones a hub names: they may not lead
+	to this computer or into the local network (Util::isPublicHost). */
+	static bool isValidFailoverUrl(const string& url, bool adcClient, bool requirePublic = false);
 	/** Whether a hub address asks for an encrypted connection (adcs:// or nmdcs://). */
 	static bool isEncryptedUrl(const string& url) noexcept;
 	/** Whether going to target, at this hub's request, would give up the encryption of its address or of

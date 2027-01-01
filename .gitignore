@@ -1,5 +1,4 @@
 # Build directories and generated output
-/msvc/
 build/
 **/build/
 out/
@@ -50,7 +49,6 @@ CMakeCache.txt
 CMakeFiles/
 cmake-build-*/
 compile_commands.json
-.sconsign*
 
 # Temporary, backup, and editor swap files
 *.tmp
@@ -107,21 +105,11 @@ Desktop.ini
 **/.hgtags
 
 # Project / dev specific
+/toolchain/
 /build-number.lock
 /build-number.tmp
-dcpp/version-rev-id.inc
 gdb-hang-snapshot.txt
 TODO.md
-help/cshelp.h
-help/changelog.html
-help/compile.html
-mingw/include/*.h
-/docs/icon-packs
 
 # Local documentation and audit reports
 /docs/
-dcpp/version-rev-id.inc
-docs/AGENTS.md
-patches/testing-build-lock.patch
-patches/libretranslate-translate.patch
-scripts/setup-build-environment.ps1

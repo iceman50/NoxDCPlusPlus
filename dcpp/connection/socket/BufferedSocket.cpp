@@ -80,6 +80,7 @@ void BufferedSocket::setSocket(unique_ptr<Socket>&& s) {
 	dcassert(!sock.get());
 	sock = move(s);
 	sock->setV4only(v4only);
+	sock->setGivenUp(&disconnecting);
 }
 
 void BufferedSocket::setOptions() {

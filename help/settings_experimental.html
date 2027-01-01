@@ -3,8 +3,7 @@
 <html xmlns="https://www.w3.org/1999/xhtml">
 <head>
   <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
-  <link type="text/css" rel="stylesheet" href="office11.css"/>
-  <link type="text/css" rel="stylesheet" href="style.css"/>
+    <link type="text/css" rel="stylesheet" href="style.css"/>
 </head>
 <body>
 <h1>Experimental</h1>
@@ -25,7 +24,7 @@ chat and user matching definitions, with a live chat preview. See
 <placeholder><a href="settings_styles.html">Themes</a></placeholder>.</p>
 
 <h2 id="icons">Icons</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Icon packages</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_ICON_PACK">The icons NoxDC++ uses in its menus, toolbar, tabs and lists.
 Select a package to preview its icons on a light and on a dark background, at the size chosen above the
@@ -39,20 +38,24 @@ NoxDC++'s local data folder (beside NoxDCPlusPlus.exe in the portable version), 
 </dl>
 
 <h2 id="emoticons">Emoticons</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Emoticons</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_EMOTICONS"><b>Enable emoticons in chat</b> turns emoticons on or off.
 Choose the emoticon package (.dcemo), the size emoticons are shown at and the preferred bit depth of their
 images; the list on the right shows what the selected package contains. <b>Browse</b> uses a package from
 elsewhere, <b>Build</b> makes one from images, and <b>Import XML</b> converts an older XML emoticon package.
 Choose <b>Custom / edit selected</b> in the package list to add, change or remove emoticons.</dd>
+  <dt>Emoji size</dt>
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_EMOJI_SIZE">How large emoji (the characters, not the pictures of an emoticon
+package) are in chats, in percent of the text around them. Emoji in the name of a user stay as large as the name. A change applies at
+once, also to the messages that are there already. Range: 50 to 400. Default: 100, as large as the text.</dd>
 </dl>
 <h3>Package extraction limits</h3>
 <p>An emoticon package (.dcemo) is a ZIP file. It is unpacked once, the first time it is used or after it
 changes, into the Extracted folder of NoxDC++'s local data folder, and read from there. These limits stop a
 crafted package from filling the disk: unpacking stops with an error as soon as one is exceeded, counting the
 data actually decompressed. A package unpacked earlier is checked against the current limits as well.</p>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Maximum package entries</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_ARCHIVE_MAX_ENTRIES">The most files and folders a package may contain.
 Range: 1 to 65535. Default: 4096.</dd>
@@ -65,7 +68,7 @@ up once unpacked, in KiB. Minimum: 1 KiB. Default: 131072 KiB (128 MiB).</dd>
 </dl>
 
 <h2>Chat and sharing</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Enable ADC RTF0 CommonMark chat</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_ENABLE_RICH_TEXT">Announces support for rich text chat (the ADC RTF0
 extension) on hubs and in direct encrypted private chats, and shows rich text messages formatted, using a safe
@@ -83,6 +86,11 @@ the list of active temporary shares until removed or NoxDC++ exits. Default: on.
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_DROPPED_IMAGES_INLINE">In a chat with rich text support, a dropped image
 (BMP, GIF, ICO, JPEG, PNG, TIFF or WebP) is inserted as an inline image. Other chats always get a magnet link.
 Default: on.</dd>
+  <dt>Play animated GIF pictures in chats</dt>
+  <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_ANIMATE_PICTURES">A picture in a rich text message is shown in the chat when its
+file is on this computer: shared with that chat, or downloaded by clicking the link that is shown until then. With this
+option enabled, an animated GIF moves while it is in view; without it, its first frame is shown. Large ones (more than
+1024 x 1024 pixels, or 8 MiB) always stand still. Default: on.</dd>
   <dt>Rich text message size limit</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_RICH_TEXT_MAX_SIZE">The largest rich text message, sent or received, in
 KiB of UTF-8 text. A larger incoming message is replaced with a notice that it was left out; a larger draft
@@ -121,11 +129,11 @@ own downloads from them still connect. Default: off.</dd>
 </dl>
 
 <h2>Chat reports</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Report and Format</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_STATS">Chooses the layout to edit. Every chat report (<b>/stats</b>, <b>/netstat</b>, <b>/diskinfo</b>,
-<b>/diskfree</b>, <b>/uptime</b>, <b>/osinfo</b>, <b>/cinfo</b> and <b>/libs</b>) has a <b>Plain chat</b> layout, which is the
-BDC++ report, and an <b>RTF0 (Markdown)</b> layout, which <b>/stats rtf</b> sends as tables where the chat supports RTF0.
+<b>/diskfree</b>, <b>/uptime</b>, <b>/osinfo</b>, <b>/cinfo</b>, <b>/libs</b>, <b>/meminfo</b> and
+<b>/shareinfo</b>) has a <b>Plain chat</b> layout, in the style of the BDC++ reports, and an <b>RTF0 (Markdown)</b> layout, which <b>/stats rtf</b> sends as tables where the chat supports RTF0.
 Layouts are kept in StatsTemplates.txt in the settings folder. Only the layout you change is written; the rest of the file
 stays as it is, and a layout you have not changed uses the built-in one.</dd>
   <dt>Report layout</dt>
@@ -150,7 +158,7 @@ sent, and lists any value the layout names that does not exist.</dd>
 </dl>
 
 <h2>Transfers and hashing: file lists</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Largest file list to download</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MAX_FILELIST_DOWNLOAD_SIZE">The largest full file list downloaded from
 another user, in MiB, as that user announces it: the size of the compressed .bz2 file, or of the XML when the
@@ -187,7 +195,7 @@ very large folder still needs memory for its own files. Applies to lists opened 
 </dl>
 
 <h2>Transfers and hashing: multi-connection transfers (MCN)</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Maximum regular download connections per user</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MCN_DOWNLOADS">How many regular connections NoxDC++ opens to one user to
 download from them at the same time (the ADC MCN1 extension). The other user's own limit, announced as
@@ -206,7 +214,7 @@ Full file lists, file trees and larger files always use regular connections.</dd
 </dl>
 
 <h2>Transfers and hashing: hashing and share database</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Maximum hash speed</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MAX_HASH_SPEED">Limits how fast files are read for hashing, in MiB/s for
 each drive being hashed. 0 means no limit. Default: 0.</dd>
@@ -263,7 +271,7 @@ and failed transfers of this contact; active and paused ones stay, and saved fil
 original and a completed received file are never deleted. Transfers do not survive a restart. PFT1 is a
 proposed protocol: it is not yet known to work with other clients and has not had an independent security
 review.</p>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Enable Private Send (requires TLS 1.2+)</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_ENABLE_PRIVATE_SEND">Turns Private Send on for direct encrypted private
 chats. Turning it off ends all Private Send transfers. Default: off.</dd>
@@ -294,7 +302,7 @@ key exchange a connection used. Applies to new connections. Default: off.</dd>
 <h2>Protocol limits: direct private-message channels (CCPM)</h2>
 <p>These options control how NoxDC++ reconnects a direct encrypted private chat that was lost. Each failed attempt
 waits longer than the one before, with a little randomness, so two clients don't retry at the same moment.</p>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Initial automatic reconnect delay</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_CCPM_RECONNECT_BASE_DELAY">How long NoxDC++ waits before the first attempt to
 reconnect; later attempts wait longer. Range: 1 to 3600 seconds. Default: 5 seconds.</dd>
@@ -310,7 +318,7 @@ own before it stops. Starting the direct chat yourself starts the count again. R
 </dl>
 
 <h2>Protocol limits: hub authentication</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Minimum ADC password challenge length</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_ADC_MIN_SALT_LENGTH">The shortest password challenge (salt), in Base32
 characters, an ADC hub may send before NoxDC++ answers it with your password hash. A short challenge makes a
@@ -320,7 +328,7 @@ and automatic reconnection to it is turned off. Lower this only for older hub so
 </dl>
 
 <h2>Protocol limits: NMDC hubs</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Default encoding for NMDC hubs</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_NMDC_ENCODING">The character encoding (code page) used for NMDC hubs that
 have no encoding of their own in their favorite hub properties: for hub chat, nicks, private messages, search
@@ -331,7 +339,7 @@ garbled. Default: Windows default.</dd>
 </dl>
 
 <h2>Protocol limits: LAN peers</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Allow peers at private LAN addresses on every hub</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_ALLOW_PRIVATE_PEERS">Lets NoxDC++ connect to users, and send them search
 results, at private LAN addresses (10.x.x.x, 172.16.x.x to 172.31.x.x, 192.168.x.x and IPv6 fc00::/7) given by a hub
@@ -350,7 +358,7 @@ Default: off.</dd>
 defaults suit normal use: lower values can turn away legitimate traffic, and higher ones use more resources
 and leave NoxDC++ more open to flooding. Changes apply to new connections and packets without restarting NoxDC++. The
 partial file list limits are on the Transfers and hashing tab.</p>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Queued protocol data limit</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MAX_QUEUED_PROTOCOL_DATA">The most protocol data NoxDC++ keeps waiting to be
 sent on one connection, in KiB. A connection that would exceed it is closed. Minimum: 1 KiB. Default: 16384 KiB
@@ -420,7 +428,7 @@ Terminal or Soft), the colors and light or dark. That is kept in the browser, so
 way. <b>Keep me signed in</b>
 remembers the sign-in on that device until you sign out, so use it only on a device of your own. The pages are the
 files in the <code>web-resources</code> folder next to the program.</p>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Run the web server</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_WEB_SERVER_ENABLED">Starts the web server, and starts it again with NoxDC++ from now
 on. The server needs at least one administrator account; turning this on with none asks for one. The status line
@@ -493,7 +501,7 @@ stops. A chat message that starts with a slash is a command: programs that liste
 for commands get it, and it isn't sent to the hub or the user.</p>
 
 <h2>Other: offline message outbox</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Keep messages for offline users and send them later</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_ENABLE_OUTBOX">A private message written to a user who is offline is kept
 in the message outbox and sent when the user is next online. <b>View &gt; Message outbox</b> lists the waiting
@@ -511,7 +519,7 @@ to 365 days. Default: 7 days.</dd>
 </dl>
 
 <h2>Other: hub user lists</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Default user icon size</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_HUB_USER_ICON_SIZE">The size of the icons in hub user lists: 16, 20, 24,
 28, 32, 40 or 48 pixels, scaled for the display's DPI. Each favorite hub can choose its own size in its Favorite
@@ -522,7 +530,7 @@ Favorites. Default: 16 pixels.</dd>
 </dl>
 
 <h2>Other: System Log</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Maximum System Log items</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_MAX_SYSTEM_LOG_ITEMS">How many recent messages NoxDC++ keeps for the System Log
 window, shown when it is opened or its style changes. Lowering it drops the oldest messages. The window itself
@@ -535,7 +543,7 @@ also holds at most 96 KiB of text. Range: 1 to 1000 messages. Default: 100 messa
 and tries again six hours after a failed attempt; <b>File &gt; GeoIP database update</b> updates it at once.
 The download shows in the transfer view, where it can be canceled, and a failed update keeps the database in
 use. Changing the options below starts an update.</p>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Download URL</dt>
   <dd cshelp="IDH_SETTINGS_EXPERIMENTAL_GEOIP_DOWNLOAD_URL">The HTTPS address of a Country .mmdb file, or of a
 .tar.gz archive containing one. Public GitHub release files work and need no login. Default: the GeoLite2
@@ -568,7 +576,7 @@ settings, logs and downloads stay readable to anyone who can use your Windows ac
 Windows itself (Windows key + L) for real protection. If you forget the password, close NoxDC++ and
 remove the <untranslated>LockPassword</untranslated> line from NoxDCPlusPlus.xml in your settings
 folder; NoxDC++ then starts without a lock password.</p>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Set password, Change password, Remove password</dt>
   <dd cshelp="IDH_SETTINGS_WINDOWS_LOCK_PASSWORD">Sets the lock password, which the options below need.
 Changing or removing it asks for the current password first. NoxDC++ stores only a salted

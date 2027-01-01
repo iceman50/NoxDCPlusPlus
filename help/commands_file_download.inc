@@ -1,4 +1,4 @@
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Download</dt>
   <dd>Adds the selected file(s) or director(ies) to the Download Queue. They will
       be downloaded to the <a href="settings_downloads.html#defdwnlddir">Default

@@ -16,7 +16,7 @@
  */
 
 // The version is x.y.z. x and y are set here; z is the build number, which each build of the program advances
-// (gen_build_number.py). The code takes the whole version from version.h; the resource script and the build and
+// (cmake/generate.py). The code takes the whole version from version.h; the resource script and the build and
 // packaging scripts read this file, so it may hold nothing but these numbers.
 #define VERSION_MAJOR 0
 #define VERSION_MINOR 1

@@ -1,15 +1,24 @@
-/* add an icon next to external links */
-a.external {
-	background: url(external.png) no-repeat right;
-	padding-right: 12px;
-	zoom: 1; /* hack for IE <= 7, to force a re-flow */
-}
+/* Copyright (C) 2026 iceman50 */
 
-img {
-	border: 0;
-	vertical-align: middle;
-}
+/* The help pages as the help window shows them. It knows a part of CSS only ("Supported HTML Subset" in Qt's documentation): no
+sizes in percent, for instance. The font and the colors are the program's, for the pages to be readable in light and dark themes, so
+nothing here sets them. */
 
-td.cl {
-	text-align: left;
-}
+h1 { font-size: x-large; margin-top: 4px; margin-bottom: 10px; }
+h2 { font-size: large; margin-top: 20px; margin-bottom: 6px; }
+h3 { font-size: medium; margin-top: 14px; margin-bottom: 4px; }
+
+p { margin-top: 6px; margin-bottom: 6px; }
+
+ul, ol { margin-top: 4px; margin-bottom: 4px; }
+li { margin-bottom: 4px; }
+
+dl { margin-top: 4px; margin-bottom: 4px; margin-left: 12px; }
+dt { font-weight: bold; margin-top: 8px; }
+dd { margin-left: 24px; margin-top: 2px; margin-bottom: 4px; }
+
+pre { white-space: pre-wrap; }
+
+td { padding: 3px; }
+
+img { vertical-align: middle; }

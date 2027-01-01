@@ -16,14 +16,14 @@ import subprocess
 root = Path(__file__).resolve().parent.parent
 out = root / "build" / "transfer-compression-benchmark"
 out.mkdir(parents=True, exist_ok=True)
-inputs = sorted(p for folder in ("dcpp", "win32", "dwt", "help")
+inputs = sorted(p for folder in ("dcpp", "ui", "help")
                 for p in (root / folder).rglob("*")
                 if p.suffix in (".cpp", ".h", ".html") and p.is_file())
 source = b"".join(p.read_bytes() + b"\n" for p in inputs)
 (out / "source.txt").write_bytes(source)
 (out / "source.gz").write_bytes(gzip.compress(source, compresslevel=6, mtime=0))
 subprocess.run(["objcopy", "--strip-debug",
-                str(root / "build/release-mingw-x64/bin/NoxDCPlusPlus.exe"),
+                str(root / "build/windows/bin/NoxDCPlusPlus.exe"),
                 str(out / "application.exe")], check=True)
 rng = random.Random(20260921)
 noise = rng.randbytes(16 * 1024 * 1024)

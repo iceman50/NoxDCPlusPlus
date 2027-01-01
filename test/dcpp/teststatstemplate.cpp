@@ -36,6 +36,10 @@ Values realistic() {
 	v.set("ram.total", "32 GiB");
 	v.set("ram.used", "75");
 	v.set("ram.usedbytes", "24 GiB");
+	v.set("ram.client", "120 MiB");
+	v.set("ram.clientpeak", "150 MiB");
+	v.set("threads.client", "24");
+	v.set("cputime.client", "5 minutes 6 seconds");
 	v.set("storage.free", "1 TiB");
 	v.set("storage.total", "2 TiB");
 	v.set("resolution", "2560x1440");
@@ -43,6 +47,7 @@ Values realistic() {
 	auto& gpu = v.addRow("gpu");
 	gpu["name"] = "Test GPU";
 	gpu["vram"] = "8 GiB";
+	v.set("lib.qt", "6.12.1");
 	v.set("lib.zlib", "1.3.2");
 	v.set("lib.bzip2", "1.0.8");
 	v.set("lib.openssl", "3.5.8 - 25 Aug 2026");
@@ -59,6 +64,11 @@ Values realistic() {
 	v.set("net.downloads", "1");
 	v.set("net.down_speed", "4 MiB");
 	v.set("net.ratio", "0.50");
+	v.set("share.size", "3 TiB");
+	v.set("share.files", "4567");
+	v.set("slots.free", "3");
+	v.set("slots.total", "5");
+	v.set("hubs", "4/2/1");
 	v.declareGroup("drive");
 	auto& c = v.addRow("drive");
 	c["path"] = "C:\\"; c["free"] = "100 GiB"; c["total"] = "200 GiB"; c["type"] = "Fixed"; c["note"] = "";
@@ -193,6 +203,7 @@ TEST_F(teststatstemplate, plain_reports_match_the_bdcpp_layout_exactly) {
 		" |\tVER\t0.8842-RC4\n"
 		" |\tCMP\tMinGW-w64 GCC 13.2.0\n"
 		" |\tDOB\tDec  1 2026 17:02:38\n"
+		" |\tMEM\t120 MiB (peak 150 MiB)\n"
 		" |\n"
 		" | System\n"
 		" |\tOS\tWindows 11 Version 24H2 Professional 64-bit (build 26100.1)\n"
@@ -205,6 +216,7 @@ TEST_F(teststatstemplate, plain_reports_match_the_bdcpp_layout_exactly) {
 		" |\tRES\t2560x1440\n"
 		" |\n"
 		" | Libs\n"
+		" |\tQt version: 6.12.1\n"
 		" |\tZLib version: 1.3.2\n"
 		" |\tBZip2 version: 1.0.8\n"
 		" |\tOpenSSL version: 3.5.8 - 25 Aug 2026\n"
@@ -244,9 +256,13 @@ TEST_F(teststatstemplate, plain_reports_match_the_bdcpp_layout_exactly) {
 		" |\tSYS\t5 days 1 hour 2 minutes");
 	EXPECT_EQ(render("diskfree"), "1 TiB/2 TiB");
 	EXPECT_EQ(render("cinfo"),
-		"\n | Client\n |\tAPP\tNoxDC++\n |\tVER\t0.8842-RC4\n |\tCMP\tMinGW-w64 GCC 13.2.0\n |\tDOB\tDec  1 2026 17:02:38");
+		"\n | Client\n |\tAPP\tNoxDC++\n |\tVER\t0.8842-RC4\n |\tCMP\tMinGW-w64 GCC 13.2.0\n |\tDOB\tDec  1 2026 17:02:38\n |\tMEM\t120 MiB (peak 150 MiB)");
 	EXPECT_NE(render("osinfo").find("\n | System\n |\tOS\tWindows 11"), string::npos);
-	EXPECT_EQ(render("libs").find("\n | Libs\n |\tZLib version: 1.3.2\n"), 0u);
+	EXPECT_EQ(render("libs").find("\n | Libs\n |\tQt version: 6.12.1\n |\tZLib version: 1.3.2\n"), 0u);
+	EXPECT_EQ(render("meminfo"),
+		"\n | Memory\n |\tCLI\t120 MiB (peak 150 MiB)\n |\tSYS\t24 GiB / 32 GiB (75% used)\n |\tFRE\t8 GiB");
+	EXPECT_EQ(render("shareinfo"),
+		"\n | Share\n |\tSHR\t3 TiB in 4567 file(s)\n |\tSLT\t3/5 (free/total)\n |\tHUB\t4/2/1 (normal/registered/operator)");
 }
 
 TEST_F(teststatstemplate, every_built_in_template_uses_only_known_names_and_leaves_nothing_behind) {

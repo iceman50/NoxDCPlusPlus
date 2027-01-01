@@ -1,4 +1,4 @@
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Search for &quot;text&quot;</dt>
   <dd>Will open a new <a href="window_search.html">Search window</a> to search
   	  hubs for selected text or the text under the cursor.</dd>

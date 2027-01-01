@@ -2,13 +2,12 @@
 <html xmlns="https://www.w3.org/1999/xhtml">
 <head>
 <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
-  <link type="text/css" rel="stylesheet" href="office11.css"/>
-<link type="text/css" rel="stylesheet" href="style.css"/>
+  <link type="text/css" rel="stylesheet" href="style.css"/>
 </head>
 <body>
 <h1>User Command</h1>
 <h2>Command Types:</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Separator</dt>
   <dd cshelp="IDH_USER_COMMAND_SEPARATOR">Adds a separator to the menu</dd>
   <dt>Raw</dt>
@@ -22,7 +21,7 @@
 <p cshelp="IDH_USER_COMMAND_CONTEXT">
 Contexts determine where the command is shown.
 </p>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Hub Menu</dt>
   <dd cshelp="IDH_USER_COMMAND_HUB_MENU">Hub tab (at the top of the screen) context menu</dd>
   <dt>User Menu </dt>
@@ -33,7 +32,7 @@ Contexts determine where the command is shown.
   <dd cshelp="IDH_USER_COMMAND_FILELIST_MENU">File list context menu</dd>
 </dl>
 <h2>Parameters</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Name</dt>
   <dd cshelp="IDH_USER_COMMAND_NAME">Name as displayed in the menu (use '/' to create sub-menus, and '//' to actually write a slash)</dd>
   <dt>Command</dt>
@@ -59,7 +58,7 @@ variables and <a href="settings_logs.html#timeformat">date/time
 specifiers</a> (%Y, %m, ...). The following variables are also
 available:
 </p>
-<ul style="margin-left: 40px;">
+<ul>
 	<li>%[fileFN]: Filename (search, file list, and transfer view contexts only)</li>
 	<li>%[fileSIsize]: File size (search, file list contexts only)</li>
 	<li>%[fileSIshort]: File size, short version including units (search, file list contexts only)</li>
@@ -80,7 +79,7 @@ available:
 <p>
 In addition to these variables, all of the ADC INF flags are available, with the following prefixes: <b>my</b>, <b>user</b>, and <b>hub</b>. Some may <u>not</u> be available on NMDC hubs. Many useful ones are enumerated below:
 </p>
-<div style="margin-left: 40px;">
+<div>
 <ul>
   <li>%[myNI]: Your nick</li>
   <li>%[myCID]: Your ADC CID</li>
@@ -94,8 +93,8 @@ In addition to these variables, all of the ADC INF flags are available, with the
   <li>%[userSSshort]: The user's shared bytes (formatted with units)</li>
 </ul>
 </div>
-<h2 style="margin-left: 40px;">Compatibilty Variables</h2>
-<ul style="margin-left: 40px;">
+<h2>Compatibilty Variables</h2>
+<ul>
   <ul>
     <li>%[mynick] = %[myNI]</li>
     <li>%[nick] = %[userNI]</li>

@@ -1,14 +1,13 @@
 <#
 .SYNOPSIS
-Build the x64 MinGW release NSIS installer.
+Build the NSIS installer of NoxDC++ for Windows x64.
 
 .DESCRIPTION
 Stages the distributable payload, generates the English NSIS string catalog,
-and compiles installer/DCPlusPlus.nsi. The installed NoxDCPlusPlus.exe is copied
-from the stripped NoxDCPlusPlus.exe and is accompanied by its matching PDB, the BFE
-changelog, legal notices, flat Themes, flat Emoticons, bundled icon packs, and the web interface.
-The English help (NoxDCPlusPlus.chm and cshelp.rtf) must have been built with
-i18n=1 help=1; the locale folder is included when that build produced one.
+and compiles installer/DCPlusPlus.nsi. What build.py has built is
+installed (NoxDCPlusPlus.exe, its debug information for the crash log, and the
+translations), with the changelog, legal notices, Themes, Emoticons, icon packs
+and the web interface.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\installer-build.ps1
@@ -106,7 +105,7 @@ function Write-EnglishCatalog {
 
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 if([string]::IsNullOrWhiteSpace($ReleaseDirectory)) {
-	$ReleaseDirectory = Join-Path $repoRoot "build\release-mingw-x64\bin"
+	$ReleaseDirectory = Join-Path $repoRoot "build\windows\bin"
 } elseif(-not [System.IO.Path]::IsPathRooted($ReleaseDirectory)) {
 	$ReleaseDirectory = Join-Path $repoRoot $ReleaseDirectory
 }
@@ -127,12 +126,8 @@ $themesDirectory = Join-Path $repoRoot "Themes"
 $emoticonsDirectory = Join-Path $repoRoot "Emoticons"
 $iconPacksDirectory = Join-Path $repoRoot "IconPacks"
 
-Assert-RequiredFile -Path $strippedExecutable -Description "Stripped release executable"
+Assert-RequiredFile -Path $strippedExecutable -Description "Program ("python build.py build" makes it)"
 Assert-RequiredFile -Path $debugSymbols -Description "Release PDB"
-$helpFiles = @("NoxDCPlusPlus.chm", "cshelp.rtf")
-foreach($file in $helpFiles) {
-	Assert-RequiredFile -Path (Join-Path $ReleaseDirectory $file) -Description "Help file (build with i18n=1 help=1)"
-}
 $localeDirectory = Join-Path $ReleaseDirectory "locale"
 $haveLocale = Test-Path -LiteralPath $localeDirectory -PathType Container
 if(-not $haveLocale) {
@@ -145,7 +140,7 @@ $minor = [regex]::Match($versionNumbers, '#define VERSION_MINOR (\d+)').Groups[1
 if($version -notmatch "^$major\.$minor\.\d+$") {
 	throw "Release executable version does not match version-number.h; rebuild before packaging."
 }
-Assert-RequiredFile -Path (Join-Path $repoRoot "changelog-bfe.txt") -Description "BFE changelog"
+Assert-RequiredFile -Path (Join-Path $repoRoot "CHANGELOG.md") -Description "Changelog"
 if(-not (Test-Path -LiteralPath $themesDirectory -PathType Container)) {
 	throw "Themes directory was not found: $themesDirectory"
 }
@@ -181,17 +176,13 @@ foreach($file in $installerFiles) {
 
 Copy-Item -LiteralPath $strippedExecutable -Destination (Join-Path $stageDirectory "NoxDCPlusPlus.exe") -Force
 Copy-Item -LiteralPath $debugSymbols -Destination (Join-Path $stageDirectory "NoxDCPlusPlus.pdb") -Force
-foreach($file in $helpFiles) {
-	Copy-Item -LiteralPath (Join-Path $ReleaseDirectory $file) -Destination $stageDirectory -Force
-}
 if($haveLocale) {
 	Copy-Item -LiteralPath $localeDirectory -Destination (Join-Path $stageDirectory "locale") -Recurse -Force
 }
-Copy-Item -LiteralPath (Join-Path $repoRoot "changelog-bfe.txt") -Destination $stageDirectory -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "CHANGELOG.md") -Destination $stageDirectory -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "noxboot.xml") -Destination $stageDirectory -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "noxboot.nonlocal.xml") -Destination $stageDirectory -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "License.txt") -Destination $stageDirectory -Force
-Copy-Item -LiteralPath (Join-Path $repoRoot "ThirdPartyLicenses.txt") -Destination $stageDirectory -Force
 Copy-Item -LiteralPath $themesDirectory -Destination (Join-Path $stageDirectory "Themes") -Recurse -Force
 Copy-Item -LiteralPath $emoticonsDirectory -Destination (Join-Path $stageDirectory "Emoticons") -Recurse -Force
 Copy-Item -LiteralPath $iconPacksDirectory -Destination (Join-Path $stageDirectory "IconPacks") -Recurse -Force
@@ -216,14 +207,13 @@ try {
 
 $rawInstaller = Join-Path $stageDirectory "NoxDCPlusPlus-xxx.exe"
 Assert-RequiredFile -Path $rawInstaller -Description "Compiled installer"
-$revision = (& git -C $repoRoot rev-parse --short HEAD).Trim()
-if($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($revision)) {
-	throw "Unable to determine the Git revision."
-}
-$timestamp = [DateTime]::UtcNow.ToString("yyyyMMdd-HHmmss'Z'", [System.Globalization.CultureInfo]::InvariantCulture)
-$installerName = "NoxDCPlusPlus-$version-MinGW-w64-x64-Release-MSVCRT-$revision-$timestamp-Setup.exe"
+$installerName = "NoxDCPlusPlus-$version-x64-Setup.exe"
 $installerPath = Join-Path $OutputDirectory $installerName
 Copy-Item -LiteralPath $rawInstaller -Destination $installerPath -Force
+
+# (What was packed is in the installer now.)
+Assert-PathUnderRoot -Path $stageDirectory -Root $repoRoot
+Remove-Item -LiteralPath $stageDirectory -Recurse -Force
 
 Write-Host "Created NSIS installer:"
 Write-Host "  $installerPath"

@@ -2,13 +2,12 @@
 <html xmlns="https://www.w3.org/1999/xhtml">
 <head>
 <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
-<link type="text/css" rel="stylesheet" href="office11.css"/>
 <link type="text/css" rel="stylesheet" href="style.css"/>
 </head>
 <body>
 <h1>Chat Commands</h1>
 <h2>Main Chat</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt><untranslated>/join &lt;hub-ip&gt;</untranslated></dt>
   <dd>Joins &lt;hub-ip&gt;. See also <a
  href="settings_windows.html#new_window">Open new window when using
@@ -28,10 +27,10 @@ hub.</dd>
   <dt><untranslated>/favorite</untranslated></dt>
   <dt><untranslated>/fav</untranslated></dt>
   <dd>Adds the current hub (along with your nickname and password, if
-used) to the list of <a href="favorite_hubs.html">Favorite Hubs</a>.</dd>
+used) to the list of <a href="window_favorite_hubs.html">Favorite Hubs</a>.</dd>
   <dt><untranslated>/removefavorite</untranslated></dt>
   <dt><untranslated>/removefav</untranslated></dt>
-  <dd>Removes the current hub from the list of <a href="favorite_hubs.html">Favorite Hubs</a>.</dd>
+  <dd>Removes the current hub from the list of <a href="window_favorite_hubs.html">Favorite Hubs</a>.</dd>
   <dt><untranslated>/pm &lt;user&gt; [message]</untranslated></dt>
   <dd>Opens a private message window to the user, and optionally sends
 the message, if one was specified.</dd>
@@ -49,7 +48,7 @@ the message, if one was specified.</dd>
   <dd>Sends &lt;message&gt; as CommonMark rich text when the hub has negotiated ADC RTF0. In supporting hubs, the <untranslated>RTF...</untranslated> button opens a Markdown builder with a separate live preview. Links may use HTTP(S), ADC(S), DCHub, or magnet URIs. Attachments and inline media must use an ADC magnet URI containing a TTH and exact size, and the matching file must be available in the share exposed to that hub. Dropping files on the message input hashes them into a session-only, exact-TTH temporary share for that route and inserts their magnet links; recognized image files are inserted as inline media and use their file names as the magnet display name.</dd>
 </dl>
 <h2>Private Message</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt><untranslated>/direct</untranslated></dt>
   <dt><untranslated>/encrypted</untranslated></dt>
   <dd>Starts a direct encrypted communication channel to avoid spying on your private messages.</dd>
@@ -75,9 +74,9 @@ they don't connect in 10 minutes, the granted slot is removed.</dd>
   <dd>Lists the date and time when the last message was sent or received.</dd>
 </dl>
 <h2>Both</h2>
-<dl style="margin-left: 40px;">
+<dl>
   <dt><untranslated>/stats [rtf] [preview]</untranslated>, <untranslated>/sysinfo</untranslated>, <untranslated>/si</untranslated></dt>
-  <dd>Sends client, system and library information to the current chat in the BDC++ layout: how long the client and Windows have been running, the client's version, compiler and build date, Windows version, processor, memory, drive space, graphics adapter, screen size and library versions. Add <untranslated>rtf</untranslated> to send the same information as RTF0 Markdown tables where the hub or private chat supports it; if it does not, nothing is sent. Add <untranslated>preview</untranslated> to display the report locally without sending it.</dd>
+  <dd>Sends client, system and library information to the current chat in the BDC++ layout: how long the client and the system have been running, the client's version, compiler, build date and memory use, the version of the system, processor, memory, drive space, graphics adapter, screen size and library versions. Add <untranslated>rtf</untranslated> to send the same information as RTF0 Markdown tables where the hub or private chat supports it; if it does not, nothing is sent. Add <untranslated>preview</untranslated> to display the report locally without sending it.</dd>
   <dt><untranslated>/stats edit</untranslated>, <untranslated>/stats reset</untranslated></dt>
   <dd>The layout of every report is a text file, <untranslated>StatsTemplates.txt</untranslated>, in the settings folder. <untranslated>/stats edit</untranslated> creates it if needed and opens it in your text editor; the next report uses what you saved. The same layouts can be edited, with a preview, on the <em>Chat reports</em> tab of <em>View &gt; Experimental</em>. Each report has a section for plain chat (such as <untranslated>[stats]</untranslated>) and one for RTF0 written in Markdown (<untranslated>[stats-rich]</untranslated>); a section you remove falls back to the built-in layout. In a section, <untranslated>%[name]</untranslated> is replaced by a value, a line with a repeating value such as <untranslated>%[drive.path]</untranslated> is written once for each drive (or graphics adapter), <untranslated>	</untranslated> is a tab, and lines starting with <untranslated>;</untranslated> are comments. The file lists every name, among them what this program tells hubs and users it supports (<untranslated>%[adc.supports.hub]</untranslated>, <untranslated>%[adc.supports.client]</untranslated>, <untranslated>%[nmdc.supports.hub]</untranslated>, <untranslated>%[nmdc.supports.client]</untranslated>, <untranslated>%[nmdc.lock]</untranslated> and <untranslated>%[nmdc.pk]</untranslated>), which follow your settings. <untranslated>/stats reset</untranslated> restores the built-in layouts and keeps your file as <untranslated>StatsTemplates.txt.bak</untranslated>.</dd>
   <dt><untranslated>/netstat</untranslated>, <untranslated>/ns</untranslated></dt>
@@ -87,13 +86,17 @@ they don't connect in 10 minutes, the granted slot is removed.</dd>
   <dt><untranslated>/diskfree</untranslated>, <untranslated>/df</untranslated></dt>
   <dd>Sends the free and total space of the fixed drives on one line. Accepts <untranslated>rtf</untranslated> and <untranslated>preview</untranslated>.</dd>
   <dt><untranslated>/uptime</untranslated>, <untranslated>/ut</untranslated></dt>
-  <dd>Sends how long the client and Windows have been running. Accepts <untranslated>rtf</untranslated> and <untranslated>preview</untranslated>.</dd>
+  <dd>Sends how long the client and the system have been running. Accepts <untranslated>rtf</untranslated> and <untranslated>preview</untranslated>.</dd>
   <dt><untranslated>/osinfo</untranslated>, <untranslated>/os</untranslated></dt>
-  <dd>Sends the Windows version, processor, memory, drive space, graphics adapter and screen size. Accepts <untranslated>rtf</untranslated> and <untranslated>preview</untranslated>.</dd>
+  <dd>Sends the version of the system, processor, memory, drive space, graphics adapter and screen size. Accepts <untranslated>rtf</untranslated> and <untranslated>preview</untranslated>.</dd>
   <dt><untranslated>/cinfo</untranslated>, <untranslated>/ci</untranslated></dt>
-  <dd>Sends the client's name, version, compiler and build date. Accepts <untranslated>rtf</untranslated> and <untranslated>preview</untranslated>.</dd>
+  <dd>Sends the client's name, version, compiler, build date and memory use. Accepts <untranslated>rtf</untranslated> and <untranslated>preview</untranslated>.</dd>
   <dt><untranslated>/libs</untranslated></dt>
   <dd>Sends the versions of the libraries the client uses. Accepts <untranslated>rtf</untranslated> and <untranslated>preview</untranslated>.</dd>
+  <dt><untranslated>/meminfo</untranslated>, <untranslated>/mem</untranslated></dt>
+  <dd>Sends how much memory the client uses now, the most it has used since it started, and the memory of the system. Accepts <untranslated>rtf</untranslated> and <untranslated>preview</untranslated>.</dd>
+  <dt><untranslated>/shareinfo</untranslated>, <untranslated>/share</untranslated></dt>
+  <dd>Sends the size of your share and the number of files in it, your upload slots, and the number of hubs you are in. Accepts <untranslated>rtf</untranslated> and <untranslated>preview</untranslated>.</dd>
   <dt><untranslated>/refresh</untranslated></dt>
   <dd>Manually refreshes NoxDC++'s share list by going through the shared
 directories and adding new folders and files. NoxDC++ automatically

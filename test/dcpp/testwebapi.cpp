@@ -229,6 +229,39 @@ TEST_F(webapi, server_needs_an_administrator) {
 	EXPECT_FALSE(manager().start());
 }
 
+TEST(webserversettings, values_of_the_command_line_are_not_saved) {
+	const auto file = std::filesystem::temp_directory_path() / ("dcpp-web-settings-" + std::to_string(GetCurrentProcessId()) + ".json");
+	const auto path = Text::fromT(file.wstring());
+	const auto saved = [&path] { return json::parse(File(path, File::READ, File::OPEN).read())["settings"]; };
+	{
+		WebServerSettings s;
+		s.setConfigPath(path);
+		s.setValue(s.get(WebServerSettings::TLS_PORT), 5001);
+		s.useForThisRun(WebServerSettings::TLS_PORT, 6001);
+		s.useForThisRun(WebServerSettings::TLS_PORT, 6002);
+		s.useForThisRun(WebServerSettings::TLS_BIND, "0.0.0.0");
+		EXPECT_EQ(6002, s.get(WebServerSettings::TLS_PORT).num());
+		EXPECT_EQ("0.0.0.0", s.get(WebServerSettings::TLS_BIND).str());
+
+		// Something else is changed, and a form sends the address back as it is shown.
+		s.setValue(s.get(WebServerSettings::PLAIN_PORT), 5000);
+		s.setValue(s.get(WebServerSettings::TLS_BIND), "0.0.0.0");
+		s.save();
+		EXPECT_EQ(5000, saved()[s.get(WebServerSettings::PLAIN_PORT).name]);
+		EXPECT_EQ(5001, saved()[s.get(WebServerSettings::TLS_PORT).name]);
+		EXPECT_FALSE(saved().contains(s.get(WebServerSettings::TLS_BIND).name));
+		EXPECT_EQ("0.0.0.0", s.get(WebServerSettings::TLS_BIND).str());
+
+		// What is changed is saved from then on.
+		s.setValue(s.get(WebServerSettings::TLS_PORT), 5003);
+		s.setValue(s.get(WebServerSettings::TLS_BIND), "127.0.0.1");
+		s.save();
+		EXPECT_EQ(5003, saved()[s.get(WebServerSettings::TLS_PORT).name]);
+		EXPECT_EQ("127.0.0.1", saved()[s.get(WebServerSettings::TLS_BIND).name]);
+	}
+	std::filesystem::remove(file);
+}
+
 TEST_F(webapi, login_and_session_lifecycle) {
 	startServer();
 	WebClient c;

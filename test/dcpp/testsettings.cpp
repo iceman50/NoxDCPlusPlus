@@ -44,6 +44,7 @@ protected:
 TEST_F(SettingsMigrationTest, uses_readable_emoticon_size_by_default)
 {
 	EXPECT_EQ(24, SettingsManager::getInstance()->get(SettingsManager::EMOTICON_SIZE));
+	EXPECT_EQ(100, SettingsManager::getInstance()->get(SettingsManager::EMOJI_SIZE));
 }
 
 // The format is a text of the user's, and the time may be one that a hub or a user has sent.

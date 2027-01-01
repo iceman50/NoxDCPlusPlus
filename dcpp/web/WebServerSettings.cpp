@@ -161,6 +161,14 @@ JsonSettingItem* WebServerSettings::find(const std::string& name) noexcept {
 }
 
 void WebServerSettings::setValue(ApiSettingItem& item, const json& value) {
+	{
+		std::lock_guard<std::mutex> l(keptMutex);
+		// (A form can send every setting back as it is.)
+		if(kept.count(&item) && item.getValue() == value) {
+			return;
+		}
+		kept.erase(&item);
+	}
 	item.setValue(value);
 	dirty = true;
 }
@@ -170,8 +178,19 @@ void WebServerSettings::setDefaultValue(ApiSettingItem& item, const json& value)
 }
 
 void WebServerSettings::unset(ApiSettingItem& item) {
+	{
+		std::lock_guard<std::mutex> l(keptMutex);
+		kept.erase(&item);
+	}
 	item.unset();
 	dirty = true;
+}
+
+void WebServerSettings::useForThisRun(Key key, const json& value) {
+	auto& item = get(key);
+	std::lock_guard<std::mutex> l(keptMutex);
+	kept.emplace(&item, item.isDefault() ? json() : item.getValue());
+	item.setValue(value);
 }
 
 void WebServerSettings::load() {
@@ -229,9 +248,20 @@ void WebServerSettings::save() {
 	std::lock_guard<std::mutex> writing(saveMutex);
 
 	json settings = json::object();
-	for(const auto& i: items) {
-		if(i && !i->isDefault()) {
-			settings[i->name] = i->getValue();
+	{
+		std::lock_guard<std::mutex> l(keptMutex);
+		for(const auto& i: items) {
+			if(!i) {
+				continue;
+			}
+			const auto old = kept.find(i.get());
+			if(old != kept.end()) {
+				if(!old->second.is_null()) {
+					settings[i->name] = old->second;
+				}
+			} else if(!i->isDefault()) {
+				settings[i->name] = i->getValue();
+			}
 		}
 	}
 

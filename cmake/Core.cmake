@@ -1,38 +1,47 @@
 # Copyright (C) 2026 iceman50
-# The version and the core, which every interface is built on (the one of win32/ in Application.cmake, the one in Qt in Qt.cmake).
+#
+# The core (nox_core), which the programs and the tests are built on.
+#
+# It comes without the version (dcpp/core/version.cpp): a program takes a new number for every build, and what else is made from the
+# core must not be built again for that. nox_version() makes it.
 set(generated "${CMAKE_BINARY_DIR}/generated")
-file(MAKE_DIRECTORY "${generated}/dcpp")
-# Copy just this translation unit so quoted includes select CMake's own metadata.
-configure_file("${DCPP_ROOT}/dcpp/core/version.cpp" "${generated}/dcpp/version.cpp" COPYONLY)
-set(version_header "${DCPP_ROOT}/dcpp/core/version-number.h")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${version_header}")
-file(READ "${version_header}" version_numbers)
-string(REGEX MATCH "#define VERSION_MAJOR ([0-9]+)" version_line "${version_numbers}")
-set(version_major "${CMAKE_MATCH_1}")
-string(REGEX MATCH "#define VERSION_MINOR ([0-9]+)" version_line "${version_numbers}")
-set(version_minor "${CMAKE_MATCH_1}")
-file(CONFIGURE OUTPUT "${generated}/dcpp/version-build.inc"
-    CONTENT "#define DCPP_BUILD_NUMBER @DCPP_BUILD_NUMBER@\n#define DCPP_VERSION \"@version_major@.@version_minor@.@DCPP_BUILD_NUMBER@\"\n" @ONLY)
-add_custom_target(cmake_revision
-    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/generate.py" revision
-        "${DCPP_ROOT}" "${generated}/dcpp/version-rev-id.inc"
-    BYPRODUCTS "${generated}/dcpp/version-rev-id.inc"
+file(MAKE_DIRECTORY "${generated}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NOX_ROOT}/dcpp/core/version-number.h")
+file(GLOB_RECURSE core_sources CONFIGURE_DEPENDS "${NOX_ROOT}/dcpp/*.cpp")
+file(GLOB_RECURSE core_headers CONFIGURE_DEPENDS "${NOX_ROOT}/dcpp/*.h")
+list(REMOVE_ITEM core_sources "${NOX_ROOT}/dcpp/core/version.cpp")
+add_library(nox_core STATIC ${core_sources} ${core_headers})
+target_compile_definitions(nox_core PRIVATE BUILDING_DCPP=1)
+target_compile_options(nox_core PRIVATE ${NOX_WARNINGS})
+target_include_directories(nox_core PRIVATE "${NOX_ROOT}/dcpp")
+target_link_libraries(nox_core PUBLIC nox_options ${NOX_LIBRARIES})
+# stdinc.h is the precompiled header. Without HAS_PCH it includes nothing.
+if(NOX_PCH)
+    target_compile_definitions(nox_core PRIVATE HAS_PCH)
+    target_precompile_headers(nox_core PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${NOX_ROOT}/dcpp/stdinc.h>")
+endif()
+
+add_custom_target(nox_revision
+    COMMAND "${Python3_EXECUTABLE}" -B "${NOX_ROOT}/cmake/generate.py" revision "${NOX_ROOT}" "${generated}/version-rev-id.inc"
+    BYPRODUCTS "${generated}/version-rev-id.inc"
     VERBATIM)
-file(GLOB_RECURSE core_sources CONFIGURE_DEPENDS "${DCPP_ROOT}/dcpp/*.cpp")
-file(GLOB_RECURSE core_headers CONFIGURE_DEPENDS "${DCPP_ROOT}/dcpp/*.h")
-list(REMOVE_ITEM core_sources "${DCPP_ROOT}/dcpp/core/version.cpp")
-add_library(dcpp STATIC ${core_sources} ${core_headers})
-if(NOT NOX_QT)
-    # (The interface in Qt takes a number for every build, so its version is built apart from the core.)
-    target_sources(dcpp PRIVATE "${generated}/dcpp/version.cpp")
-endif()
-source_group(TREE "${DCPP_ROOT}/dcpp" PREFIX Core FILES ${core_sources} ${core_headers})
-add_dependencies(dcpp cmake_revision)
-target_compile_definitions(dcpp PRIVATE BUILDING_DCPP=1)
-target_include_directories(dcpp PRIVATE "${DCPP_ROOT}/dcpp")
-target_link_libraries(dcpp PUBLIC dcpp_options zlib zstd sqlite bzip2 maxminddb miniupnpc natpmp md4c aintl
-    openssl_ssl gdi32 iphlpapi normaliz ole32 ws2_32)
-if(DCPP_PCH)
-    target_compile_definitions(dcpp PRIVATE HAS_PCH)
-    target_precompile_headers(dcpp PRIVATE "${DCPP_ROOT}/dcpp/stdinc.h")
-endif()
+
+# nox_version(<name> [--reuse]): the version as an object library. Every build of a program takes the next number of the counter that all
+# builds share (build-number.txt). The tests take the number there is, so building them does not renumber anything.
+function(nox_version name)
+    set(directory "${generated}/${name}")
+    file(MAKE_DIRECTORY "${directory}")
+    # Only this copy of version.cpp sees its own version-build.inc (quoted includes look next to the file first).
+    configure_file("${NOX_ROOT}/dcpp/core/version.cpp" "${directory}/version.cpp" COPYONLY)
+    add_custom_target(${name}_number
+        COMMAND "${Python3_EXECUTABLE}" -B "${NOX_ROOT}/cmake/generate.py" build-number ${ARGN} "${NOX_ROOT}" "${directory}/version-build.inc"
+        BYPRODUCTS "${directory}/version-build.inc"
+        VERBATIM)
+    add_library(${name} OBJECT "${directory}/version.cpp")
+    add_dependencies(${name} ${name}_number nox_revision)
+    target_compile_definitions(${name} PRIVATE BUILDING_DCPP=1)
+    target_include_directories(${name} PRIVATE "${directory}" "${generated}" "${NOX_ROOT}/dcpp")
+    target_link_libraries(${name} PRIVATE nox_options)
+endfunction()
+nox_version(nox_version_app)
+nox_version(nox_version_plain --reuse)

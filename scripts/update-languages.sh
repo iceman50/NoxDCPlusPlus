@@ -1,4 +1,10 @@
 #!/bin/bash
+# Copyright (C) 2026 iceman50
+
+# Takes translations over that were made elsewhere (.po files in one folder, named after their domain and language, as in
+# libdcpp-de.po and dcpp-win32-de.po), and merges them with the texts of the sources.
+
+# Run it in scripts/ with the folder as its argument. It needs the tools of gettext.
 
 cd ..
 
@@ -19,7 +25,7 @@ echo Processing $PREFIX...
 # move all files to the root dir
 find $SOURCE -type f -exec mv '{}' $SOURCE \;
 
-cd $DIR/po
+pushd $DIR > /dev/null
 
 for a in $SOURCE/${PREFIX}-*.po ; do
 	FILE=${a#$SOURCE/${PREFIX}-}
@@ -32,13 +38,11 @@ for a in $SOURCE/${PREFIX}-*.po ; do
 	fi && mv $a $FILE
 done
 
-cd ../..
+popd > /dev/null
 
 }
 
-scons i18n=1 dcpp/po win32/po help/po installer/po
+python scripts/update-translations.py
 
-process libdcpp dcpp
-process dcpp-win32 win32
-process dcpp-help help
-process dcpp-installer installer
+process libdcpp dcpp/po
+process dcpp-win32 ui/po

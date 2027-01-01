@@ -22,7 +22,7 @@ using std::vector;
 
 /** Layout of the chat statistics reports (/stats, /netstat, /diskinfo, ...).
  *
- * The data comes from the platform (win32/util/SystemStats); the layout comes from templates.
+ * The data comes from the platform (ui/SystemStats); the layout comes from templates.
  * Every report has a plain template, laid out like the BDC++ reports, and a "-rich" template
  * written in Markdown for hubs and chats that support RTF0. The built-in templates can be
  * replaced by the user: StatsTemplates.txt in the configuration folder holds sections such as

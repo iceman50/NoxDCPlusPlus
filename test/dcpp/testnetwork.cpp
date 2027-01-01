@@ -7,6 +7,7 @@
 #include <dcpp/util/Util.h>
 
 #include <algorithm>
+#include <atomic>
 #include <thread>
 
 #ifndef _WIN32
@@ -378,4 +379,37 @@ TEST(testnetwork, transfers_in_both_directions_with_four_connections_open) {
 		EXPECT_EQ(pair.outgoing, pair.receivedUp);
 		EXPECT_EQ(pair.incoming, pair.receivedDown);
 	}
+}
+
+TEST(testnetwork, a_name_is_looked_up_only_as_long_as_somebody_waits_for_it) {
+	NetworkSession session;
+	ASSERT_TRUE(session.ready());
+	Socket listener(Socket::TYPE_TCP);
+	listener.setV4only(true);
+	listener.setLocalIp4("127.0.0.1");
+	const auto port = listener.listen("0");
+
+	std::atomic_bool givenUp { false };
+	for(const char* host: { "localhost", "127.0.0.1" }) {
+		Socket client(Socket::TYPE_TCP);
+		client.setV4only(true);
+		client.setGivenUp(&givenUp);
+		client.connect(host, port);
+		EXPECT_TRUE(waitForConnect(client, 5000)) << host;
+	}
+	{
+		// (A name that the standards keep from ever being one.)
+		Socket client(Socket::TYPE_TCP);
+		client.setGivenUp(&givenUp);
+		EXPECT_THROW(client.connect("there-is-no.such-name.invalid", port), SocketException);
+	}
+
+	givenUp = true;
+	const auto start = GET_TICK();
+	for(int i = 0; i < 5; ++i) {
+		Socket client(Socket::TYPE_TCP);
+		client.setGivenUp(&givenUp);
+		EXPECT_THROW(client.connect("there-is-no." + std::to_string(GET_TICK()) + ".invalid", port), SocketException);
+	}
+	EXPECT_LT(GET_TICK() - start, 1500u);
 }

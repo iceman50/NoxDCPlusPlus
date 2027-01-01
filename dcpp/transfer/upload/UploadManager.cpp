@@ -40,6 +40,26 @@
 
 namespace dcpp {
 
+namespace {
+
+/** Whether to log that a shared file could not be read: users ask for it again and again, so each file is named once in a
+while, and only so many of them. */
+bool shouldReportUnreadable(const string& file) {
+	static CriticalSection cs;
+	static std::unordered_map<string, uint64_t> reported;
+	constexpr uint64_t interval = 10 * 60 * 1000;
+	constexpr size_t maxReported = 50;
+
+	const auto now = GET_TICK();
+	Lock l(cs);
+	for(auto i = reported.begin(); i != reported.end();) {
+		if(now - i->second >= interval) i = reported.erase(i); else ++i;
+	}
+	return reported.size() < maxReported && reported.emplace(file, now).second;
+}
+
+} // unnamed namespace
+
 UploadManager::UploadManager() noexcept : running(0), extra(0), mcnConnections(0), lastGrant(0), lastFreeSlots(-1) {
 	ClientManager::getInstance()->addListener(this);
 	TimerManager::getInstance()->addListener(this);
@@ -457,8 +477,10 @@ bool UploadManager::prepareFile(UserConnection& aSource, const string& aType, co
 		aSource.fileNotAvail(e.getError());
 		return false;
 	} catch(const Exception& e) {
-		LogManager::getInstance()->message(str(F_("Unable to send file %1%: %2%") % Util::addBrackets(sourceFile) % e.getError()),
-			LogMessage::SEV_ERROR, _("Uploads"));
+		if(shouldReportUnreadable(sourceFile)) {
+			LogManager::getInstance()->message(str(F_("Unable to send file %1%: %2%") % Util::addBrackets(sourceFile) % e.getError()),
+				LogMessage::SEV_ERROR, _("Uploads"));
+		}
 		aSource.fileNotAvail();
 		return false;
 	}
@@ -646,7 +668,7 @@ void UploadManager::reserveSlot(const HintedUser& aUser) {
 		
 		string token;
 		if((token = userToken()) != Util::emptyString)
-			ClientManager::getInstance()->connect(aUser, token);
+			ClientManager::getInstance()->connect(aUser, token, CONNECTION_TYPE_UPLOAD);
 	}
 }
 
@@ -890,7 +912,7 @@ void UploadManager::notifyQueuedUsers() {
 		}
 	}
 	for(auto it = notifyList.cbegin(); it != notifyList.cend(); ++it)
-		ClientManager::getInstance()->connect(it->user, it->token);
+		ClientManager::getInstance()->connect(it->user, it->token, CONNECTION_TYPE_UPLOAD);
 }
 
 void UploadManager::on(TimerManagerListener::Minute, uint64_t  aTick ) noexcept {

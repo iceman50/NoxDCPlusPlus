@@ -5,12 +5,12 @@ https://ftp.gnu.org/gnu/gettext/gettext-1.0.tar.xz
 
 This directory contains gettext-runtime/intl sources and its gnulib-lib support
 from the release archive. COPYING.LIB and individual source notices apply.
-SConscript, sources.txt and dcpp-compat.c are DC++ integration files. The latter
-preserves the private locale helper used by the existing application.
+sources.txt and dcpp-compat.c are DC++ integration files. The latter preserves
+the private locale helper used by the existing application.
 
-Configuration is for MinGW-w64 GCC 13.2.0, x86_64, MSVCRT. The parent SConscript
-and public libintl.h select this copy only for MinGW x64. Other platforms retain
-the previous runtime. Do not select this config.h for a different ABI or CRT.
+Configuration is for MinGW-w64 GCC 13.2.0 and later, x86_64, MSVCRT. Do not use
+this config.h for a different ABI or CRT. The programs for Linux use the gettext
+of the C library.
 
 To regenerate the platform headers, extract the pinned release and configure
 gettext-runtime/intl in a MinGW/MSYS shell with the matching compiler:
@@ -26,7 +26,7 @@ intl .c/.h files, and gnulib-lib .c/.h files preserving relative directories.
 Keep the local integration files. sources.txt enumerates LIBINTLSOURCES (using
 the shipped plural.c instead of regenerating it from plural.y), the configured
 gnulib object sources, and dcpp-compat.c. Regenerate that selection if configure
-chooses different portability replacements. SCons performs the actual build;
+chooses different portability replacements. cmake/Dependencies.cmake builds it;
 generated Makefiles/libtool scripts and object files are not vendored.
 
 The gnulib wrappers are private to this library, not application include paths.

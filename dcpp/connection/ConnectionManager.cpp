@@ -720,7 +720,7 @@ void ConnectionManager::on(TimerManagerListener::Second, uint64_t aTick) noexcep
 
 			if(connect) {
 				const auto& hub = routes[static_cast<size_t>(max(0, eventItem.getErrors())) % routes.size()];
-				ClientManager::getInstance()->connect(HintedUser(eventItem.getUser().user, hub), eventItem.getToken());
+				ClientManager::getInstance()->connect(HintedUser(eventItem.getUser().user, hub), eventItem.getToken(), CONNECTION_TYPE_DOWNLOAD);
 			}
 			if(statusChanged) {
 				fire(ConnectionManagerListener::StatusChanged(), &eventItem);

@@ -1,4 +1,4 @@
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Search for alternates</dt>
   <dd>Will open a new <a href="window_search.html">Search window</a> to search
   	  for alternate sources for the selected file.</dd>

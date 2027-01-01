@@ -227,7 +227,7 @@ void Client::setFailoverUrls(const StringList& urls) {
 	}
 }
 
-bool Client::isValidFailoverUrl(const string& url, bool adcClient, bool requirePublicNumeric) {
+bool Client::isValidFailoverUrl(const string& url, bool adcClient, bool requirePublic) {
 	string protocol, host, candidatePort, file, query, fragment;
 	Util::decodeUrl(url, protocol, host, candidatePort, file, query, fragment);
 	protocol = Text::toLower(protocol);
@@ -249,18 +249,7 @@ bool Client::isValidFailoverUrl(const string& url, bool adcClient, bool requireP
 		return false;
 	}
 
-	if(requirePublicNumeric) {
-		in_addr address4 = {};
-		in6_addr address6 = {};
-		if(::inet_pton(AF_INET, host.c_str(), &address4) == 1 && !Util::isPublicIp(host, false)) {
-			return false;
-		}
-		if(::inet_pton(AF_INET6, host.c_str(), &address6) == 1 && !Util::isPublicIp(host, true)) {
-			return false;
-		}
-	}
-
-	return true;
+	return !requirePublic || Util::isPublicHost(host);
 }
 
 bool Client::isEncryptedUrl(const string& url) noexcept {

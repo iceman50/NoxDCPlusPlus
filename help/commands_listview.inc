@@ -1,4 +1,4 @@
-<dl style="margin-left: 40px;">
+<dl>
   <dt>Remove</dt>
   <dd>Deletes the actual item from the list. If the corresponding setting in
       <a href="settings_windows.html#confirmitem">Confirm dialog options</a> is enabled,

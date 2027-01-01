@@ -119,7 +119,7 @@ const string SettingsManager::settingTags[] =
 	"ChatOwnTimestampColor", "ChatOwnTimestampBgColor", "ChatOwnNickColor", "ChatOwnNickBgColor",
 	"ChatOwnTextColor", "ChatOwnTextBgColor",
 	"ChatMentionColor", "ChatMentionBgColor",
-	"EmoticonSize", "EmoticonBitDepth", "HubUserIconSize",
+	"EmoticonSize", "EmoticonBitDepth", "HubUserIconSize", "EmojiSize",
 	"BandwidthLimitStart", "BandwidthLimitEnd", "MaxDownloadSpeedRealTime",
 	"MaxUploadSpeedTime", "MaxDownloadSpeedPrimary", "MaxUploadSpeedPrimary",
 	"SlotsAlternateLimiting", "SlotsPrimaryLimiting",
@@ -188,7 +188,7 @@ const string SettingsManager::settingTags[] =
 	"SkipCloneSources",
 	"WebServerEnabled",
 	"ThemedFileDialogs",
-	"ToolbarExperimentalAdded", "IgnoredUsersBlockConnections",
+	"ToolbarExperimentalAdded", "IgnoredUsersBlockConnections", "AnimateChatPictures",
 	"SENTRY",
 	// Int64
 	"TotalUpload", "TotalDownload", "SharingSkiplistMinSize", "SharingSkiplistMaxSize", "GeoIPLastSuccess", "GeoIPLastAttempt",
@@ -267,6 +267,7 @@ SettingsManager::SettingsManager() {
 	setDefault(EMOTICON_PACK, Util::emptyString);
 	setDefault(ICON_PACK, Util::emptyString);
 	setDefault(EMOTICON_SIZE, 24);
+	setDefault(EMOJI_SIZE, 100);
 	setDefault(HUB_USER_ICON_SIZE, 16);
 	setDefault(EMOTICON_BIT_DEPTH, 16);
 	setDefault(SHARE_HIDDEN, false);
@@ -351,6 +352,7 @@ SettingsManager::SettingsManager() {
 	setDefault(THEMED_FILE_DIALOGS, false);
 	setDefault(TOOLBAR_EXPERIMENTAL_ADDED, false);
 	setDefault(IGNORED_USERS_BLOCK_CONNECTIONS, false);
+	setDefault(ANIMATE_CHAT_PICTURES, true);
 	setDefault(IGNORED_USERS_LIST_TEXT, "File and filelist transfers are disabled for you");
 	setDefault(ENABLE_RTF_TEMP_SHARES, true);
 	setDefault(RTF_DROPPED_IMAGES_INLINE, true);

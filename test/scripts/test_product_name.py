@@ -13,10 +13,10 @@ ROOT = Path(__file__).resolve().parents[2]
 NAME = re.compile(r"(?<![A-Za-z0-9_])DC\+\+")
 
 # Code of others, translations (their English strings come from the files checked here), history and tests.
-SKIP_FOLDERS = ("boost/", "bzip2/", "dcpp/web/third_party/", "docs/", "dwarf/", "geoip/", "intl/", "maxminddb/",
-                "md4c/", "mingw/", "miniupnpc/", "msvc/", "natpmp/", "openssl/", "patches/", "po4a/", "schemas/",
+SKIP_FOLDERS = ("boost/", "bzip2/", "dcpp/web/third_party/", "docs/", "dwarf/", "intl/", "maxminddb/",
+                "md4c/", "miniupnpc/", "natpmp/", "patches/", "schemas/",
                 "sqlite/", "test/", "zlib/", "zstd/")
-SKIP_FILES = re.compile(r"(^|/)(changelog[^/]*|ThirdPartyLicenses\.txt)$|\.(po|pot)$")
+SKIP_FILES = re.compile(r"(^|/)CHANGELOG\.md$|\.(po|pot)$")
 BINARY = (".a", ".bmp", ".dcemo", ".dcico", ".dll", ".exe", ".gif", ".gz", ".ico", ".jpg", ".mmdb", ".o", ".png",
           ".zip")
 C_SOURCE = (".c", ".cpp", ".cs", ".h", ".hpp", ".rc")
@@ -25,21 +25,19 @@ COMMENT_LINE = re.compile(r"\s*(#|;|//|\*|<!--)")
 
 ALLOWED = {
     # The credit and the licenses.
-    "COPYING.TXT": 1,
     "License.txt": 1,
-    "README.md": 15,
-    "dwt/License.txt": 1,
-    "dwt/readme.txt": 1,
-    "win32/dialog/AboutDlg.cpp": 1,
+    "README.md": 13,
+    "ui/AboutDialog.cpp": 1,
     # Importing the settings of DC++.
     "dcpp/user/UserMatchManager.cpp": 1,
     "dcpp/util/Util.cpp": 1,
     "help/faq_install.html": 11,
     "help/faq_settings_files.html": 1,
     "help/window_main.html": 4,
+    "ui/MainWindow.cpp": 7,
+    "ui/ProfileImportUi.cpp": 9,
+    "ui/main.cpp": 1,
     "scripts/package-release.py": 2,
-    "win32/MainWindow.cpp": 7,
-    "win32/main.cpp": 9,
     # Other clients, the history of DC++ and its own pages.
     "help/faq_plusplus_tag.html": 5,
     "help/faq_slowdownload.html": 1,
@@ -49,12 +47,12 @@ ALLOWED = {
     "help/settings_downloads.html": 1,
     "help/settings_experimental.html": 3,
     "help/settings_expert.html": 1,
-    "help/settings_plugins.html": 1,
     "help/window_hub.html": 1,
     "help/window_system_log.html": 1,
-    "scripts/committed_released.py": 2,
-    "win32/frames/users/UsersFrame.cpp": 1,
-    "win32/settings/ExpertsPage.cpp": 1,
+    "installer/linux/noxdcpp.desktop.in": 1,
+    "installer/linux/packaging.cmake": 1,
+    "ui/frames/UsersFrame.cpp": 1,
+    "ui/settings/AdvancedPages.cpp": 1,
 }
 
 

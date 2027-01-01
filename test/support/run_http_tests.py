@@ -15,8 +15,7 @@ import threading
 import time
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--program", default="build/release-mingw-x64/test/dcpp/dcpp_tests.exe")
-parser.add_argument("--geoip-program", help="Also run the GeoIP UI/integration executable against a local MMDB fixture")
+parser.add_argument("--program", default="build/windows/test/core_tests.exe")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[2]
 work = root / "build" / "http-integration"
@@ -67,8 +66,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
                 body = b""
             else:
                 self.send_response(200)
-                body = ((root / "test/dcpp/data/geoip/GeoIP2-Country-Test.mmdb").read_bytes()
-                        if self.path == "/geoip" else self.headers.get("Authorization", "none").encode())
+                body = self.headers.get("Authorization", "none").encode()
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -134,12 +132,6 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         print(result.stdout.decode("utf-8", errors="replace"))
         if not connects or any(b"Authorization:" in header for header in connects):
             raise SystemExit("CONNECT missing or leaked origin authorization")
-        if args.geoip_program and result.returncode == 0:
-            env["DCPLUSPLUS_GEOIP_TEST_URL"] = env["DCPP_HTTP_TEST_HTTPS"] + "/geoip"
-            result = subprocess.run([str((root / args.geoip_program).resolve())], cwd=root, env=env,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
-            (work / "geoip-results.log").write_bytes(result.stdout)
-            print(result.stdout.decode("utf-8", errors="replace"))
     finally:
         for s in servers:
             s.shutdown()

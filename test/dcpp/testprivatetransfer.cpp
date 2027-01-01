@@ -784,6 +784,43 @@ TEST_P(PrivateTransferTest, offers_of_one_peer_leave_room_for_everybody_else) {
 	EXPECT_EQ(pft::Op::Offer, pft::Record::decode(read(other)).op);
 }
 
+TEST_P(PrivateTransferTest, offers_of_strangers_leave_room_for_favorite_users) {
+	uint8_t cid[CID::SIZE] {};
+	const auto next = [&]() -> Endpoint& {
+		++cid[0];
+		peer = HintedUser(ClientManager::getInstance()->getUser(CID(cid)), peer.hint);
+		auto& control = connect();
+		if(SETTING(PFT_REQUIRE_VERIFICATION)) {
+			// (Nobody is a stranger then: only approved contacts can offer anything.)
+			trust(control);
+		} else {
+			peerPin = manager->peerFingerprint(peer);
+		}
+		return control;
+	};
+	cid[0] = 10;
+	for(int i = 0; i < 20;) {
+		auto& control = next();
+		for(int j = 0; j < 3 && i < 20; ++i, ++j) {
+			const auto m = incoming("offer of a stranger");
+			write(control, m.record().encode());
+			waitState(m.id, DirectTransferManager::State::Offered);
+		}
+	}
+	auto& full = next();
+	write(full, incoming("one too many").record().encode());
+	waitDisconnected(full);
+	EXPECT_TRUE(manager->snapshot(peer).empty());
+
+	if(!SETTING(PFT_REQUIRE_VERIFICATION)) {
+		auto& control = next();
+		FavoriteManager::getInstance()->addFavoriteUser(peer);
+		const auto m = incoming("offer of a friend");
+		write(control, m.record().encode());
+		waitState(m.id, DirectTransferManager::State::Offered);
+	}
+}
+
 TEST_P(PrivateTransferTest, adding_contact_requires_matching_identity_on_the_original_secure_hub) {
 	auto& channel = connect();
 	EXPECT_THROW(manager->approvePeerFromHub(peer), Exception);

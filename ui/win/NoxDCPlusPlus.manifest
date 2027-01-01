@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+	<assemblyIdentity version="1.0.0.0" processorArchitecture="amd64" name="OpenSource.DirectConnect.NoxDC++" type="win32"/>
+	<description>NoxDC++, a client for Direct Connect hubs.</description>
+	<compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+		<application>
+			<!-- Windows 10 and Windows 11: Qt runs on nothing older. -->
+			<supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+		</application>
+	</compatibility>
+	<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+		<security>
+			<requestedPrivileges>
+				<requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+			</requestedPrivileges>
+		</security>
+	</trustInfo>
+	<dependency>
+		<dependentAssembly>
+			<assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="amd64"
+				publicKeyToken="6595b64144ccf1df" language="*"/>
+		</dependentAssembly>
+	</dependency>
+	<!-- Every library that the program needs at its start, and those that these need, except the ones that Windows has ready for all programs
+	     ("KnownDLLs"): from the folder of Windows. Platform.cpp says the same for those that the program itself asks for, but Windows loads
+	     several at a time, and one of its own that asks first (d3d11 for dxgi) would have it looked for beside the program. The part
+	     "libraries" of the self-test finds what is missing here. -->
+	<file name="authz.dll" loadFrom="%SystemRoot%\system32\authz.dll"/>
+	<file name="bcrypt.dll" loadFrom="%SystemRoot%\system32\bcrypt.dll"/>
+	<file name="browcli.dll" loadFrom="%SystemRoot%\system32\browcli.dll"/>
+	<file name="cfgmgr32.dll" loadFrom="%SystemRoot%\system32\cfgmgr32.dll"/>
+	<file name="crypt32.dll" loadFrom="%SystemRoot%\system32\crypt32.dll"/>
+	<file name="cryptbase.dll" loadFrom="%SystemRoot%\system32\cryptbase.dll"/>
+	<file name="cryptsp.dll" loadFrom="%SystemRoot%\system32\cryptsp.dll"/>
+	<file name="d3d11.dll" loadFrom="%SystemRoot%\system32\d3d11.dll"/>
+	<file name="d3d12.dll" loadFrom="%SystemRoot%\system32\d3d12.dll"/>
+	<file name="devobj.dll" loadFrom="%SystemRoot%\system32\devobj.dll"/>
+	<file name="dpapi.dll" loadFrom="%SystemRoot%\system32\dpapi.dll"/>
+	<file name="dsrole.dll" loadFrom="%SystemRoot%\system32\dsrole.dll"/>
+	<file name="dwmapi.dll" loadFrom="%SystemRoot%\system32\dwmapi.dll"/>
+	<file name="dwrite.dll" loadFrom="%SystemRoot%\system32\dwrite.dll"/>
+	<file name="dxcore.dll" loadFrom="%SystemRoot%\system32\dxcore.dll"/>
+	<file name="dxgi.dll" loadFrom="%SystemRoot%\system32\dxgi.dll"/>
+	<file name="iphlpapi.dll" loadFrom="%SystemRoot%\system32\iphlpapi.dll"/>
+	<file name="logoncli.dll" loadFrom="%SystemRoot%\system32\logoncli.dll"/>
+	<file name="msasn1.dll" loadFrom="%SystemRoot%\system32\msasn1.dll"/>
+	<file name="mscms.dll" loadFrom="%SystemRoot%\system32\mscms.dll"/>
+	<file name="netapi32.dll" loadFrom="%SystemRoot%\system32\netapi32.dll"/>
+	<file name="netutils.dll" loadFrom="%SystemRoot%\system32\netutils.dll"/>
+	<file name="powrprof.dll" loadFrom="%SystemRoot%\system32\powrprof.dll"/>
+	<file name="profapi.dll" loadFrom="%SystemRoot%\system32\profapi.dll"/>
+	<file name="samcli.dll" loadFrom="%SystemRoot%\system32\samcli.dll"/>
+	<file name="schedcli.dll" loadFrom="%SystemRoot%\system32\schedcli.dll"/>
+	<file name="secur32.dll" loadFrom="%SystemRoot%\system32\secur32.dll"/>
+	<file name="srvcli.dll" loadFrom="%SystemRoot%\system32\srvcli.dll"/>
+	<file name="sspicli.dll" loadFrom="%SystemRoot%\system32\sspicli.dll"/>
+	<file name="umpdc.dll" loadFrom="%SystemRoot%\system32\umpdc.dll"/>
+	<file name="userenv.dll" loadFrom="%SystemRoot%\system32\userenv.dll"/>
+	<file name="uxtheme.dll" loadFrom="%SystemRoot%\system32\uxtheme.dll"/>
+	<file name="version.dll" loadFrom="%SystemRoot%\system32\version.dll"/>
+	<file name="winhttp.dll" loadFrom="%SystemRoot%\system32\winhttp.dll"/>
+	<file name="winmm.dll" loadFrom="%SystemRoot%\system32\winmm.dll"/>
+	<file name="winmmbase.dll" loadFrom="%SystemRoot%\system32\winmmbase.dll"/>
+	<file name="winsta.dll" loadFrom="%SystemRoot%\system32\winsta.dll"/>
+	<file name="wkscli.dll" loadFrom="%SystemRoot%\system32\wkscli.dll"/>
+	<file name="wldp.dll" loadFrom="%SystemRoot%\system32\wldp.dll"/>
+	<file name="wtsapi32.dll" loadFrom="%SystemRoot%\system32\wtsapi32.dll"/>
+	<application xmlns="urn:schemas-microsoft-com:asm.v3">
+		<windowsSettings>
+			<dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+			<dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+			<longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+			<!-- No activeCodePage: the code page of Windows is the one that hubs of NMDC are taken to use. -->
+		</windowsSettings>
+	</application>
+</assembly>

@@ -186,6 +186,9 @@ public:
 	typedef std::unique_ptr<addrinfo, decltype(&freeaddrinfo)> addrinfo_p;
 	static string resolve(const string& aDns, int af = AF_UNSPEC) noexcept;
 	addrinfo_p resolveAddr(const string& name, const string& port, int family = AF_UNSPEC, int flags = 0);
+	/** connect() gives up looking for the address of a name once this is set, which can take many seconds when no name
+	server answers. The flag has to outlive the socket. */
+	void setGivenUp(const std::atomic_bool* flag) noexcept { givenUp = flag; }
 
 	static uint64_t getTotalDown() { return stats.totalDown; }
 	static uint64_t getTotalUp() { return stats.totalUp; }
@@ -266,9 +269,12 @@ private:
 	// Low level interface
 	socket_t create(const addrinfo& ai);
 	static string resolveName(const sockaddr* sa, socklen_t sa_len, int flags = NI_NUMERICHOST);
+	/** resolveAddr for connect(), see setGivenUp. */
+	addrinfo_p lookUp(const string& name, const string& port);
 
 	int receiveBufferSize;
 	int sendBufferSize;
+	const std::atomic_bool* givenUp = nullptr;
 };
 
 } // namespace dcpp
