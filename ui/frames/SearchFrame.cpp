@@ -497,7 +497,6 @@ SearchFrame::SearchFrame(const QString& text, int type, const QString& hub, QWid
 	outer->setContentsMargins(4, 4, 4, 2);
 	outer->setSpacing(4);
 	splitter = new QSplitter(Qt::Horizontal, this);
-	splitter->setChildrenCollapsible(false);
 	outer->addWidget(splitter, 1);
 
 	// What to search for. (It is scrolled in a low window: the main window can be made small enough for a small screen.)
@@ -634,14 +633,8 @@ SearchFrame::SearchFrame(const QString& text, int type, const QString& hub, QWid
 		row->addWidget(filter, 1);
 		resultsLayout->addLayout(row);
 	}
-	splitter->setStretchFactor(0, 0);
-	splitter->setStretchFactor(1, 1);
-	{
-		// The options take the share of the window that was left to them last time.
-		const double fraction = std::clamp(static_cast<double>(settings->get(dcpp::SettingsManager::SEARCH_PANED_POS)), 0.05, 0.6);
-		splitter->setSizes({ static_cast<int>(fraction * 1000), static_cast<int>((1 - fraction) * 1000) });
-		restored = true;
-	}
+	// The options take the share of the window that was left to them last time.
+	keepSplitter(splitter, dcpp::SettingsManager::SEARCH_PANED_POS, 0.05, 0.6);
 
 	// The status line.
 	{
@@ -712,10 +705,6 @@ SearchFrame::~SearchFrame() {
 	settings->set(dcpp::SettingsManager::SEARCHFRAME_ORDER, ss(columnOrder(view->header())));
 	settings->set(dcpp::SettingsManager::SEARCHFRAME_WIDTHS, ss(columnWidths(view->header())));
 	settings->set(dcpp::SettingsManager::SEARCHFRAME_SORT, sortSetting(view));
-	const auto sizes = splitter->sizes();
-	if(sizes.size() == 2 && sizes[0] + sizes[1] > 0 && showOptions->isChecked() && options->width() > 0) {
-		settings->set(dcpp::SettingsManager::SEARCH_PANED_POS, static_cast<float>(sizes[0]) / static_cast<float>(sizes[0] + sizes[1]));
-	}
 }
 
 QString SearchFrame::statusText() const {

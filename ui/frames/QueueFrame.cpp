@@ -657,7 +657,6 @@ QueueFrame::QueueFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 	outer->addWidget(toolbar);
 
 	splitter = new QSplitter(Qt::Horizontal, this);
-	splitter->setChildrenCollapsible(false);
 	dirModel = new QueueDirModel(this);
 	dirs = new QTreeView(splitter);
 	dirs->setAccessibleName(tr("Folders"));
@@ -693,10 +692,7 @@ QueueFrame::QueueFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 
 	splitter->addWidget(dirs);
 	splitter->addWidget(files);
-	splitter->setStretchFactor(0, 0);
-	splitter->setStretchFactor(1, 1);
-	const double fraction = std::clamp(static_cast<double>(settings->get(dcpp::SettingsManager::QUEUE_PANED_POS)), 0.05, 0.7);
-	splitter->setSizes({ static_cast<int>(fraction * 1000), static_cast<int>((1 - fraction) * 1000) });
+	keepSplitter(splitter, dcpp::SettingsManager::QUEUE_PANED_POS, 0.05, 0.7);
 	outer->addWidget(splitter, 1);
 
 	// The status bar of the window: the tree switch, what is going on, what is shown, what the queue holds.
@@ -788,10 +784,6 @@ QueueFrame::~QueueFrame() {
 	settings->set(dcpp::SettingsManager::QUEUEFRAME_ORDER, ss(columnOrder(files->header())));
 	settings->set(dcpp::SettingsManager::QUEUEFRAME_WIDTHS, ss(columnWidths(files->header())));
 	settings->set(dcpp::SettingsManager::QUEUEFRAME_SORT, sortSetting(files));
-	const auto sizes = splitter->sizes();
-	if(sizes.size() == 2 && sizes[0] + sizes[1] > 0 && showTree->isChecked() && dirs->width() > 0) {
-		settings->set(dcpp::SettingsManager::QUEUE_PANED_POS, static_cast<float>(sizes[0]) / static_cast<float>(sizes[0] + sizes[1]));
-	}
 }
 
 int QueueFrame::shownCount() const {

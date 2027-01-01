@@ -147,7 +147,6 @@ private:
 	/** From the threads of the core to the one of the window. */
 	WorkQueue* queue;
 	std::unique_ptr<Listener> listener;
-	bool restored = false;
 };
 
 } // namespace nox

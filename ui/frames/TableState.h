@@ -14,7 +14,10 @@
 
 #include <QString>
 
+#include <dcpp/settings/SettingsManager.h>
+
 class QHeaderView;
+class QSplitter;
 class QTableView;
 class QTreeView;
 
@@ -39,5 +42,10 @@ void restoreSort(QTreeView* view, int setting);
 int sortSetting(const QTreeView* view);
 void restoreSort(QTableView* view, int setting);
 int sortSetting(const QTableView* view);
+
+/** Puts a splitter with two sides where the setting says, which is the share of the first side, and keeps the setting when the user
+moves the splitter. Both sides keep their share when the window changes. (A splitter with stretch factors gives all that changes to one
+side, so its first sizes would be taken for pixels.) To be called when both sides are in it. */
+void keepSplitter(QSplitter* splitter, dcpp::SettingsManager::FloatSetting setting, double lowest, double highest);
 
 } // namespace nox

@@ -557,11 +557,7 @@ UsersFrame::UsersFrame(QWidget* parent) : Frame(QString::fromLatin1(id), parent)
 
 	splitter->addWidget(table);
 	splitter->addWidget(group);
-	splitter->setStretchFactor(0, 1);
-	splitter->setStretchFactor(1, 0);
-	splitter->setChildrenCollapsible(false);
-	const double fraction = std::clamp(static_cast<double>(settings->get(dcpp::SettingsManager::USERS_PANED_POS)), 0.1, 0.9);
-	splitter->setSizes({ static_cast<int>(fraction * 1000), static_cast<int>((1 - fraction) * 1000) });
+	keepSplitter(splitter, dcpp::SettingsManager::USERS_PANED_POS, 0.1, 0.9);
 
 	// The filter: the text, the column and the way it is matched, and what kind of users to show.
 	{
@@ -643,10 +639,6 @@ UsersFrame::~UsersFrame() {
 
 void UsersFrame::saveState() {
 	auto* settings = dcpp::SettingsManager::getInstance();
-	const auto sizes = splitter->sizes();
-	if(sizes.size() == 2 && sizes[0] + sizes[1] > 0 && info->width() > 0) {
-		settings->set(dcpp::SettingsManager::USERS_PANED_POS, static_cast<float>(sizes[0]) / static_cast<float>(sizes[0] + sizes[1]));
-	}
 	settings->set(dcpp::SettingsManager::USERSFRAME_ORDER, ss(columnOrder(table->header())));
 	settings->set(dcpp::SettingsManager::USERSFRAME_WIDTHS, ss(columnWidths(table->header())));
 	settings->set(dcpp::SettingsManager::USERSFRAME_SORT, sortSetting(table));

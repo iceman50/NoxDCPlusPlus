@@ -1532,6 +1532,109 @@ void closeFrameTab(MainWindow* window, QWidget* frame) {
 	}
 }
 
+/** The windows with a splitter: each side keeps its share of the width, however often the window is opened and however wide it is, and
+ * the place the user moves the splitter to is the one it has next time. */
+void splittersSection(MainWindow* window, Report& report) {
+	using dcpp::SettingsManager;
+	auto* settings = SettingsManager::getInstance();
+	const auto wasSize = window->size();
+	const auto openId = [window](const char* id) { return [window, id]() -> QWidget* { return window->openFrame(QString::fromLatin1(id)); }; };
+	const struct {
+		const char* name;
+		std::function<QWidget* ()> open;
+		std::vector<SettingsManager::FloatSetting> settings;
+	} windows[] = {
+		{ "file list", [window]() -> QWidget* { return window->openOwnList(); }, { SettingsManager::FILE_LIST_PANED_POS } },
+		{ "queue", openId("Queue"), { SettingsManager::QUEUE_PANED_POS } },
+		{ "search", [window]() -> QWidget* { return window->openSearchFor(QString(), QString(), dcpp::SearchManager::TYPE_ANY); }, { SettingsManager::SEARCH_PANED_POS } },
+		{ "users", openId("Users"), { SettingsManager::USERS_PANED_POS } },
+		{ "bbs", [window]() -> QWidget* { return window->openBbs(QStringLiteral("adc://splitters.test:1511"), nullptr); }, { SettingsManager::BBSFRAME_PANED_POS, SettingsManager::BBSFRAME_CONTENT_PANED_POS } },
+	};
+	const float wanted = 0.4f;
+	const auto shareOf = [](const QSplitter* splitter) {
+		const auto sizes = splitter->sizes();
+		return static_cast<float>(sizes.value(0)) / static_cast<float>(std::max(1, sizes.value(0) + sizes.value(1)));
+	};
+	const auto alike = [](float one, float other) { return std::abs(one - other) < 0.01f; };
+	for(const auto& each: windows) {
+		const auto name = QString::fromLatin1(each.name);
+		// (The one of the boards comes first, the one inside it second.)
+		const auto splittersOf = [&](QWidget* frame) {
+			auto all = frame ? frame->findChildren<QSplitter*>() : QList<QSplitter*>();
+			std::sort(all.begin(), all.end(), [](const QSplitter* one, const QSplitter* other) { return one->isAncestorOf(other); });
+			return all;
+		};
+		std::vector<float> before;
+		for(const auto setting: each.settings) {
+			before.push_back(settings->get(setting));
+			settings->set(setting, wanted);
+		}
+		// (One that is open already has the place of before.)
+		closeFrameTab(window, each.open());
+		QString seen;
+		bool kept = true;
+		for(const int width: { 1500, 1500, 1200, 1500 }) {
+			window->resize(width, 800);
+			auto* frame = each.open();
+			settle();
+			const auto splitters = splittersOf(frame);
+			kept = kept && splitters.size() == static_cast<qsizetype>(each.settings.size());
+			const auto look = [&] {
+				for(const auto* splitter: splitters) {
+					kept = kept && alike(shareOf(splitter), wanted);
+					seen += QStringLiteral("%1 of %2, ").arg(splitter->sizes().value(0)).arg(splitter->width());
+				}
+			};
+			look();
+			window->resize(width - 150, 800);
+			settle();
+			look();
+			closeFrameTab(window, frame);
+		}
+		for(const auto setting: each.settings) {
+			kept = kept && settings->get(setting) == wanted;
+			seen += QString::number(settings->get(setting)) + QLatin1Char(' ');
+		}
+		report.check(QStringLiteral("splitters: %1: opened and closed in a wide window, both sides keep their share").arg(name), kept, seen);
+
+		// The user moves it.
+		auto* frame = each.open();
+		settle();
+		auto splitters = splittersOf(frame);
+		std::vector<float> moved;
+		for(auto* splitter: splitters) {
+			auto* handle = splitter->handle(1);
+			const QPointF at = handle->rect().center(), to = at - QPointF(60, 0);
+			const auto send = [handle](QEvent::Type type, const QPointF& where, Qt::MouseButton button, Qt::MouseButtons buttons) {
+				QMouseEvent event(type, where, handle->mapToGlobal(where), button, buttons, Qt::NoModifier);
+				QApplication::sendEvent(handle, &event);
+			};
+			send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+			send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+			send(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+			settle();
+			moved.push_back(shareOf(splitter));
+		}
+		closeFrameTab(window, frame);
+		frame = each.open();
+		settle();
+		splitters = splittersOf(frame);
+		bool there = splitters.size() == static_cast<qsizetype>(moved.size()) && moved.size() == each.settings.size();
+		seen.clear();
+		for(size_t i = 0; there && i < moved.size(); ++i) {
+			there = moved[i] < wanted - 0.02f && alike(shareOf(splitters[static_cast<qsizetype>(i)]), moved[i]) && alike(settings->get(each.settings[i]), moved[i]);
+			seen += QStringLiteral("%1 %2 %3, ").arg(moved[i]).arg(shareOf(splitters[static_cast<qsizetype>(i)])).arg(settings->get(each.settings[i]));
+		}
+		report.check(QStringLiteral("splitters: %1: where the user moves it is where it is next time").arg(name), there, seen);
+		closeFrameTab(window, frame);
+		for(size_t i = 0; i < each.settings.size(); ++i) {
+			settings->set(each.settings[i], before[i]);
+		}
+	}
+	window->resize(wasSize);
+	settle();
+}
+
 void textSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
 	const QString dir = systemFolder(QDir::cleanPath(folder + QStringLiteral("/texttest")));
 	QDir().mkpath(dir);
@@ -14340,6 +14443,7 @@ void hubSection(MainWindow* window, const QString& folder, const FramesSmokeOpti
 		textSection(window, hub, folder, report);
 		finishedSection(window, hub, folder, report);
 		fileListSection(window, hub, folder, report);
+		splittersSection(window, report);
 	}
 	if(options.does("commands")) {
 		hubLastSection(window, hub, folder, report);

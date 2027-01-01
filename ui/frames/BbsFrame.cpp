@@ -286,7 +286,6 @@ BbsFrame::BbsFrame(const QString& url, HubWidget* hub, QWidget* parent) :
 
 	auto* settings = dcpp::SettingsManager::getInstance();
 	paned = new QSplitter(Qt::Horizontal, this);
-	paned->setChildrenCollapsible(false);
 
 	boards = new QTreeWidget(paned);
 	boards->setAccessibleName(tr("Boards"));
@@ -307,7 +306,6 @@ BbsFrame::BbsFrame(const QString& url, HubWidget* hub, QWidget* parent) :
 	setHelp(boards, "IDH_HUB");
 
 	contentPaned = new QSplitter(Qt::Horizontal, paned);
-	contentPaned->setChildrenCollapsible(false);
 	entries = new QTreeWidget(contentPaned);
 	entries->setAccessibleName(tr("Posts"));
 	entries->setObjectName(QStringLiteral("entries"));
@@ -356,16 +354,8 @@ BbsFrame::BbsFrame(const QString& url, HubWidget* hub, QWidget* parent) :
 	paned->addWidget(contentPaned);
 	contentPaned->addWidget(entries);
 	contentPaned->addWidget(documentPane);
-	paned->setStretchFactor(0, 0);
-	paned->setStretchFactor(1, 1);
-	contentPaned->setStretchFactor(0, 1);
-	contentPaned->setStretchFactor(1, 1);
-	{
-		const double outerFraction = std::clamp(static_cast<double>(settings->get(dcpp::SettingsManager::BBSFRAME_PANED_POS)), 0.05, 0.7);
-		paned->setSizes({ static_cast<int>(outerFraction * 1000), static_cast<int>((1 - outerFraction) * 1000) });
-		const double innerFraction = std::clamp(static_cast<double>(settings->get(dcpp::SettingsManager::BBSFRAME_CONTENT_PANED_POS)), 0.1, 0.9);
-		contentPaned->setSizes({ static_cast<int>(innerFraction * 1000), static_cast<int>((1 - innerFraction) * 1000) });
-	}
+	keepSplitter(paned, dcpp::SettingsManager::BBSFRAME_PANED_POS, 0.05, 0.7);
+	keepSplitter(contentPaned, dcpp::SettingsManager::BBSFRAME_CONTENT_PANED_POS, 0.1, 0.9);
 	outer->addWidget(paned, 1);
 
 	// The status bar of the window: the last message, the connection, the board and the number of posts.
@@ -425,18 +415,6 @@ BbsFrame::~BbsFrame() {
 	// Nothing more is told to the window once it goes.
 	listener.reset();
 	auto* settings = dcpp::SettingsManager::getInstance();
-	const auto fraction = [](const QSplitter* splitter) {
-		const auto sizes = splitter->sizes();
-		return sizes.size() == 2 && sizes[0] + sizes[1] > 0 ? static_cast<float>(sizes[0]) / static_cast<float>(sizes[0] + sizes[1]) : -1.0f;
-	};
-	if(boards->width() > 0) {
-		if(const auto value = fraction(paned); value > 0) {
-			settings->set(dcpp::SettingsManager::BBSFRAME_PANED_POS, value);
-		}
-		if(const auto value = fraction(contentPaned); value > 0) {
-			settings->set(dcpp::SettingsManager::BBSFRAME_CONTENT_PANED_POS, value);
-		}
-	}
 	settings->set(dcpp::SettingsManager::BBSFRAME_BOARDS_ORDER, ss(columnOrder(boards->header())));
 	settings->set(dcpp::SettingsManager::BBSFRAME_BOARDS_WIDTHS, ss(columnWidths(boards->header())));
 	settings->set(dcpp::SettingsManager::BBSFRAME_ENTRIES_ORDER, ss(columnOrder(entries->header())));

@@ -693,7 +693,17 @@ void SettingsManager::load(string const& aFileName)
 		// What DC++ changed in its settings up to 0.8842, in the order of its versions. Only for a file of DC++:
 		// Nox has its own version numbers (they start at 0.1), so none of this would mean the same for its files.
 		// Migrations of Nox's own settings go below, keyed on Nox's versions (if(!dcppFile && v < 0.2) and so on;
-		// only the x.y of x.y.z is compared).
+		// v is only the x.y of x.y.z, and build the z).
+		const auto parts = StringTokenizer<string>(SETTING(CONFIG_VERSION), '.').getTokens();
+		const int build = parts.size() == 3 ? Util::toInt(parts[2]) : 0;
+		if(!dcppFile && v < 0.2 && build <= 1132) {
+			// In a window wider than 1000 pixels, the side with the tree (the boards, the options, the details of a user) got
+			// narrower each time one of these windows was opened and closed: they start again from the default.
+			for(const auto setting: { BBSFRAME_PANED_POS, FILE_LIST_PANED_POS, QUEUE_PANED_POS, SEARCH_PANED_POS, USERS_PANED_POS }) {
+				unset(setting);
+			}
+		}
+
 		if(dcppFile) {
 			// A 0.8834 development build used the legacy 16-bit UD_MAXVAL as the upper
 			// bound for byte-sized settings. Opening and applying the Experimental page
@@ -877,7 +887,8 @@ void SettingsManager::save(string const& aFileName) {
 	for(i=FLOAT_FIRST; i<FLOAT_LAST; i++)
 	{
 		if(isSet[i]) {
-			const auto thousandths = get(FloatSetting(i), false) * 1000.;
+			// (Rounded: cut off, every other value would get smaller with each start.)
+			const auto thousandths = std::round(get(FloatSetting(i), false) * 1000.);
 			xml.addTag(settingTags[i], std::isnan(thousandths) ? 0 : static_cast<int>(std::clamp<double>(thousandths, INT_MIN, INT_MAX)));
 			xml.addChildAttrib(type, curType);
 		}

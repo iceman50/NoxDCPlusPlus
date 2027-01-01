@@ -495,7 +495,6 @@ FileListFrame::FileListFrame(const QString& cid, const QString& hub, const QStri
 
 	// The folders and the rows.
 	splitter = new QSplitter(Qt::Horizontal, content);
-	splitter->setChildrenCollapsible(false);
 	dirModel = new FileListDirModel(this);
 	dirs = new QTreeView(splitter);
 	dirs->setAccessibleName(tr("Folders"));
@@ -531,10 +530,7 @@ FileListFrame::FileListFrame(const QString& cid, const QString& hub, const QStri
 
 	splitter->addWidget(dirs);
 	splitter->addWidget(files);
-	splitter->setStretchFactor(0, 0);
-	splitter->setStretchFactor(1, 1);
-	const double fraction = std::clamp(static_cast<double>(settings->get(dcpp::SettingsManager::FILE_LIST_PANED_POS)), 0.05, 0.7);
-	splitter->setSizes({ static_cast<int>(fraction * 1000), static_cast<int>((1 - fraction) * 1000) });
+	keepSplitter(splitter, dcpp::SettingsManager::FILE_LIST_PANED_POS, 0.05, 0.7);
 	outer->addWidget(splitter, 1);
 
 	// The status bar of the window.
@@ -610,10 +606,6 @@ FileListFrame::~FileListFrame() {
 	settings->set(dcpp::SettingsManager::DIRECTORYLISTINGFRAME_ORDER, ss(columnOrder(files->header())));
 	settings->set(dcpp::SettingsManager::DIRECTORYLISTINGFRAME_WIDTHS, ss(columnWidths(files->header())));
 	settings->set(dcpp::SettingsManager::DIRECTORYLISTINGFRAME_SORT, sortSetting(files));
-	const auto sizes = splitter->sizes();
-	if(sizes.size() == 2 && sizes[0] + sizes[1] > 0 && showTree->isChecked() && dirs->width() > 0) {
-		settings->set(dcpp::SettingsManager::FILE_LIST_PANED_POS, static_cast<float>(sizes[0]) / static_cast<float>(sizes[0] + sizes[1]));
-	}
 }
 
 bool FileListFrame::isOwn() const {

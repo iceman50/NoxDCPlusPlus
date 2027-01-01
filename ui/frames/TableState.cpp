@@ -18,9 +18,12 @@
 #include "TableState.h"
 
 #include <QHeaderView>
+#include <QSplitter>
 #include <QStringList>
 #include <QTableView>
 #include <QTreeView>
+
+#include <algorithm>
 
 namespace nox {
 
@@ -121,6 +124,19 @@ int sortSetting(const QTableView* view) {
 	}
 	const int column = header->sortIndicatorSection();
 	return header->sortIndicatorOrder() == Qt::AscendingOrder ? column : -column - 2;
+}
+
+void keepSplitter(QSplitter* splitter, dcpp::SettingsManager::FloatSetting setting, double lowest, double highest) {
+	splitter->setChildrenCollapsible(false);
+	const double share = std::clamp(static_cast<double>(dcpp::SettingsManager::getInstance()->get(setting)), lowest, highest);
+	// (More than a window is wide, so that the least width of a side does not change the share before the window has its size.)
+	splitter->setSizes({ static_cast<int>(share * 100000), static_cast<int>((1 - share) * 100000) });
+	QObject::connect(splitter, &QSplitter::splitterMoved, splitter, [splitter, setting] {
+		const auto sizes = splitter->sizes();
+		if(sizes.size() == 2 && sizes[0] > 0 && sizes[1] > 0) {
+			dcpp::SettingsManager::getInstance()->set(setting, static_cast<float>(sizes[0]) / static_cast<float>(sizes[0] + sizes[1]));
+		}
+	});
 }
 
 } // namespace nox

@@ -191,20 +191,8 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	splitter = new QSplitter(Qt::Horizontal, this);
 	splitter->addWidget(chat);
 	splitter->addWidget(right);
-	splitter->setChildrenCollapsible(false);
-	{
-		// The place of the splitter is a share of the width, the same setting for all hubs, as in the older Windows program. Without
-		// stretch factors both sides keep their share when the window changes.
-		const auto position = std::clamp(dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::HUB_PANED_POS), 0.05f, 0.95f);
-		splitter->setSizes({ static_cast<int>(position * 1000), static_cast<int>((1 - position) * 1000) });
-		connect(splitter, &QSplitter::splitterMoved, this, [this] {
-			const auto sizes = splitter->sizes();
-			const int whole = sizes.value(0) + sizes.value(1);
-			if(whole > 0 && sizes.value(1) > 0) {
-				dcpp::SettingsManager::getInstance()->set(dcpp::SettingsManager::HUB_PANED_POS, static_cast<float>(sizes.value(0)) / static_cast<float>(whole));
-			}
-		});
-	}
+	// (The same setting for all hubs, as in the older Windows program.)
+	keepSplitter(splitter, dcpp::SettingsManager::HUB_PANED_POS, 0.05, 0.95);
 
 	// The panel that asks for the password lies over the middle of the chat and the users.
 	login = new LoginPanel(this);

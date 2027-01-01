@@ -541,3 +541,41 @@ TEST_F(SettingsMigrationTest, leaves_the_changes_of_dcpp_out_of_its_own_files)
 	EXPECT_FALSE(settings->get(SettingsManager::REQUIRE_TLS));
 	File::deleteFile(path);
 }
+
+TEST_F(SettingsMigrationTest, starts_the_splitters_again_that_older_versions_moved)
+{
+	const auto path = Util::getTempPath() + "dcpp-test-splitters.xml";
+	const auto positions = [&](const string& version) {
+		File(path, File::WRITE, File::CREATE | File::TRUNCATE).write(
+			"<NoxDCPlusPlus><Settings><ConfigVersion type=\"string\">" + version + "</ConfigVersion>"
+			"<FileListPanedPos type=\"int\">81</FileListPanedPos><HubPanedPos type=\"int\">689</HubPanedPos></Settings></NoxDCPlusPlus>");
+		SettingsManager::deleteInstance();
+		SettingsManager::newInstance();
+		auto settings = SettingsManager::getInstance();
+		settings->load(path);
+		return std::make_pair(settings->get(SettingsManager::FILE_LIST_PANED_POS), settings->get(SettingsManager::HUB_PANED_POS));
+	};
+	for(const auto version: { "0.1.45", "0.1.1132" }) {
+		const auto [list, hub] = positions(version);
+		EXPECT_FLOAT_EQ(.3f, list) << version;
+		EXPECT_FLOAT_EQ(.689f, hub) << version;
+	}
+	for(const auto version: { "0.1.1133", "0.2.1" }) {
+		EXPECT_FLOAT_EQ(.081f, positions(version).first) << version;
+	}
+	File::deleteFile(path);
+}
+
+TEST_F(SettingsMigrationTest, keeps_every_position_of_a_splitter)
+{
+	const auto path = Util::getTempPath() + "dcpp-test-positions.xml";
+	auto settings = SettingsManager::getInstance();
+	// (Of any few of them about half got smaller when they were cut off instead of rounded.)
+	for(int thousandths = 1; thousandths < 1000; thousandths += 37) {
+		settings->set(SettingsManager::FILE_LIST_PANED_POS, thousandths / 1000.f);
+		settings->save(path);
+		const auto saved = File(path, File::READ, File::OPEN).read();
+		ASSERT_NE(string::npos, saved.find(">" + Util::toString(thousandths) + "</FileListPanedPos>")) << thousandths;
+	}
+	File::deleteFile(path);
+}
