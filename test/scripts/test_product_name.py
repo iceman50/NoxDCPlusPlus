@@ -26,7 +26,7 @@ COMMENT_LINE = re.compile(r"\s*(#|;|//|\*|<!--)")
 ALLOWED = {
     # The credit and the licenses.
     "License.txt": 1,
-    "README.md": 13,
+    "README.md": 7,
     "ui/AboutDialog.cpp": 1,
     # Importing the settings of DC++.
     "dcpp/user/UserMatchManager.cpp": 1,

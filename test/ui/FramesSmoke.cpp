@@ -4947,9 +4947,12 @@ void statusBarSection(MainWindow* window, const QString& folder, Report& report)
 	window->hubsText();
 	report.check(QStringLiteral("status bar: the hubs cell says the counts as normal/registered/op, and its tooltip too"),
 		cells[2]->text() == QStringLiteral("1/0/0") && cells[2]->toolTip() == QStringLiteral("Hubs: 1/0/0"), cells[2]->text() + QLatin1Char('|') + cells[2]->toolTip());
-	QMetaObject::invokeMethod(window, "updateStatus", Qt::DirectConnection);
-	report.check(QStringLiteral("status bar: the slots cell says the free and the total slots"),
-		QRegularExpression(QStringLiteral("^\\d+/%1$").arg(settings->get(dcpp::SettingsManager::SLOTS))).match(cells[3]->text()).hasMatch() && cells[3]->toolTip().contains(QStringLiteral("free slots of %1 total upload slots - Click to adjust").arg(settings->get(dcpp::SettingsManager::SLOTS))),
+	// (Once in a second a thread of the core sets the slots to those of the limits that are in use, which may be just now.)
+	report.check(QStringLiteral("status bar: the slots cell says the free and the total slots"), waitFor([&] {
+			QMetaObject::invokeMethod(window, "updateStatus", Qt::DirectConnection);
+			const auto slots = settings->get(dcpp::SettingsManager::SLOTS);
+			return QRegularExpression(QStringLiteral("^\\d+/%1$").arg(slots)).match(cells[3]->text()).hasMatch() && cells[3]->toolTip().contains(QStringLiteral("free slots of %1 total upload slots - Click to adjust").arg(slots));
+		}, 3000),
 		cells[3]->text() + QLatin1Char('|') + cells[3]->toolTip());
 	report.check(QStringLiteral("status bar: the share size and the files shared"), cells[4]->toolTip().startsWith(QStringLiteral("Share size: ")) && cells[5]->toolTip().startsWith(QStringLiteral("Files shared: ")),
 		cells[4]->toolTip() + QLatin1Char('|') + cells[5]->toolTip());
