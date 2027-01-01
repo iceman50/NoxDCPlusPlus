@@ -19,6 +19,7 @@ changed from June to December 2026. This file lists the major features; the hist
 - 46 languages, laid out from right to left where the language is.
 - Help in the program, with F1 and What's This? for every control.
 - The settings of DC++ can be imported at the first start, or at any time.
+- New versions are found once a day. On Windows NoxDC++ can install them itself, and on Linux it downloads the package. Nothing is installed without your consent.
 - [Win32] Taskbar previews, the menu of Explorer, and a check of Windows Firewall that can allow NoxDC++ in it.
 - [Linux] Notifications, tray, links and autostart of the desktop, on X11 and Wayland.
 

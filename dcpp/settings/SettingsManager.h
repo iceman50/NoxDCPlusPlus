@@ -98,6 +98,8 @@ public:
 		NMDC_ENCODING, LOCK_PASSWORD, LAST_DOWNLOAD_TO_FOLDER,
 		/** The name of the one file in the file list ignored users get instead of ours. */
 		IGNORED_USERS_LIST_TEXT,
+		/** The newest version of the program that the user does not want to hear of again. */
+		SKIPPED_VERSION,
 		STR_LAST };
 
 	enum IntSetting { INT_FIRST = STR_LAST + 1,
@@ -235,11 +237,14 @@ public:
 		IGNORED_USERS_BLOCK_CONNECTIONS,
 		/** Let animated pictures in the chat move. */
 		ANIMATE_CHAT_PICTURES,
+		/** Look for a new version of the program once a day. */
+		CHECK_NEW_VERSION,
 		BOOL_LAST };
 
 	enum Int64Setting { INT64_FIRST = BOOL_LAST + 1,
 		TOTAL_UPLOAD = INT64_FIRST, TOTAL_DOWNLOAD,
 		SHARING_SKIPLIST_MINSIZE, SHARING_SKIPLIST_MAXSIZE, GEOIP_LAST_SUCCESS, GEOIP_LAST_ATTEMPT,
+		LAST_VERSION_CHECK,
 		INT64_LAST };
 
 	enum FloatSetting { FLOAT_FIRST = INT64_LAST + 1,

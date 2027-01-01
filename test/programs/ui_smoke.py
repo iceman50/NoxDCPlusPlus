@@ -23,14 +23,13 @@ import io
 import re
 import shutil
 import signal
-import ssl
 import subprocess
 import sys
 import tarfile
 import tempfile
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 # The test folder is in the source tree: it must not get a __pycache__.
 sys.dont_write_bytecode = True
@@ -62,56 +61,19 @@ GEOIP_FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "
 
 
 def geoip_server(folder):
-    """A local HTTPS server that has the country database the way MaxMind and a hosting site serve it (the program is told
-    to trust its throwaway certificate). Returns (server, certificate file) or (None, None) without the openssl program."""
-    openssl = shutil.which("openssl")
-    if not openssl or not os.path.exists(GEOIP_FIXTURE):
+    """A local HTTPS server that has the country database the way MaxMind and a hosting site serve it. Returns (server, certificate file)
+    or (None, None) without the openssl program."""
+    if not shutil.which("openssl") or not os.path.exists(GEOIP_FIXTURE):
         return None, None
-
-    def command(*args):
-        subprocess.run([openssl, *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-
-    ca, ca_key = os.path.join(folder, "ca.pem"), os.path.join(folder, "ca.key")
-    command("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=Nox test CA",
-            "-addext", "basicConstraints=critical,CA:TRUE", "-keyout", ca_key, "-out", ca)
-    key, request, cert, extension = [os.path.join(folder, "server" + suffix) for suffix in (".key", ".csr", ".pem", ".ext")]
-    command("req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost", "-keyout", key, "-out", request)
-    with open(extension, "w") as out:
-        out.write("subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n")
-    command("x509", "-req", "-in", request, "-CA", ca, "-CAkey", ca_key, "-CAcreateserial", "-days", "1", "-extfile", extension, "-out", cert)
-
-    database = open(GEOIP_FIXTURE, "rb").read()
+    with open(GEOIP_FIXTURE, "rb") as file:
+        database = file.read()
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode="w:gz") as tar:
         entry = tarfile.TarInfo("GeoLite2-Country_20261010/GeoLite2-Country.mmdb")
         entry.size = len(database)
         tar.addfile(entry, io.BytesIO(database))
-    files = {"/GeoLite2-Country.mmdb": database, "/GeoLite2-Country.tar.gz": archive.getvalue(),
-             "/not-a-database.mmdb": b"this is not a country database\n" * 100}
-
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            body = files.get(self.path.split("?")[0])
-            if body is None:
-                self.send_response(404)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, *args):
-            pass
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(cert, key)
-    server.socket = context.wrap_socket(server.socket, server_side=True)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server, ca
+    return program.https_server(folder, {"/GeoLite2-Country.mmdb": database, "/GeoLite2-Country.tar.gz": archive.getvalue(),
+                                         "/not-a-database.mmdb": b"this is not a country database\n" * 100})
 
 
 def has_sanitizers(exe):

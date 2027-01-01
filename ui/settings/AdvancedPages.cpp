@@ -207,6 +207,7 @@ const SettingsPage::ListItem AdvancedPage::listItems[] = {
 	{ SettingsManager::CLICKABLE_CHAT_LINKS, QT_TR_NOOP("Clickable chat links"), "IDH_SETTINGS_CLICKABLE_CHAT_LINKS", nullptr, nullptr },
 	{ SettingsManager::SEGMENTED_DL, QT_TR_NOOP("Enable segmented downloads"), "IDH_SETTINGS_ADVANCED_SEGMENTED_DL", nullptr, nullptr },
 	{ SettingsManager::REGISTER_SYSTEM_STARTUP, QT_TR_NOOP("Start NoxDC++ when you log in"), "IDH_SETTINGS_ADVANCED_REGISTER_SYSTEM_STARTUP", nullptr, nullptr },
+	{ SettingsManager::CHECK_NEW_VERSION, QT_TR_NOOP("Look for a new version of NoxDC++ once a day"), "IDH_SETTINGS_ADVANCED_CHECK_NEW_VERSION", nullptr, nullptr },
 	{ 0, nullptr, nullptr, nullptr, nullptr }
 };
 

@@ -240,8 +240,8 @@ bool MainWindow::confirmExit() {
 		return match;
 	}
 
-	// An import closes the program too, and has been confirmed already.
-	if(!importFolder.isEmpty() || !settings->get(SettingsManager::CONFIRM_EXIT)) {
+	// An import and an update close the program too, and have been confirmed already.
+	if(!importFolder.isEmpty() || updatePlan || !settings->get(SettingsManager::CONFIRM_EXIT)) {
 		return true;
 	}
 	if(exitPrompts.reallyExit) {

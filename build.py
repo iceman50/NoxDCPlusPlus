@@ -382,7 +382,7 @@ def selftest(options):
         good &= run([*begin, tests / "daemon_smoke.py", "--daemon", exe.with_name("noxdcppd")], cwd=logs)
         good &= run([*begin, tests / "rtf_trial.py", "--ui", exe], cwd=logs)
     if options.trials:
-        for name, more in (("hostile", []), ("hostile", ["--active"]), ("download", []), ("damaged", []), ("flood", [])):
+        for name, more in (("hostile", []), ("hostile", ["--active"]), ("download", []), ("damaged", []), ("flood", []), ("update", [])):
             print("== trial: %s" % " ".join([name, *more]), flush=True)
             good &= run([*begin, tests / (name + "_trial.py"), "--ui", exe, *more], cwd=logs)
     return good

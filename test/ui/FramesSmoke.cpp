@@ -89,6 +89,9 @@
 #include "TextFrame.h"
 #include "TransferUpdate.h"
 #include "TransferView.h"
+#include "ProgramFiles.h"
+#include "UpdateDialog.h"
+#include "Updates.h"
 #include "UserActions.h"
 #include "UserCommands.h"
 #include "UserMenu.h"
@@ -134,6 +137,7 @@
 #include <QStandardPaths>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDirIterator>
 #include <QGuiApplication>
 #include <QScreen>
 #include <QElapsedTimer>
@@ -1560,6 +1564,152 @@ void closeFrameTab(MainWindow* window, QWidget* frame) {
 		Q_EMIT tabs->tabCloseRequested(tab);
 		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	}
+}
+
+/** The window that says that there is a new version, and the files that are replaced. (test/programs/update_trial.py has the program update itself, with
+ * a server and a signed version file.) */
+void updatesSection(MainWindow* window, const QString& folder, Report& report) {
+	using dcpp::SettingsManager;
+	auto* settings = SettingsManager::getInstance();
+	auto* updates = window->updater();
+	const auto wasSkipped = settings->get(SettingsManager::SKIPPED_VERSION);
+	QString opened;
+	window->setUrlOpener([&opened](const QUrl& url) { opened = url.toString(); });
+	QStringList items;
+	for(const auto* menu: window->menuBar()->findChildren<QMenu*>()) {
+		for(const auto* action: menu->actions()) {
+			items << action->text();
+		}
+	}
+	report.check(QStringLiteral("updates: the Help menu looks for one"), items.contains(QStringLiteral("Check for updates...")));
+
+	dcpp::UpdateInfo info;
+	info.version = "99.1.2";
+	info.date = "2027-01-02";
+	info.page = "https://example.org/release";
+	info.notes = "- <b>Faster</b>\n- safer";
+	const std::string hash(64, 'a');
+	// (Nothing listens there.)
+	info.packages.push_back({ "linux", "deb", "https://127.0.0.1:1/noxdcpp_99.1.2-1_amd64.deb", hash, 30000000 });
+	info.packages.push_back({ "windows", "portable", "https://127.0.0.1:1/NoxDCPlusPlus-99.1.2-x64-Portable.zip", hash, 100000000 });
+	const auto dialog = [window]() -> UpdateDialog* {
+		auto* found = window->findChild<UpdateDialog*>();
+		return found && found->isVisible() ? found : nullptr;
+	};
+	const auto button = [&dialog](const char* name) { return dialog()->findChild<QPushButton*>(QLatin1String(name)); };
+	const auto text = [&dialog] {
+		QString all;
+		for(const auto* label: dialog()->findChildren<QLabel*>()) {
+			all += label->isVisible() ? label->text() + QLatin1Char('\n') : QString();
+		}
+		return all;
+	};
+	const auto closed = [&dialog, &report](const char* what) { report.check(QStringLiteral("updates: %1 closes the window").arg(QLatin1String(what)), waitFor([&dialog] { return !dialog(); }, 3000)); };
+
+	updates->pretend(info);
+	updates->pretend(Updates::Way::Package, "linux", "deb");
+	Q_EMIT updates->checked(QString(), true);
+	report.check(QStringLiteral("updates: a new version has a window"), dialog() != nullptr);
+	if(dialog()) {
+		const auto said = text();
+		report.check(QStringLiteral("updates: it says which one, which one there is, and what a download does"), said.contains(QStringLiteral("NoxDC++ 99.1.2 is available")) &&
+			said.contains(QStringLiteral("You have ") + qs(dcpp::versionString)) && said.contains(QStringLiteral("Its package for your system")), said);
+		const auto* notes = dialog()->findChild<QPlainTextEdit*>(QStringLiteral("UpdateNotes"));
+		report.check(QStringLiteral("updates: and what is new, as it is written"), notes && notes->toPlainText() == qs(info.notes) && notes->isReadOnly());
+		dialog()->grab().save(QDir(folder).filePath(QStringLiteral("update.png")));
+		button("UpdatePage")->click();
+		report.check(QStringLiteral("updates: its page opens in the browser"), opened == qs(info.page), opened);
+		button("UpdateGo")->click();
+		report.check(QStringLiteral("updates: a download can be canceled"), updates->busy() && !button("UpdateGo")->isEnabled() && button("UpdateLater")->text() == QStringLiteral("Cancel"));
+		report.check(QStringLiteral("updates: one that fails says why, and can be tried again"), waitFor([&] { return !updates->busy() && button("UpdateGo")->isEnabled(); }, 20000) &&
+			text().contains(QStringLiteral("The download failed: ")) && button("UpdateGo")->text() == QStringLiteral("Try again"), text());
+		report.check(QStringLiteral("updates: nothing is left of it"), QDir(qs(dcpp::Util::getPath(dcpp::Util::PATH_DOWNLOADS))).entryList({ QStringLiteral("noxdcpp_99*") }).isEmpty());
+#ifndef Q_OS_WIN
+		updates->giveBack(Updates::Plan { Updates::Way::Package, QStringLiteral("/tmp/it's here/noxdcpp.deb"), hash, info.version });
+		Q_EMIT updates->downloaded(QString());
+		const auto command = QStringLiteral("sudo apt install '/tmp/it'\\''s here/noxdcpp.deb'");
+		report.check(QStringLiteral("updates: a package comes with the command that installs it"), text().contains(command), text());
+		dialog()->grab().save(QDir(folder).filePath(QStringLiteral("update-package.png")));
+		updates->take();
+#endif
+		button("UpdateSkip")->click();
+		report.check(QStringLiteral("updates: a version can be skipped"), settings->get(SettingsManager::SKIPPED_VERSION) == "99.1.2");
+		closed("that");
+	}
+
+	// Found while nobody asked: the window comes when there is somebody to see it. And a release without a package for this copy.
+	updates->pretend(Updates::Way::Replace, "windows", "none");
+	Q_EMIT updates->checked(QString(), false);
+	report.check(QStringLiteral("updates: one that was found by itself comes up by itself"), !dialog() && waitFor([&dialog] { return dialog() != nullptr; }, 5000));
+	if(dialog()) {
+		report.check(QStringLiteral("updates: without a package for this copy there is the page"), button("UpdateGo")->isHidden() && button("UpdatePage")->isDefault() &&
+			text().contains(QStringLiteral("You can get it from its page.")), text());
+		button("UpdateLater")->click();
+		closed("Later");
+	}
+
+	// What is said when there is none, only when the user asked.
+	updates->pretend(std::optional<dcpp::UpdateInfo>());
+	const auto box = [window] {
+		QString said;
+		for(auto* each: window->findChildren<QMessageBox*>()) {
+			if(each->isVisible()) {
+				said += each->text();
+				each->accept();
+			}
+		}
+		return said;
+	};
+	Q_EMIT updates->checked(QStringLiteral("no answer"), false);
+	report.check(QStringLiteral("updates: no answer is no news"), box().isEmpty() && !dialog());
+	Q_EMIT updates->checked(QStringLiteral("no answer"), true);
+	auto said = box();
+	report.check(QStringLiteral("updates: unless the user asked"), said.contains(QStringLiteral("no answer")), said);
+	Q_EMIT updates->checked(QString(), true);
+	said = box();
+	report.check(QStringLiteral("updates: and then the newest version is called that"), said.startsWith(QStringLiteral("You have the newest version of NoxDC++ (")), said);
+
+	settings->set(SettingsManager::SKIPPED_VERSION, wasSkipped);
+	window->setUrlOpener([](const QUrl& url) { QDesktopServices::openUrl(url); });
+
+	// The files: when one can't be put in its place, all of them go back.
+	const QDir place(QDir(folder).filePath(QStringLiteral("update-files")));
+	const auto write = [&place](const QString& name, const char* data) {
+		const auto path = place.filePath(name);
+		QFile file(path);
+		return QDir().mkpath(QFileInfo(path).path()) && file.open(QIODevice::WriteOnly) && file.write(data) >= 0;
+	};
+	const auto tree = [&place] {
+		QStringList all;
+		QDirIterator files(place.filePath(QStringLiteral("program")), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+		while(files.hasNext()) {
+			QFile file(files.next());
+			all << place.relativeFilePath(file.fileName()) + QLatin1Char('=') + (file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.read(20)) : QString());
+		}
+		all.sort();
+		return all;
+	};
+	const auto program = place.filePath(QStringLiteral("program")), fresh = place.filePath(QStringLiteral("fresh"));
+	bool good = write(QStringLiteral("program/a.txt"), "old a") && write(QStringLiteral("program/sub/b.txt"), "old b") && write(QStringLiteral("program/noxboot.xml"), "mine") &&
+		write(QStringLiteral("program/z"), "a file, not a folder") && write(QStringLiteral("fresh/a.txt"), "new a") && write(QStringLiteral("fresh/sub/b.txt"), "new b") &&
+		write(QStringLiteral("fresh/sub/c.txt"), "new c") && write(QStringLiteral("fresh/noxboot.xml"), "new") && write(QStringLiteral("fresh/z/d.txt"), "in the way");
+	const auto before = tree();
+	auto problem = programfiles::replace(fresh, program);
+	report.check(QStringLiteral("updates: when a file can't be replaced, all of them are what they were"), good && !problem.isEmpty() && tree() == before && QFileInfo::exists(place.filePath(QStringLiteral("fresh/a.txt"))),
+		problem + QLatin1Char(' ') + tree().join(QLatin1Char(' ')));
+	good = QFile::remove(place.filePath(QStringLiteral("fresh/z/d.txt"))) && QDir().rmdir(place.filePath(QStringLiteral("fresh/z")));
+	problem = programfiles::replace(fresh, program);
+	const QStringList after { QStringLiteral("program/a.txt=new a"), QStringLiteral("program/noxboot.xml=mine"), QStringLiteral("program/sub/b.txt=new b"), QStringLiteral("program/sub/c.txt=new c"),
+		QStringLiteral("program/z=a file, not a folder") };
+	const auto now = tree();
+	report.check(QStringLiteral("updates: the files that were replaced are kept for a while"), good && problem.isEmpty() && now.contains(QStringLiteral("program/previous-version/a.txt=old a")) &&
+		now.contains(QStringLiteral("program/previous-version/sub/b.txt=old b")), problem + QLatin1Char(' ') + now.join(QLatin1Char(' ')));
+	good = programfiles::removeLeftovers(program);
+	report.check(QStringLiteral("updates: and go then"), good && tree() == after, tree().join(QLatin1Char(' ')));
+	good = write(QStringLiteral("program/previous-version/of the user.txt"), "keep");
+	report.check(QStringLiteral("updates: a folder of the user with that name is left alone"), good && programfiles::removeLeftovers(program) && QFileInfo::exists(place.filePath(QStringLiteral("program/previous-version/of the user.txt"))) &&
+		!programfiles::replace(fresh, program).isEmpty());
+	QDir(place).removeRecursively();
 }
 
 /** The windows with a splitter: each side keeps its share of the width, however often the window is opened and however wide it is, and
@@ -8434,9 +8584,9 @@ void menusSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 
 	// Help: the pages of the help, and the links.
 	auto* help = topMenu(QStringLiteral("Help"));
-	report.check(QStringLiteral("menus: the Help menu has Help Contents (F1), What's This? (Shift+F1), Get started, Change Log, About and Links"),
+	report.check(QStringLiteral("menus: the Help menu has Help Contents (F1), What's This? (Shift+F1), Get started, Change Log, Check for updates, About and Links"),
 		help && actionTexts(help) == QStringList({ QStringLiteral("Help Contents\tF1"), QStringLiteral("What's This?\tShift+F1"), QStringLiteral("Get started"), QString(), QStringLiteral("Change Log"),
-			QStringLiteral("About NoxDC++"), QString(), QStringLiteral("Links") }), help ? actionTexts(help).join(QLatin1Char('|')) : QString());
+			QStringLiteral("Check for updates..."), QStringLiteral("About NoxDC++"), QString(), QStringLiteral("Links") }), help ? actionTexts(help).join(QLatin1Char('|')) : QString());
 	if(!help) {
 		return;
 	}
@@ -14659,6 +14809,7 @@ void hubSection(MainWindow* window, const QString& folder, const FramesSmokeOpti
 		finishedSection(window, hub, folder, report);
 		fileListSection(window, hub, folder, report);
 		splittersSection(window, report);
+		updatesSection(window, folder, report);
 	}
 	if(options.does("commands")) {
 		hubLastSection(window, hub, folder, report);

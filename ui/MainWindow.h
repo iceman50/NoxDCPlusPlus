@@ -13,10 +13,12 @@
 
 #include "HubSession.h"
 #include "ProfileImportUi.h"
+#include "Updates.h"
 #include "settings/HelpViewer.h"
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -24,6 +26,7 @@
 #include <QHash>
 #include <QList>
 #include <QMainWindow>
+#include <QPointer>
 #include <QString>
 #include <QUrl>
 #include <QVector>
@@ -68,6 +71,7 @@ class SessionLock;
 class Taskbar;
 class Tray;
 class TransferView;
+class UpdateDialog;
 
 class MainWindow : public QMainWindow {
 	Q_OBJECT
@@ -186,6 +190,14 @@ public:
 	void geoSettingsChanged();
 	/** The country database updater (for the self-test). */
 	GeoIpUpdate* geoUpdater() const { return geoUpdate.get(); }
+	/** Help > Check for updates: looks for a new version of the program now, and says so when there is none. */
+	void checkForUpdates();
+	/** From now on the program looks for one on its own, once a day while the setting is on, and removes what its last update left. */
+	void startUpdateChecks();
+	/** The updater (for the self-test). */
+	Updates* updater() const { return updates.get(); }
+	/** What main() installs when the core is stopped: the user wants the new version now. */
+	const std::optional<Updates::Plan>& pendingUpdate() const { return updatePlan; }
 	/** Whether the program downloads the country database on its own (when it is due, and when its settings change). */
 	void setGeoAutoUpdate(bool on) { geoAuto = on; }
 	/** The message cell of the status bar: the last message of the log, or what a window says (for the self-test). */
@@ -496,6 +508,14 @@ private:
 	std::unique_ptr<GeoIpUpdate> geoUpdate;
 	bool geoAuto = true;
 	void checkGeoUpdate();
+	std::unique_ptr<Updates> updates;
+	std::optional<Updates::Plan> updatePlan;
+	QPointer<UpdateDialog> updateDialog;
+	/** A new version was found while nobody could see a window say so. */
+	bool updateWaiting = false;
+	void updateChecked(const QString& error, bool asked);
+	/** `asked`: the user wants to see it. Otherwise it leaves the focus where it is: somebody may be typing. */
+	void showUpdate(bool asked);
 	Tray* tray = nullptr;
 	/** The previews of the tabs in the taskbar of Windows; null elsewhere, and with the setting off. */
 	Taskbar* taskbar = nullptr;

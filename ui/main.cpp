@@ -31,6 +31,8 @@
 #include "UserStyle.h"
 #include "settings/Icons.h"
 #include "CrashSmoke.h"
+#include "UpdateSmoke.h"
+#include "Updates.h"
 #include "FramesSmoke.h"
 #include "SettingsSmoke.h"
 
@@ -159,7 +161,10 @@ int main(int argc, char** argv) {
 	const QCommandLineOption smokePlugin(QStringLiteral("smoke-plugin"), QString(), QStringLiteral("package"));
 	const QCommandLineOption smokeImportAuto(QStringLiteral("smoke-import-auto"));
 	const QCommandLineOption smokeCrash(QStringLiteral("smoke-crash"), QString(), QStringLiteral("kind"));
-	for(const auto* option: { &smokeCrash, &smokeImportAuto, &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeFramesPart, &smokeGeoUrl, &smokePlugin, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeRtf, &smokeDrop, &smokePicture, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
+	const QCommandLineOption smokeUpdate(QStringLiteral("smoke-update"), QString(), QStringLiteral("address"));
+	const QCommandLineOption smokeUpdateKey(QStringLiteral("smoke-update-key"), QString(), QStringLiteral("key"));
+	const QCommandLineOption smokeUpdateReport(QStringLiteral("smoke-update-report"), QString(), QStringLiteral("file"));
+	for(const auto* option: { &smokeCrash, &smokeUpdate, &smokeUpdateKey, &smokeUpdateReport, &smokeImportAuto, &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeFramesPart, &smokeGeoUrl, &smokePlugin, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeRtf, &smokeDrop, &smokePicture, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
 		parser.addOption(*option);
 	}
 	parser.process(QStringList(QApplication::applicationFilePath()) + nox::platform::arguments());
@@ -177,7 +182,7 @@ int main(int argc, char** argv) {
 			std::fprintf(stderr, "noxdcpp: %s is not a link to a hub, a magnet link or the package of a plugin; ignored\n", qPrintable(argument));
 		}
 	}
-	const bool testing = parser.isSet(smokeHub) || parser.isSet(smokeSettings) || parser.isSet(smokeFrames) || parser.isSet(smokeCrash);
+	const bool testing = parser.isSet(smokeHub) || parser.isSet(smokeSettings) || parser.isSet(smokeFrames) || parser.isSet(smokeCrash) || parser.isSet(smokeUpdateReport);
 	const auto profileFolder = parser.value(config).isEmpty() ? nox::platform::defaultProfile() : parser.value(config);
 	if(!testing && nox::SingleInstance::handOver(profileFolder, links, parser.values(connectTo))) {
 		return 0;
@@ -284,6 +289,9 @@ int main(int argc, char** argv) {
 	window = new nox::MainWindow(&core);
 	// With --passive the program does not download the country database on its own either (File > GeoIP database update does).
 	window->setGeoAutoUpdate(!coreOptions.passive);
+	if(!coreOptions.passive && !testing) {
+		window->startUpdateChecks();
+	}
 	if(!testing) {
 		// (A self-test shows nothing on the desktop of whoever runs it.)
 		nox::notifications::useDesktop(window);
@@ -343,6 +351,10 @@ int main(int argc, char** argv) {
 		QTimer::singleShot(0, window, [kind = parser.value(smokeCrash)] { nox::crashSmoke(kind); });
 	}
 
+	if(parser.isSet(smokeUpdateReport)) {
+		nox::updateSmoke(window, parser.value(smokeUpdate), parser.value(smokeUpdateKey), parser.value(smokeUpdateReport));
+	}
+
 	int settingsResult = -1;
 	if(parser.isSet(smokeSettings)) {
 		settingsResult = nox::runSettingsSmoke(window, parser.value(smokeSettings));
@@ -392,6 +404,8 @@ int main(int argc, char** argv) {
 
 	// File > Import DC++ settings: this run saves everything and closes, and the program starts again to copy them.
 	const QString importFolder = window->pendingImport();
+	// The new version of the program that was downloaded.
+	const auto update = window->pendingUpdate();
 	const QString profile = core.configDir();
 
 	// The windows (and with them the hubs) go before the core does.
@@ -405,6 +419,21 @@ int main(int argc, char** argv) {
 		nox::setMessageLanguage({});   // (the new settings say which one it is)
 		if(!QProcess::startDetached(QApplication::applicationFilePath(), arguments)) {
 			const auto text = QApplication::translate("main", "NoxDC++ could not be started again. To import the settings, start it with --import \"%1\".").arg(importFolder);
+			std::fprintf(stderr, "noxdcpp: %s\n", qPrintable(text));
+			if(visible) {
+				QMessageBox::warning(nullptr, QStringLiteral("NoxDC++"), text);
+			}
+		}
+	} else if(update) {
+		QStringList arguments;
+		if(parser.isSet(config)) {
+			arguments << QStringLiteral("--config") << parser.value(config);
+		}
+		if(parser.isSet(smokeUpdateReport)) {
+			arguments << QStringLiteral("--smoke-update-report") << parser.value(smokeUpdateReport);
+		}
+		if(const auto problem = nox::Updates::install(*update, arguments); !problem.isEmpty()) {
+			const auto text = QApplication::translate("main", "NoxDC++ could not be updated: %1").arg(problem);
 			std::fprintf(stderr, "noxdcpp: %s\n", qPrintable(text));
 			if(visible) {
 				QMessageBox::warning(nullptr, QStringLiteral("NoxDC++"), text);

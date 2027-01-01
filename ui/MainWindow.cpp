@@ -59,6 +59,8 @@
 #include "theme/Appearance.h"
 #include "theme/ThemeManager.h"
 #include "TransferView.h"
+#include "ProgramFiles.h"
+#include "UpdateDialog.h"
 #include "HubWidget.h"
 #include "PmWidget.h"
 #include "PrivateChats.h"
@@ -382,6 +384,7 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	help->addAction(resIcon("GetStarted"), tr("Get started"), this, [this] { showHelpPage(QStringLiteral("IDH_GET_STARTED")); });
 	help->addSeparator();
 	help->addAction(resIcon("Changelog"), tr("Change Log"), this, [this] { showHelpPage(QStringLiteral("IDH_CHANGELOG")); });
+	help->addAction(tr("Check for updates..."), this, &MainWindow::checkForUpdates);
 	help->addAction(resIcon("DCPlusPlus"), tr("About NoxDC++"), this, &MainWindow::about);
 	help->addSeparator();
 	auto* links = help->addMenu(resIcon("Links"), tr("Links"));
@@ -398,6 +401,8 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	geoUpdate = std::make_unique<GeoIpUpdate>();
 	// A license key that was typed before keys were protected is protected now.
 	GeoIpUpdate::protectStoredKey();
+	updates = std::make_unique<Updates>();
+	connect(updates.get(), &Updates::checked, this, &MainWindow::updateChecked);
 	initStatusBar();
 
 	connect(tabs, &QTabWidget::tabCloseRequested, this, [this](int tab) { closeTab(tab); });
@@ -505,6 +510,8 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 MainWindow::~MainWindow() {
 	// The window's own destruction hides the dock, whose signal would reach a window that is half gone.
 	QObject::disconnect(transfersDock, nullptr, this, nullptr);
+	// (It uses the updater, which goes before the windows that are in this one do.)
+	delete updateDialog;
 	detachWebServer();
 	notifications::setBalloon(nullptr, nullptr);
 	useractions::setOwnListOpener(nullptr);
@@ -1727,6 +1734,84 @@ void MainWindow::updateGeo() {
 	}
 }
 
+void MainWindow::startUpdateChecks() {
+	if(QFileInfo::exists(programfiles::previous(programfiles::folder()))) {
+		dcpp::LogManager::getInstance()->message(ss(tr("NoxDC++ was updated to %1").arg(qs(dcpp::versionString))), dcpp::LogMessage::SEV_INFO, "noxdc++");
+	}
+	// Not in the first moments, which the hubs need. What an update left is removed then, too: by now it is plain that the new version runs.
+	QTimer::singleShot(60 * 1000, this, [this] {
+		if(!updates->busy() && !updates->ready()) {
+			programfiles::removeLeftovers(programfiles::folder());
+		}
+		updates->check(false);
+	});
+	auto* hourly = new QTimer(this);
+	connect(hourly, &QTimer::timeout, this, [this] {
+		if(!closing && !updateDialog) {
+			updates->check(false);
+		}
+	});
+	hourly->start(60 * 60 * 1000);
+}
+
+void MainWindow::checkForUpdates() {
+	if(updateDialog) {
+		showUpdate(true);
+	} else if(!updates->busy()) {
+		setStatusText(tr("Looking for a new version of NoxDC++..."));
+		updates->check(true);
+	}
+}
+
+void MainWindow::updateChecked(const QString& error, bool asked) {
+	if(closing) {
+		return;
+	}
+	if(const auto& found = updates->found()) {
+		const auto text = tr("NoxDC++ %1 is available").arg(qs(found->version));
+		dcpp::LogManager::getInstance()->message(ss(text), dcpp::LogMessage::SEV_INFO, "noxdc++");
+		if(asked) {
+			showUpdate(true);
+		} else {
+			// (See updateStatus: when there is somebody who sees it.)
+			updateWaiting = true;
+		}
+		return;
+	}
+	if(!asked) {
+		if(!error.isEmpty()) {
+			dcpp::LogManager::getInstance()->message(ss(tr("There was no answer to whether there is a new version: %1").arg(error)), dcpp::LogMessage::SEV_VERBOSE, "noxdc++");
+		}
+		return;
+	}
+	auto* box = new QMessageBox(error.isEmpty() ? QMessageBox::Information : QMessageBox::Warning, QStringLiteral("NoxDC++"),
+		error.isEmpty() ? tr("You have the newest version of NoxDC++ (%1).").arg(qs(dcpp::versionString)) :
+			tr("It is not known whether there is a new version of NoxDC++: %1").arg(error), QMessageBox::Ok, this);
+	box->setAttribute(Qt::WA_DeleteOnClose);
+	box->open();
+}
+
+void MainWindow::showUpdate(bool asked) {
+	updateWaiting = false;
+	if(!updateDialog) {
+		updateDialog = new UpdateDialog(*updates, this);
+		connect(updateDialog, &UpdateDialog::openPage, this, [this](const QString& address) { urlOpener(QUrl(address)); });
+		connect(updateDialog, &UpdateDialog::install, this, [this] {
+			// main() does it once this run has saved everything and closed. (The user can still say no to the question whether to exit.)
+			updatePlan = updates->take();
+			if(!close()) {
+				updates->giveBack(std::exchange(updatePlan, std::nullopt));
+			}
+		});
+	}
+	updateDialog->setAttribute(Qt::WA_ShowWithoutActivating, !asked);
+	updateDialog->show();
+	if(asked) {
+		updateDialog->raise();
+		updateDialog->activateWindow();
+	}
+}
+
 void MainWindow::geoSettingsChanged() {
 	geoUpdate->stop();
 	if(geoAuto) {
@@ -1775,6 +1860,9 @@ void MainWindow::updateStatus() {
 
 	checkIdle();
 	updatePrivateSend();
+	if(updateWaiting && !locked && isVisible() && !isMinimized() && !QApplication::activeModalWidget()) {
+		showUpdate(false);
+	}
 	if(geoUpdate && geoUpdate->poll()) {
 		refreshGeo();
 	}

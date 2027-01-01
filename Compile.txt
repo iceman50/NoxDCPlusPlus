@@ -138,7 +138,21 @@ Linux, both from the same sources and with the same script, build.py.
     <https://www.sqlite.org/download.html> and verify the archive hash published there.
 
 
-7.  Other information
+7.  Releases
+
+    The program looks for a new version once a day, in the file version.xml of the release
+    that is the latest one on GitHub. When the packages of a release are made,
+
+        python scripts/make-version-file.py 0.1.1200 --notes whats-new.txt
+
+    writes that file into their folder (dist/0.1.1200). Put it into the release together with
+    them; the tag has to be NoxDCPlusPlus-0.1.1200. It has the size and the SHA-256 of each
+    package and is signed, so it is made with the key of the releases, which is not in the
+    sources. The program takes no file with another signature. A program of your own needs a
+    key and an address of its own: see dcpp/core/update/UpdateInfo.cpp.
+
+
+8.  Other information
 
     a. Crashes
 

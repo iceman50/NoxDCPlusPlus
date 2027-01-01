@@ -5,12 +5,14 @@ crash; and what several of them need: the parts of a test that run at the same t
 import concurrent.futures
 import contextlib
 import hashlib
+import http.server
 import io
 import os
 import re
 import shutil
 import signal
 import socket
+import ssl
 import struct
 import subprocess
 import sys
@@ -414,12 +416,62 @@ def free_port():
         return probe.getsockname()[1]
 
 
+def openssl():
+    """The program openssl, which comes with Git on Windows. None without it."""
+    found = shutil.which("openssl")
+    git = shutil.which("git") if WINDOWS and not found else None
+    place = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(git))), "mingw64", "bin", "openssl.exe") if git else ""
+    return found or (place if os.path.isfile(place) else None)
+
+
+def https_server(folder, files):
+    """A server on this computer that has these files: their bytes, or where they are, by their path ("/name"). Returns it with the file of the
+    certificate that a program has to trust for it (SSL_CERT_FILE), which is made for it in the folder."""
+    def command(*args):
+        subprocess.run([openssl(), *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    ca, ca_key = os.path.join(folder, "ca.pem"), os.path.join(folder, "ca.key")
+    command("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=Nox test CA",
+            "-addext", "basicConstraints=critical,CA:TRUE", "-keyout", ca_key, "-out", ca)
+    key, request, cert, extension = [os.path.join(folder, "server" + suffix) for suffix in (".key", ".csr", ".pem", ".ext")]
+    command("req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost", "-keyout", key, "-out", request)
+    with open(extension, "w") as out:
+        out.write("subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n")
+    command("x509", "-req", "-in", request, "-CA", ca, "-CAkey", ca_key, "-CAcreateserial", "-days", "1", "-extfile", extension, "-out", cert)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = files.get(self.path.split("?")[0])
+            size = 0 if body is None else len(body) if isinstance(body, bytes) else os.path.getsize(body)
+            self.send_response(404 if body is None else 200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(size))
+            self.end_headers()
+            with contextlib.suppress(OSError):   # (The other side may have heard enough.)
+                if isinstance(body, bytes):
+                    self.wfile.write(body)
+                elif body:
+                    with open(body, "rb") as source:
+                        shutil.copyfileobj(source, self.wfile, 1 << 20)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, ca
+
+
 def profile(folder, nick, settings="", more=""):
-    """Writes the settings file of a new profile. Without the countries of the users, unless the settings say so: their database would be downloaded."""
+    """Writes the settings file of a new profile. Without the countries of the users, unless the settings say so: their database would be downloaded.
+    And it does not look for new versions of the program."""
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "NoxDCPlusPlus.xml"), "w", encoding="utf-8") as out:
         out.write('<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n<NoxDCPlusPlus><Settings><Nick type="string">%s</Nick>'
-                  '<ConfigVersion type="string">0.1.1</ConfigVersion>%s<GetUserCountry type="int">0</GetUserCountry></Settings>%s</NoxDCPlusPlus>\n' % (nick, settings, more))
+                  '<ConfigVersion type="string">0.1.1</ConfigVersion>%s<GetUserCountry type="int">0</GetUserCountry><CheckNewVersion type="int">0</CheckNewVersion></Settings>%s</NoxDCPlusPlus>\n' % (nick, settings, more))
 
 
 def active():

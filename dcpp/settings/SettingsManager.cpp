@@ -104,7 +104,7 @@ const string SettingsManager::settingTags[] =
 	"SoundMainChat", "SoundPM", "SoundPMWindow", "SoundFinishedDL", "SoundFinishedFL", "LastSharedFolder",
 	"SharingSkiplistExtensions", "SharingSkiplistRegEx", "SharingSkiplistPaths", "WhitelistOpenURIs",
 	"ACFrameOrder", "ACFrameWidths", "MaxMindAccountID", "MaxMindLicenseKey", "GeoIPDownloadURL",
-	"NmdcEncoding", "LockPassword", "LastDownloadToFolder", "IgnoredUsersListText",
+	"NmdcEncoding", "LockPassword", "LastDownloadToFolder", "IgnoredUsersListText", "SkippedVersion",
 	"SENTRY",
 	// Ints
 	"IncomingConnections", "IncomingConnections6", "OutgoingConnections", "InPort", "InPort6", 
@@ -188,10 +188,11 @@ const string SettingsManager::settingTags[] =
 	"SkipCloneSources",
 	"WebServerEnabled",
 	"ThemedFileDialogs",
-	"ToolbarExperimentalAdded", "IgnoredUsersBlockConnections", "AnimateChatPictures",
+	"ToolbarExperimentalAdded", "IgnoredUsersBlockConnections", "AnimateChatPictures", "CheckNewVersion",
 	"SENTRY",
 	// Int64
 	"TotalUpload", "TotalDownload", "SharingSkiplistMinSize", "SharingSkiplistMaxSize", "GeoIPLastSuccess", "GeoIPLastAttempt",
+	"LastVersionCheck",
 	"SENTRY",
 	// Floats
 	"BBSFramePanedPos", "BBSFrameContentPanedPos", "FileListPanedPos", "HubPanedPos", "QueuePanedPos", "SearchPanedPos",
@@ -353,6 +354,7 @@ SettingsManager::SettingsManager() {
 	setDefault(TOOLBAR_EXPERIMENTAL_ADDED, false);
 	setDefault(IGNORED_USERS_BLOCK_CONNECTIONS, false);
 	setDefault(ANIMATE_CHAT_PICTURES, true);
+	setDefault(CHECK_NEW_VERSION, true);
 	setDefault(IGNORED_USERS_LIST_TEXT, "File and filelist transfers are disabled for you");
 	setDefault(ENABLE_RTF_TEMP_SHARES, true);
 	setDefault(RTF_DROPPED_IMAGES_INLINE, true);
