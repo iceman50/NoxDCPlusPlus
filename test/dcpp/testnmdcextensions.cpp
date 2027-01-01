@@ -262,6 +262,7 @@ public:
 	static string freePort() {
 		Socket socket(Socket::TYPE_TCP);
 		socket.setLocalIp4("127.0.0.1");
+		socket.setV4only(true);
 		return socket.listen("0");
 	}
 

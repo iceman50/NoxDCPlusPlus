@@ -1640,6 +1640,7 @@ string receiveFrom(Socket& socket, const string& needle) {
 struct ConnectedHub {
 	ConnectedHub() : server(Socket::TYPE_TCP), accepted(Socket::TYPE_TCP) {
 		server.setLocalIp4("127.0.0.1");
+		server.setV4only(true);
 		const auto port = server.listen("0");
 		url = "dchub://127.0.0.1:" + port;
 		client = ClientManager::getInstance()->getClient(url);
@@ -1702,6 +1703,7 @@ struct ConnectionsScope {
 struct PeerSide {
 	PeerSide() : server(Socket::TYPE_TCP) {
 		server.setLocalIp4("127.0.0.1");
+		server.setV4only(true);
 		port = server.listen("0");
 	}
 	PeerSide(const PeerSide&) = delete;

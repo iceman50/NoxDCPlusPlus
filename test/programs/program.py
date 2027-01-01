@@ -467,16 +467,20 @@ def https_server(folder, files):
 
 def profile(folder, nick, settings="", more=""):
     """Writes the settings file of a new profile. Without the countries of the users, unless the settings say so: their database would be downloaded.
-    And it does not look for new versions of the program."""
+    And it does not look for new versions of the program. Its ports are never open beyond this computer: Windows Firewall would ask whoever works at
+    it about each copy of the program, and want an administrator for the answer."""
     os.makedirs(folder, exist_ok=True)
+    for name, kind, value in (("AutoDetectIncomingConnection", "int", "0"), ("IncomingConnections", "int", "2"),
+                              ("BindAddress", "string", "127.0.0.1"), ("BindAddress6", "string", "::1")):
+        if "<%s " % name not in settings:
+            settings += '<%s type="%s">%s</%s>' % (name, kind, value, name)
     with open(os.path.join(folder, "NoxDCPlusPlus.xml"), "w", encoding="utf-8") as out:
         out.write('<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n<NoxDCPlusPlus><Settings><Nick type="string">%s</Nick>'
                   '<ConfigVersion type="string">0.1.1</ConfigVersion>%s<GetUserCountry type="int">0</GetUserCountry><CheckNewVersion type="int">0</CheckNewVersion></Settings>%s</NoxDCPlusPlus>\n' % (nick, settings, more))
 
 
 def active():
-    """The settings of a client that others connect to. Its ports are open to this computer only: otherwise Windows Firewall would ask the
-    user about a program that is a test."""
+    """The settings of a client that others connect to, from this computer only (see profile())."""
     return ('<AutoDetectIncomingConnection type="int">0</AutoDetectIncomingConnection><IncomingConnections type="int">0</IncomingConnections>'
             '<BindAddress type="string">127.0.0.1</BindAddress><BindAddress6 type="string">::1</BindAddress6>'
             '<InPort type="int">%d</InPort><UDPPort type="int">%d</UDPPort><TLSPort type="int">%d</TLSPort>' % (free_port(), free_port(), free_port()))
