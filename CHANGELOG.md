@@ -5,7 +5,7 @@ changed from June to December 2026. This file lists the major features; the hist
 
 [Win32] and [Linux] mark what only one of the systems has. Everything else is for both.
 
-## 0.1 (12-12-2026)
+## 0.1 (01-01-2027)
 
 ### Interface
 
