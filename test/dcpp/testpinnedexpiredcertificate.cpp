@@ -12,6 +12,7 @@
 
 #include <dcpp/connection/socket/SSLSocket.h>
 #include <dcpp/core/crypto/CryptoManager.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/core/timer/TimerManager.h>
 #include <dcpp/events/LogManager.h>
 #include <dcpp/hub/ClientManager.h>
@@ -125,15 +126,15 @@ protected:
 		std::filesystem::create_directories(base);
 		Util::PathsMap paths;
 		for(int path = 0; path < Util::PATH_LAST; ++path)
-			paths[static_cast<Util::Paths>(path)] = base.u8string() + PATH_SEPARATOR;
+			paths[static_cast<Util::Paths>(path)] = fromFsPath(base) + PATH_SEPARATOR;
 		Util::initialize(paths);
 		SettingsManager::newInstance();
 		LogManager::newInstance();
 		TimerManager::newInstance();
 		ClientManager::newInstance();
 		CryptoManager::newInstance();
-		SettingsManager::getInstance()->set(SettingsManager::TLS_CERTIFICATE_FILE, (base / "local.crt").u8string());
-		SettingsManager::getInstance()->set(SettingsManager::TLS_PRIVATE_KEY_FILE, (base / "local.key").u8string());
+		SettingsManager::getInstance()->set(SettingsManager::TLS_CERTIFICATE_FILE, fromFsPath(base / "local.crt"));
+		SettingsManager::getInstance()->set(SettingsManager::TLS_PRIVATE_KEY_FILE, fromFsPath(base / "local.key"));
 		CryptoManager::getInstance()->loadCertificates();
 		ASSERT_TRUE(CryptoManager::getInstance()->TLSOk());
 	}

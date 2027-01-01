@@ -4,6 +4,7 @@
 
 #include <dcpp/core/io/compress/PackageCache.h>
 #include <dcpp/core/io/File.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/util/Util.h>
 
 #include <chrono>
@@ -59,7 +60,7 @@ string packageFolder(const string& contents) {
 
 bool exists(const string& path) {
 	std::error_code ignored;
-	return fs::exists(fs::u8path(path), ignored);
+	return fs::exists(toFsPath(path), ignored);
 }
 
 const PackageCache::Limits roomy { 64, 1024 * 1024, 16 * 1024 * 1024 };
@@ -77,7 +78,7 @@ protected:
 		}
 		root = Util::getTempPath() + "dcpp-test-package-cache-" + std::to_string(reinterpret_cast<uintptr_t>(this)) + PATH_SEPARATOR_STR;
 		std::error_code ignored;
-		fs::remove_all(fs::u8path(root), ignored);
+		fs::remove_all(toFsPath(root), ignored);
 		auto paths = originalPaths;
 		paths[Util::PATH_USER_LOCAL] = root + "local" PATH_SEPARATOR_STR;
 		Util::initialize(paths);
@@ -86,7 +87,7 @@ protected:
 	void TearDown() override {
 		Util::initialize(originalPaths);
 		std::error_code ignored;
-		fs::remove_all(fs::u8path(root), ignored);
+		fs::remove_all(toFsPath(root), ignored);
 	}
 };
 
@@ -123,9 +124,9 @@ TEST_F(testpackagecache, a_changed_package_is_extracted_again_and_replaces_its_o
 	EXPECT_FALSE(exists(packageFolder(first)));
 
 	// The same size, written later.
-	const auto written = fs::last_write_time(fs::u8path(package));
+	const auto written = fs::last_write_time(toFsPath(package));
 	writeZip(package, { { "info.xml", "third, longer!" } });
-	fs::last_write_time(fs::u8path(package), written + std::chrono::seconds(2));
+	fs::last_write_time(toFsPath(package), written + std::chrono::seconds(2));
 	const auto third = PackageCache::extract(package, kind, roomy);
 	EXPECT_NE(second, third);
 	EXPECT_EQ("third, longer!", read(third + "info.xml"));
@@ -136,7 +137,7 @@ TEST_F(testpackagecache, a_package_named_by_relative_and_absolute_paths_is_extra
 {
 	const string relative = "test/dcpp/data/out/package-cache-relative.zip";
 	writeZip(relative, { { "info.xml", "relative" } });
-	const auto absolute = fs::absolute(fs::u8path(relative)).u8string();
+	const auto absolute = fromFsPath(fs::absolute(toFsPath(relative)));
 
 	const auto contents = PackageCache::extract(relative, kind, roomy);
 	EXPECT_EQ(contents, PackageCache::extract(absolute, kind, roomy));
@@ -158,8 +159,8 @@ TEST_F(testpackagecache, limits_also_apply_to_a_package_extracted_before)
 	const auto large = root + "packs" PATH_SEPARATOR_STR "Large.zip";
 	writeZip(large, { { "info.xml", string(100, 'x') } });
 	EXPECT_THROW(PackageCache::extract(large, kind, { 64, 10, 1024 }), Exception);
-	for(const auto& entry: fs::directory_iterator(fs::u8path(PackageCache::getDirectory(kind)))) {
-		EXPECT_EQ(string::npos, entry.path().filename().u8string().find("Large")) << entry.path().u8string();
+	for(const auto& entry: fs::directory_iterator(toFsPath(PackageCache::getDirectory(kind)))) {
+		EXPECT_EQ(string::npos, fromFsPath(entry.path().filename()).find("Large")) << fromFsPath(entry.path());
 	}
 }
 
@@ -184,7 +185,7 @@ TEST_F(testpackagecache, what_is_not_a_package_is_refused_and_not_kept)
 	EXPECT_THROW(PackageCache::extract(package, kind, roomy), Exception);
 	EXPECT_THROW(PackageCache::extract(root + "packs" PATH_SEPARATOR_STR "Missing.zip", kind, roomy), Exception);
 	std::error_code ignored;
-	EXPECT_TRUE(fs::is_empty(fs::u8path(PackageCache::getDirectory(kind)), ignored) || !exists(PackageCache::getDirectory(kind)));
+	EXPECT_TRUE(fs::is_empty(toFsPath(PackageCache::getDirectory(kind)), ignored) || !exists(PackageCache::getDirectory(kind)));
 }
 
 TEST_F(testpackagecache, cleaning_removes_copies_of_packages_that_are_gone_or_changed)

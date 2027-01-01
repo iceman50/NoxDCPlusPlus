@@ -72,8 +72,6 @@ const string AdcHub::HBRI_SUPPORT("ADHBRI");
 const string AdcHub::RTF0_SUPPORT("ADRTF0");
 const string AdcHub::BBS0_SUPPORT("ADBBS0");
 
-const vector<StringList> AdcHub::searchExts;
-
 namespace {
 
 string bbsNotNegotiatedError() {
@@ -1229,11 +1227,7 @@ void AdcHub::sendUserCmd(const UserCommand& command, const ParamMap& params) {
 }
 
 const vector<StringList>& AdcHub::getSearchExts() {
-	if(!searchExts.empty())
-		return searchExts;
-
-	// the list is always immutable except for this function where it is initially being filled.
-	const_cast<vector<StringList>&>(searchExts) = {
+	static const vector<StringList> searchExts = {
 		// these extensions *must* be sorted alphabetically!
 		{ "ape", "flac", "m4a", "mid", "mp3", "mpc", "ogg", "ra", "wav", "wma" },
 		{ "7z", "ace", "arj", "bz2", "gz", "lha", "lzh", "rar", "tar", "z", "zip" },

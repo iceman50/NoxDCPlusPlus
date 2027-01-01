@@ -28,6 +28,7 @@
 #include <dcpp/core/classes/Exception.h>
 #include <dcpp/core/io/File.h>
 #include <dcpp/core/io/compress/Archive.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/core/io/xml/SimpleXML.h>
 #include <dcpp/util/Util.h>
 
@@ -375,18 +376,18 @@ void PluginPackage::writeFiles(const PluginPackageInfo& info, const string& fold
 	if(!info.contents) throw Exception("The package was not read");
 	namespace fs = std::filesystem;
 	try {
-		const auto base = fs::u8path(folder);
+		const auto base = toFsPath(folder);
 		for(const auto& entry: info.contents->files) {
 			const auto relative = entry.first == info.binary ? Util::getFileName(info.binary, '/') : entry.first;
-			const auto file = base / fs::u8path(relative);
+			const auto file = base / toFsPath(relative);
 			fs::create_directories(file.parent_path());
 			// A file that is there with the same bytes stays: a library of an earlier try may still be loaded.
-			if(File::getSize(file.u8string()) == static_cast<int64_t>(entry.second.size())) {
+			if(File::getSize(fromFsPath(file)) == static_cast<int64_t>(entry.second.size())) {
 				bool same = false;
-				try { same = File(file.u8string(), File::READ, File::OPEN).read() == entry.second; } catch(const Exception&) { }
+				try { same = File(fromFsPath(file), File::READ, File::OPEN).read() == entry.second; } catch(const Exception&) { }
 				if(same) continue;
 			}
-			File output(file.u8string(), File::WRITE, File::CREATE | File::TRUNCATE);
+			File output(fromFsPath(file), File::WRITE, File::CREATE | File::TRUNCATE);
 			output.write(entry.second);
 			output.close();
 		}

@@ -21,6 +21,7 @@
 #include <dcpp/core/classes/Exception.h>
 #include <dcpp/core/crypto/SecureRandom.h>
 #include <dcpp/core/io/File.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/util/Util.h>
 
 #include <filesystem>
@@ -29,10 +30,6 @@ namespace dcpp {
 namespace web {
 
 namespace {
-
-std::filesystem::path toPath(const std::string& utf8) {
-	return std::filesystem::u8path(utf8);
-}
 
 std::string randomId() {
 	char buf[16];
@@ -59,7 +56,7 @@ std::string TempFileService::getFolder() {
 
 void TempFileService::start() {
 	std::error_code ec;
-	std::filesystem::remove_all(toPath(getFolder()), ec);
+	std::filesystem::remove_all(toFsPath(getFolder()), ec);
 
 	std::lock_guard<std::mutex> l(mutex);
 	running = true;
@@ -81,12 +78,12 @@ void TempFileService::stop() {
 	}
 
 	std::error_code ec;
-	std::filesystem::remove(toPath(getFolder()), ec);
+	std::filesystem::remove(toFsPath(getFolder()), ec);
 }
 
 void TempFileService::removeItem(const Item& item) noexcept {
 	std::error_code ec;
-	std::filesystem::remove_all(toPath(item.folder), ec);
+	std::filesystem::remove_all(toFsPath(item.folder), ec);
 }
 
 std::string TempFileService::add(const std::string& name, const std::string& content) {
@@ -117,7 +114,7 @@ std::string TempFileService::add(const std::string& name, const std::string& con
 	}
 
 	std::error_code ec;
-	std::filesystem::create_directories(toPath(item.folder), ec);
+	std::filesystem::create_directories(toFsPath(item.folder), ec);
 	if(ec) {
 		throw Exception("Failed to create the folder of the file: " + ec.message());
 	}

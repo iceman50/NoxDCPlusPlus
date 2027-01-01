@@ -14,6 +14,7 @@
 #include <dcpp/core/io/stream/FilteredFile.h>
 #include <dcpp/core/io/xml/SimpleXML.h>
 #include <dcpp/core/io/compress/ZstdUtils.h>
+#include <dcpp/core/io/FsPath.h>
 #include <sqlite3.h>
 #include <filesystem>
 
@@ -42,7 +43,7 @@ public:
 
 string sourceStamp(const string& source) {
 	std::error_code ec;
-	const auto path = std::filesystem::u8path(source);
+	const auto path = toFsPath(source);
 	const auto size = std::filesystem::file_size(path, ec);
 	if(ec) throw Exception("Unable to stat file list");
 	const auto time = std::filesystem::last_write_time(path, ec);
@@ -92,7 +93,7 @@ void FilelistCache::publish(const string& path) {
 	string openPath = temporaryPath;
 	File::deleteFile(path);
 	std::error_code ec;
-	std::filesystem::rename(std::filesystem::u8path(temporaryPath), std::filesystem::u8path(path), ec);
+	std::filesystem::rename(toFsPath(temporaryPath), toFsPath(path), ec);
 	if(!ec) { openPath = path; temporaryPath.clear(); }
 	if(sqlite3_open_v2(openPath.c_str(), &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nullptr) != SQLITE_OK)
 		throw Exception("Unable to reopen file list cache");

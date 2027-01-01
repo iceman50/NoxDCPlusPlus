@@ -26,6 +26,7 @@
 #include <dcpp/events/LogManager.h>
 #include <dcpp/core/io/File.h>
 #include <dcpp/connection/socket/SSLSocket.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/plugins/PluginManager.h>
 #include <dcpp/private_chat/PrivateChatManager.h>
 #include <dcpp/message/ChatMessage.h>
@@ -156,7 +157,7 @@ protected:
 		Util::PathsMap paths;
 		for(auto key : { Util::PATH_USER_CONFIG, Util::PATH_USER_LOCAL, Util::PATH_GLOBAL_CONFIG, Util::PATH_RESOURCES, Util::PATH_LOCALE,
 				Util::PATH_DOWNLOADS, Util::PATH_FILE_LISTS, Util::PATH_HUB_LISTS })
-			paths[key] = base.u8string() + PATH_SEPARATOR;
+			paths[key] = fromFsPath(base) + PATH_SEPARATOR;
 		Util::initialize(paths);
 		SettingsManager::newInstance();
 		LogManager::newInstance();
@@ -187,15 +188,15 @@ protected:
 		settings->set(SettingsManager::ENABLE_CCPM, true);
 		settings->set(SettingsManager::POPUP_PMS, true);
 		settings->set(SettingsManager::ALLOW_UNTRUSTED_CLIENTS, true);
-		settings->set(SettingsManager::TLS_CERTIFICATE_FILE, (base / "local.crt").u8string());
-		settings->set(SettingsManager::TLS_PRIVATE_KEY_FILE, (base / "local.key").u8string());
+		settings->set(SettingsManager::TLS_CERTIFICATE_FILE, fromFsPath(base / "local.crt"));
+		settings->set(SettingsManager::TLS_PRIVATE_KEY_FILE, fromFsPath(base / "local.key"));
 		CryptoManager::getInstance()->loadCertificates();
 		ASSERT_TRUE(CryptoManager::getInstance()->TLSOk());
 
 		// Give the synthetic peer a different real key pair. The application is
 		// the TLS server; only the remote client's context gets this certificate.
-		settings->set(SettingsManager::TLS_CERTIFICATE_FILE, (base / "peer.crt").u8string());
-		settings->set(SettingsManager::TLS_PRIVATE_KEY_FILE, (base / "peer.key").u8string());
+		settings->set(SettingsManager::TLS_CERTIFICATE_FILE, fromFsPath(base / "peer.crt"));
+		settings->set(SettingsManager::TLS_PRIVATE_KEY_FILE, fromFsPath(base / "peer.key"));
 		CryptoManager::getInstance()->generateCertificate();
 		auto context = CryptoManager::getInstance()->getSSLContext(CryptoManager::SSL_CLIENT);
 		ASSERT_EQ(1, SSL_CTX_use_certificate_file(context, (base / "peer.crt").string().c_str(), SSL_FILETYPE_PEM));
@@ -208,7 +209,7 @@ protected:
 		uint8_t cid[CID::SIZE] {};
 		cid[0] = 123;
 		peer = HintedUser(ClientManager::getInstance()->getUser(CID(cid)), "adcs://private-test.invalid:411");
-		source = (base / "source.txt").u8string();
+		source = fromFsPath(base / "source.txt");
 		File(source, File::WRITE, File::CREATE | File::TRUNCATE).write("private transfer integration bytes");
 	}
 
@@ -693,8 +694,8 @@ TEST_P(PrivateTransferTest, receiver_requires_consent_and_publishes_only_verifie
 	EXPECT_FALSE(std::filesystem::exists(base / "PrivateSend"));
 	const auto downloads = base / "downloads";
 	std::filesystem::create_directory(downloads);
-	SettingsManager::getInstance()->set(SettingsManager::DOWNLOAD_DIRECTORY, downloads.u8string());
-	const auto target = GetParam().second ? (base / "chosen name.txt").u8string() : (downloads / m.name).u8string();
+	SettingsManager::getInstance()->set(SettingsManager::DOWNLOAD_DIRECTORY, fromFsPath(downloads));
+	const auto target = GetParam().second ? fromFsPath(base / "chosen name.txt") : fromFsPath(downloads / m.name);
 	manager->accept(m.id, GetParam().second ? target : std::string());
 	EXPECT_EQ(target, state(m.id).destinationPath);
 	EXPECT_TRUE(state(m.id).savedPath.empty());

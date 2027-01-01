@@ -34,6 +34,7 @@
 #include <dcpp/connection/http/HttpManager.h>
 #include <dcpp/connection/socket/BufferedSocket.h>
 #include <dcpp/connectivity/ConnectivityManager.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/favorites/FavoriteManager.h>
 #include <dcpp/hash/HashManager.h>
 #include <dcpp/plugins/PluginManager.h>
@@ -89,7 +90,7 @@ protected:
 		std::filesystem::create_directories(base);
 		Util::PathsMap paths;
 		for(int path = 0; path < Util::PATH_LAST; ++path) {
-			paths[static_cast<Util::Paths>(path)] = base.u8string() + PATH_SEPARATOR;
+			paths[static_cast<Util::Paths>(path)] = fromFsPath(base) + PATH_SEPARATOR;
 		}
 		Util::initialize(paths);
 		SettingsManager::newInstance();
@@ -100,13 +101,13 @@ protected:
 		HashManager::newInstance();
 		HashManager::getInstance()->startup([](float) { });
 		CryptoManager::newInstance();
-		SettingsManager::getInstance()->set(SettingsManager::TLS_CERTIFICATE_FILE, (base / "local.crt").u8string());
-		SettingsManager::getInstance()->set(SettingsManager::TLS_PRIVATE_KEY_FILE, (base / "local.key").u8string());
+		SettingsManager::getInstance()->set(SettingsManager::TLS_CERTIFICATE_FILE, fromFsPath(base / "local.crt"));
+		SettingsManager::getInstance()->set(SettingsManager::TLS_PRIVATE_KEY_FILE, fromFsPath(base / "local.key"));
 		CryptoManager::getInstance()->loadCertificates();
 		ASSERT_TRUE(CryptoManager::getInstance()->TLSOk());
 
 		WebServerManager::newInstance();
-		manager().setConfigDir((base / "config").u8string());
+		manager().setConfigDir(fromFsPath(base / "config"));
 		registerModules(manager());
 		addUser("admin", "secret-password", { "admin" });
 	}
@@ -495,7 +496,7 @@ TEST_F(webapi, passwords_and_tokens_are_not_stored_in_the_clear) {
 	manager().stop();
 	WebServerManager::deleteInstance();
 	WebServerManager::newInstance();
-	manager().setConfigDir((base / "config").u8string());
+	manager().setConfigDir(fromFsPath(base / "config"));
 	registerModules(manager());
 	manager().load();
 	ASSERT_TRUE(manager().getUserManager().getUser("admin"));
@@ -955,7 +956,7 @@ TEST_F(webapi, web_ui_files_are_served_safely) {
 	}
 	std::ofstream(root / "static" / "big.bin", std::ios::binary) << big;
 	std::ofstream(base / "secret.txt", std::ios::binary) << "outside";
-	manager().setResourcePath(root.u8string());
+	manager().setResourcePath(fromFsPath(root));
 	startServer();
 
 	WebClient c;
@@ -1025,7 +1026,7 @@ TEST_F(webapi, web_ui_files_are_served_safely) {
 }
 
 TEST_F(webapi, missing_web_ui_is_explained) {
-	manager().setResourcePath((base / "nothing-here").u8string());
+	manager().setResourcePath(fromFsPath(base / "nothing-here"));
 	startServer();
 	WebClient c;
 	ASSERT_TRUE(c.open(port, false));
@@ -1892,14 +1893,14 @@ TEST_F(webhubs, private_chats_start_with_a_message_and_can_be_opened_and_closed)
 	auto created = s.event("private_chat_created");
 	ASSERT_FALSE(created.is_null());
 	const string cid = created["data"]["id"];
-	EXPECT_EQ(cid, created["data"]["user"]["cid"]);
+	EXPECT_EQ(cid, created["data"]["user"]["cid"].get<string>());
 	EXPECT_EQ("alice", created["data"]["user"]["nicks"]);
 	EXPECT_EQ("dchub://127.0.0.1:1", created["data"]["user"]["hub_url"]);
 	EXPECT_EQ("disconnected", created["data"]["ccpm_state"]["id"]);
 
 	auto msg = s.event("private_chat_message");
 	ASSERT_FALSE(msg.is_null());
-	EXPECT_EQ(cid, msg["id"]);
+	EXPECT_EQ(cid, msg["id"].get<string>());
 	EXPECT_EQ("psst http://example.com/", msg["data"]["text"]);
 	EXPECT_EQ("alice", msg["data"]["from"]["nick"]);
 	EXPECT_EQ("alice", msg["data"]["reply_to"]["nick"]);
@@ -1910,7 +1911,7 @@ TEST_F(webhubs, private_chats_start_with_a_message_and_can_be_opened_and_closed)
 	const string path = "private_chat/" + cid;
 	auto list = s.call("GET", "private_chat");
 	ASSERT_EQ(1u, list["data"].size());
-	EXPECT_EQ(cid, list["data"][0]["id"]);
+	EXPECT_EQ(cid, list["data"][0]["id"].get<string>());
 	EXPECT_EQ(200, s.call("GET", path)["code"]);
 	EXPECT_EQ(404, s.call("GET", "private_chat/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")["code"]);
 
@@ -1940,7 +1941,7 @@ TEST_F(webhubs, private_chats_start_with_a_message_and_can_be_opened_and_closed)
 	client->emulateCommand("$Quit alice");
 	auto updated = s.event("private_chat_updated");
 	ASSERT_FALSE(updated.is_null());
-	EXPECT_EQ(cid, updated["id"]);
+	EXPECT_EQ(cid, updated["id"].get<string>());
 	EXPECT_TRUE(updated["data"].contains("user") || updated["data"].contains("message_counts"));
 
 	// A viewer can read the chat but not close it.
@@ -1954,7 +1955,7 @@ TEST_F(webhubs, private_chats_start_with_a_message_and_can_be_opened_and_closed)
 	EXPECT_EQ(204, s.call("DELETE", path)["code"]);
 	auto removed = s.event("private_chat_removed");
 	ASSERT_FALSE(removed.is_null());
-	EXPECT_EQ(cid, removed["data"]["id"]);
+	EXPECT_EQ(cid, removed["data"]["id"].get<string>());
 	EXPECT_EQ(404, s.call("GET", path)["code"]);
 	ClientManager::getInstance()->putClient(client);
 }
@@ -2132,11 +2133,11 @@ TEST_F(webhubs, private_chats_go_with_the_windows_of_the_client) {
 	manager().privateChatWindowOpened(HintedUser(alice, "dchub://127.0.0.1:1"));
 	auto created = s.event("private_chat_created");
 	ASSERT_FALSE(created.is_null());
-	EXPECT_EQ(aliceCid, created["data"]["id"]);
+	EXPECT_EQ(aliceCid, created["data"]["id"].get<string>());
 	manager().privateChatWindowClosed(alice);
 	auto removed = s.event("private_chat_removed");
 	ASSERT_FALSE(removed.is_null());
-	EXPECT_EQ(aliceCid, removed["data"]["id"]);
+	EXPECT_EQ(aliceCid, removed["data"]["id"].get<string>());
 	EXPECT_EQ(404, s.call("GET", path)["code"]);
 
 	// A message over a direct connection comes to the chat.
@@ -2146,7 +2147,7 @@ TEST_F(webhubs, private_chats_go_with_the_windows_of_the_client) {
 		false, 0, false, "me"), HintedUser(alice, "dchub://127.0.0.1:1"));
 	auto message = s.event("private_chat_message");
 	ASSERT_FALSE(message.is_null());
-	EXPECT_EQ(aliceCid, message["id"]);
+	EXPECT_EQ(aliceCid, message["id"].get<string>());
 	EXPECT_EQ("direct hello", message["data"]["text"]);
 	EXPECT_EQ("alice", message["data"]["from"]["nick"]);
 
@@ -2187,14 +2188,14 @@ TEST_F(webhubs, connectivity_status_and_the_users_module) {
 	ASSERT_FALSE(connected.is_null());
 	ASSERT_EQ("[DE]alice", connected["data"]["user"]["nicks"]);
 	const string cid = connected["data"]["user"]["cid"];
-	EXPECT_EQ(cid, connected["data"]["user"]["id"]);
+	EXPECT_EQ(cid, connected["data"]["user"]["id"].get<string>());
 	auto second = s.event("user_connected");
 	ASSERT_FALSE(second.is_null());
 	EXPECT_EQ("bob", second["data"]["user"]["nicks"]);
 
 	auto user = s.call("GET", "users/" + cid);
 	ASSERT_EQ(200, user["code"]);
-	EXPECT_EQ(cid, user["data"]["cid"]);
+	EXPECT_EQ(cid, user["data"]["cid"].get<string>());
 	EXPECT_EQ(404, s.call("GET", "users/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")["code"]);
 
 	// Nicks match from the start first; a leading tag can be skipped.
@@ -2214,7 +2215,7 @@ TEST_F(webhubs, connectivity_status_and_the_users_module) {
 
 	auto hinted = s.call("POST", "users/search_hinted_user", { { "user", { { "cid", cid }, { "hub_url", "dchub://127.0.0.1:1" } } } });
 	ASSERT_EQ(200, hinted["code"]);
-	EXPECT_EQ(cid, hinted["data"]["cid"]);
+	EXPECT_EQ(cid, hinted["data"]["cid"].get<string>());
 	EXPECT_EQ("dchub://127.0.0.1:1", hinted["data"]["hub_url"]);
 	EXPECT_EQ(404, s.call("POST", "users/search_hinted_user", { { "user", { { "cid", "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB" } } } })["code"]);
 
@@ -2230,10 +2231,10 @@ TEST_F(webhubs, connectivity_status_and_the_users_module) {
 	ASSERT_EQ(204, s.call("POST", "users/ignores/" + cid)["code"]);
 	auto ignoredEvent = s.event("ignored_user_added");
 	ASSERT_FALSE(ignoredEvent.is_null());
-	EXPECT_EQ(cid, ignoredEvent["data"]["cid"]);
+	EXPECT_EQ(cid, ignoredEvent["data"]["cid"].get<string>());
 	ignores = s.call("GET", "users/ignores");
 	ASSERT_EQ(1u, ignores["data"].size());
-	EXPECT_EQ(cid, ignores["data"][0]["user"]["cid"]);
+	EXPECT_EQ(cid, ignores["data"][0]["user"]["cid"].get<string>());
 	EXPECT_EQ(0, ignores["data"][0]["ignored_messages"]);
 	const auto flagged = [&] {
 		const auto flags = s.call("GET", "users/" + cid)["data"]["flags"];
@@ -2249,7 +2250,7 @@ TEST_F(webhubs, connectivity_status_and_the_users_module) {
 	client->emulateCommand("$MyINFO $ALL [DE]alice some description<DCPP V:1.0,M:A,H:1/0/0,S:3>$ $LAN(T3)\x01$$1234567$");
 	auto unignoredEvent = s.event("ignored_user_removed");
 	ASSERT_FALSE(unignoredEvent.is_null());
-	EXPECT_EQ(cid, unignoredEvent["data"]["cid"]);
+	EXPECT_EQ(cid, unignoredEvent["data"]["cid"].get<string>());
 	EXPECT_TRUE(s.call("GET", "users/ignores")["data"].empty());
 	EXPECT_FALSE(flagged());
 
@@ -2617,7 +2618,7 @@ TEST_F(webhubs, filesystem_and_favorite_directories) {
 	const auto dir = base / "browse";
 	std::filesystem::create_directories(dir / "sub");
 	{ std::ofstream(dir / "file.mp3") << "12345"; }
-	const string dirText = dir.u8string();
+	const string dirText = fromFsPath(dir);
 
 	auto listing = s.call("POST", "filesystem/list_items", { { "path", dirText } });
 	ASSERT_EQ(200, listing["code"]) << listing.dump();
@@ -2640,18 +2641,18 @@ TEST_F(webhubs, filesystem_and_favorite_directories) {
 	auto folders = s.call("POST", "filesystem/list_items", { { "path", dirText }, { "directories_only", true } });
 	ASSERT_EQ(1u, folders["data"].size());
 	EXPECT_EQ("sub", folders["data"][0]["name"]);
-	EXPECT_EQ(400, s.call("POST", "filesystem/list_items", { { "path", (dir / "nothing").u8string() } })["code"]);
+	EXPECT_EQ(400, s.call("POST", "filesystem/list_items", { { "path", fromFsPath(dir / "nothing") } })["code"]);
 	auto drives = s.call("POST", "filesystem/list_items", { { "path", "" } });
 	EXPECT_EQ(200, drives["code"]);
 	EXPECT_FALSE(drives["data"].empty());
 
-	const string made = (dir / "made" / "deeper").u8string();
+	const string made = fromFsPath(dir / "made" / "deeper");
 	EXPECT_EQ(204, s.call("POST", "filesystem/directory", { { "path", made } })["code"]);
 	EXPECT_TRUE(std::filesystem::is_directory(dir / "made" / "deeper"));
 	EXPECT_EQ(400, s.call("POST", "filesystem/directory", { { "path", made } })["code"]);
 	EXPECT_EQ(422, s.call("POST", "filesystem/directory", { { "path", "relative" } })["code"]);
 
-	auto disk = s.call("POST", "filesystem/disk_info", { { "paths", json::array({ dirText, (dir / "not" / "yet").u8string() }) } });
+	auto disk = s.call("POST", "filesystem/disk_info", { { "paths", json::array({ dirText, fromFsPath(dir / "not" / "yet") }) } });
 	ASSERT_EQ(200, disk["code"]);
 	ASSERT_EQ(2u, disk["data"].size());
 	EXPECT_GT(disk["data"][0]["total_space"].get<int64_t>(), 0);
@@ -2666,7 +2667,7 @@ TEST_F(webhubs, filesystem_and_favorite_directories) {
 	ASSERT_EQ(204, s.call("POST", "favorite_directories/listeners/favorite_directories_updated")["code"]);
 	EXPECT_TRUE(s.call("GET", "favorite_directories")["data"].empty());
 
-	const string favPath = (dir / "downloads").u8string();
+	const string favPath = fromFsPath(dir / "downloads");
 	auto added = s.call("POST", "favorite_directories", { { "path", favPath }, { "name", "Movies" } });
 	ASSERT_EQ(200, added["code"]) << added.dump();
 	const string id = added["data"]["id"];
@@ -2679,14 +2680,14 @@ TEST_F(webhubs, filesystem_and_favorite_directories) {
 	auto dupPath = s.call("POST", "favorite_directories", { { "path", favPath }, { "name", "Other" } });
 	EXPECT_EQ(422, dupPath["code"]);
 	EXPECT_EQ("path", dupPath["error"]["field"]);
-	auto dupName = s.call("POST", "favorite_directories", { { "path", (dir / "elsewhere").u8string() }, { "name", "movies" } });
+	auto dupName = s.call("POST", "favorite_directories", { { "path", fromFsPath(dir / "elsewhere") }, { "name", "movies" } });
 	EXPECT_EQ(422, dupName["code"]);
 	EXPECT_EQ("name", dupName["error"]["field"]);
 	EXPECT_EQ(422, s.call("POST", "favorite_directories", { { "path", "relative" } })["code"]);
 
 	auto list = s.call("GET", "favorite_directories");
 	ASSERT_EQ(1u, list["data"].size());
-	EXPECT_EQ(id, list["data"][0]["id"]);
+	EXPECT_EQ(id, list["data"][0]["id"].get<string>());
 	auto grouped = s.call("GET", "favorite_directories/grouped_paths");
 	ASSERT_EQ(1u, grouped["data"].size());
 	EXPECT_EQ("Movies", grouped["data"][0]["name"]);
@@ -2857,7 +2858,7 @@ TEST_F(webhubs, refreshing_a_shared_folder_does_not_duplicate_its_files) {
 	const auto write = [&](const char* folder, const char* name, const char* data) {
 		std::filesystem::create_directories(base / folder / "sub");
 		std::ofstream(base / folder / "sub" / name) << data;
-		return (base / folder).u8string() + PATH_SEPARATOR;
+		return fromFsPath(base / folder) + PATH_SEPARATOR;
 	};
 	const string one = write("one", "a.txt", "first");
 	const string two = write("two", "b.txt", "second file");
@@ -2934,12 +2935,12 @@ TEST_F(webhubs, share_roots_profiles_and_lookups) {
 	std::filesystem::create_directories(root / "Music" / "Rock");
 	{ std::ofstream(root / "Music" / "Rock" / "a.mp3") << "audio data"; }
 	{ std::ofstream(root / "Music" / "b.txt") << "some text"; }
-	const string rootPath = root.u8string() + PATH_SEPARATOR;
+	const string rootPath = fromFsPath(root) + PATH_SEPARATOR;
 
 	EXPECT_TRUE(s.call("GET", "share_roots")["data"].empty());
 
 	EXPECT_EQ(422, s.call("POST", "share_roots", { { "path", "relative" } })["code"]);
-	auto missing = s.call("POST", "share_roots", { { "path", (root / "nothing").u8string() } });
+	auto missing = s.call("POST", "share_roots", { { "path", fromFsPath(root / "nothing") } });
 	EXPECT_EQ(422, missing["code"]);
 	EXPECT_EQ("path", missing["error"]["field"]);
 	auto badProfile = s.call("POST", "share_roots", { { "path", rootPath }, { "profiles", json::array({ 7 }) } });
@@ -2951,11 +2952,11 @@ TEST_F(webhubs, share_roots_profiles_and_lookups) {
 	const string id = added["data"]["id"];
 	EXPECT_EQ(39u, id.size());
 	EXPECT_EQ("Stuff", added["data"]["virtual_name"]);
-	EXPECT_EQ(rootPath, added["data"]["path"]);
+	EXPECT_EQ(rootPath, added["data"]["path"].get<string>());
 	EXPECT_EQ(0, added["data"]["profiles"][0]["id"]);
 	auto created = s.event("share_root_created");
 	ASSERT_FALSE(created.is_null());
-	EXPECT_EQ(id, created["data"]["id"]);
+	EXPECT_EQ(id, created["data"]["id"].get<string>());
 
 	// The scan ends: the root says so.
 	bool scanned = false;
@@ -2974,7 +2975,7 @@ TEST_F(webhubs, share_roots_profiles_and_lookups) {
 
 	auto list = s.call("GET", "share_roots");
 	ASSERT_EQ(1u, list["data"].size());
-	EXPECT_EQ(id, list["data"][0]["id"]);
+	EXPECT_EQ(id, list["data"][0]["id"].get<string>());
 	auto one = s.call("GET", "share_roots/" + id);
 	ASSERT_EQ(200, one["code"]);
 	EXPECT_EQ("normal", one["data"]["status"]["id"]);
@@ -2993,16 +2994,16 @@ TEST_F(webhubs, share_roots_profiles_and_lookups) {
 	auto grouped = s.call("GET", "share/grouped_root_paths");
 	ASSERT_EQ(1u, grouped["data"].size());
 	EXPECT_EQ("Stuff", grouped["data"][0]["name"]);
-	EXPECT_EQ(rootPath, grouped["data"][0]["paths"][0]);
+	EXPECT_EQ(rootPath, grouped["data"][0]["paths"][0].get<string>());
 
-	EXPECT_TRUE(s.call("POST", "share/check_path_shared", { { "path", (root / "Music" / "b.txt").u8string() } })["data"]["is_shared"].get<bool>());
-	EXPECT_FALSE(s.call("POST", "share/check_path_shared", { { "path", (base / "elsewhere").u8string() } })["data"]["is_shared"].get<bool>());
-	EXPECT_EQ(204, s.call("POST", "share/validate_path", { { "path", (root / "Music" / "b.txt").u8string() } })["code"]);
-	EXPECT_EQ(417, s.call("POST", "share/validate_path", { { "path", root.parent_path().u8string() } })["code"]);
-	EXPECT_EQ(404, s.call("POST", "share/validate_path", { { "path", (root / "nope.bin").u8string() } })["code"]);
+	EXPECT_TRUE(s.call("POST", "share/check_path_shared", { { "path", fromFsPath(root / "Music" / "b.txt") } })["data"]["is_shared"].get<bool>());
+	EXPECT_FALSE(s.call("POST", "share/check_path_shared", { { "path", fromFsPath(base / "elsewhere") } })["data"]["is_shared"].get<bool>());
+	EXPECT_EQ(204, s.call("POST", "share/validate_path", { { "path", fromFsPath(root / "Music" / "b.txt") } })["code"]);
+	EXPECT_EQ(417, s.call("POST", "share/validate_path", { { "path", fromFsPath(root.parent_path()) } })["code"]);
+	EXPECT_EQ(404, s.call("POST", "share/validate_path", { { "path", fromFsPath(root / "nope.bin") } })["code"]);
 
 	// Look things up by path and by hash.
-	const string musicPath = (root / "Music").u8string() + PATH_SEPARATOR;
+	const string musicPath = fromFsPath(root / "Music") + PATH_SEPARATOR;
 	auto dir = s.call("POST", "share/directories/by_real", { { "path", musicPath } });
 	ASSERT_EQ(200, dir["code"]) << dir.dump();
 	EXPECT_EQ("Music", dir["data"]["name"]);
@@ -3011,7 +3012,7 @@ TEST_F(webhubs, share_roots_profiles_and_lookups) {
 	EXPECT_EQ("directory", dir["data"]["type"]["id"]);
 	EXPECT_EQ(1, dir["data"]["type"]["files"]);
 	EXPECT_EQ(1, dir["data"]["type"]["directories"]);
-	EXPECT_EQ(422, s.call("POST", "share/directories/by_real", { { "path", (root / "Missing").u8string() } })["code"]);
+	EXPECT_EQ(422, s.call("POST", "share/directories/by_real", { { "path", fromFsPath(root / "Missing") } })["code"]);
 
 	auto content = s.call("POST", "share/directories/by_real/content/0/10", { { "path", musicPath } });
 	ASSERT_EQ(200, content["code"]) << content.dump();
@@ -3020,7 +3021,7 @@ TEST_F(webhubs, share_roots_profiles_and_lookups) {
 	EXPECT_EQ("directory", content["data"][0]["type"]["id"]);
 	EXPECT_EQ("b.txt", content["data"][1]["name"]);
 
-	const string filePath = (root / "Music" / "Rock" / "a.mp3").u8string();
+	const string filePath = fromFsPath(root / "Music" / "Rock" / "a.mp3");
 	auto file = s.call("POST", "share/files/by_real", { { "path", filePath } });
 	ASSERT_EQ(200, file["code"]) << file.dump();
 	EXPECT_EQ("a.mp3", file["data"]["name"]);
@@ -3029,19 +3030,19 @@ TEST_F(webhubs, share_roots_profiles_and_lookups) {
 	EXPECT_EQ("audio", file["data"]["type"]["content_type"]);
 	const string tth = file["data"]["tth"];
 	EXPECT_EQ(39u, tth.size());
-	EXPECT_EQ(422, s.call("POST", "share/files/by_real", { { "path", (root / "Music" / "nope.mp3").u8string() } })["code"]);
+	EXPECT_EQ(422, s.call("POST", "share/files/by_real", { { "path", fromFsPath(root / "Music" / "nope.mp3") } })["code"]);
 
 	auto byHash = s.call("GET", "share/files/" + tth);
 	ASSERT_EQ(200, byHash["code"]);
 	ASSERT_EQ(1u, byHash["data"].size());
-	EXPECT_EQ(filePath, byHash["data"][0]["path"]);
+	EXPECT_EQ(filePath, byHash["data"][0]["path"].get<string>());
 	auto dupeByHash = s.call("POST", "share/find_dupe_paths", { { "tth", tth } });
 	ASSERT_EQ(1u, dupeByHash["data"].size());
-	EXPECT_EQ(filePath, dupeByHash["data"][0]);
+	EXPECT_EQ(filePath, dupeByHash["data"][0].get<string>());
 	auto dupeByName = s.call("POST", "share/find_dupe_paths", { { "path", "/Elsewhere/Rock/" } });
 	ASSERT_EQ(200, dupeByName["code"]);
 	ASSERT_EQ(1u, dupeByName["data"].size());
-	EXPECT_EQ((root / "Music" / "Rock").u8string() + PATH_SEPARATOR, dupeByName["data"][0]);
+	EXPECT_EQ(fromFsPath(root / "Music" / "Rock") + PATH_SEPARATOR, dupeByName["data"][0].get<string>());
 
 	auto found = s.call("POST", "share/search", { { "query", { { "pattern", "b.txt" } } }, { "options", { { "max_results", 10 } } } });
 	ASSERT_EQ(200, found["code"]) << found.dump();
@@ -3063,7 +3064,7 @@ TEST_F(webhubs, share_roots_profiles_and_lookups) {
 	EXPECT_TRUE(waitUntil([&] { return s.call("GET", "share/refresh/tasks")["data"].empty(); }));
 
 	EXPECT_EQ(200, s.call("POST", "share/refresh/paths", { { "paths", json::array({ musicPath }) } })["code"]);
-	EXPECT_EQ(417, s.call("POST", "share/refresh/paths", { { "paths", json::array({ (base / "elsewhere").u8string() }) } })["code"]);
+	EXPECT_EQ(417, s.call("POST", "share/refresh/paths", { { "paths", json::array({ fromFsPath(base / "elsewhere") }) } })["code"]);
 	EXPECT_EQ(200, s.call("POST", "share/refresh/virtual", { { "path", "/Stuff/" } })["code"]);
 	EXPECT_EQ(400, s.call("DELETE", "share/refresh/tasks/12")["code"]);
 	EXPECT_TRUE(waitUntil([&] { return !s.call("GET", "share_roots/" + id)["data"]["status"]["id"].is_null() && s.call("GET", "share_roots/" + id)["data"]["status"]["id"] == "normal"; }));
@@ -3086,7 +3087,7 @@ TEST_F(webhubs, share_roots_profiles_and_lookups) {
 			return path;
 		};
 
-		const auto outside = finish((base / "elsewhere").u8string());
+		const auto outside = finish(fromFsPath(base / "elsewhere"));
 		const auto inside = finish(musicPath);
 		TimerManager::getInstance()->fire(TimerManagerListener::Second(), 100000);
 		EXPECT_TRUE(waitUntil([&] { return s.call("GET", inside)["data"]["status"]["id"] == "shared"; }));
@@ -3170,7 +3171,7 @@ TEST_F(webhubs, share_roots_profiles_and_lookups) {
 	EXPECT_EQ(204, s.call("DELETE", "share_roots/" + id)["code"]);
 	auto removed = s.event("share_root_removed");
 	ASSERT_FALSE(removed.is_null());
-	EXPECT_EQ(id, removed["data"]["id"]);
+	EXPECT_EQ(id, removed["data"]["id"].get<string>());
 	EXPECT_EQ(404, s.call("GET", "share_roots/" + id)["code"]);
 	EXPECT_TRUE(s.call("GET", "share_roots")["data"].empty());
 	EXPECT_EQ(404, s.call("DELETE", "share_roots/" + id)["code"]);
@@ -3217,7 +3218,7 @@ TEST_F(webhubs, queue_bundles_files_priorities_and_events) {
 
 	const auto dir = base / "downloads";
 	std::filesystem::create_directories(dir);
-	const string dirPath = dir.u8string();
+	const string dirPath = fromFsPath(dir);
 
 	EXPECT_TRUE(s.call("GET", "queue/bundles/0/100")["data"].empty());
 	EXPECT_TRUE(s.call("GET", "queue/files/" + testTTH('B'))["data"].empty());
@@ -3272,7 +3273,7 @@ TEST_F(webhubs, queue_bundles_files_priorities_and_events) {
 	ASSERT_EQ(200, files["code"]);
 	ASSERT_EQ(2u, files["data"].size());
 	EXPECT_EQ("a.bin", files["data"][0]["name"]);
-	EXPECT_EQ(string("sub") + PATH_SEPARATOR + "b.bin", files["data"][1]["name"]);
+	EXPECT_EQ(string("sub") + PATH_SEPARATOR + "b.bin", files["data"][1]["name"].get<string>());
 	EXPECT_EQ(folderBundle, files["data"][0]["bundle"]);
 
 	// Lookups
@@ -3283,7 +3284,7 @@ TEST_F(webhubs, queue_bundles_files_priorities_and_events) {
 	const string aTarget = byTth["data"][0]["target"];
 	auto dupes = s.call("POST", "queue/find_dupe_paths", { { "tth", testTTH('C') } });
 	ASSERT_EQ(1u, dupes["data"].size());
-	EXPECT_EQ(aTarget, dupes["data"][0]);
+	EXPECT_EQ(aTarget, dupes["data"][0].get<string>());
 	auto queued = s.call("POST", "queue/check_path_queued", { { "path", aTarget } });
 	ASSERT_EQ(200, queued["code"]);
 	EXPECT_EQ(folderBundle, queued["data"]["bundle"]["id"]);
@@ -3490,13 +3491,13 @@ TEST_F(webhubs, search_instances_queries_results_and_types) {
 	auto queued = s.event("search_hub_searches_queued");
 	ASSERT_FALSE(queued.is_null());
 	EXPECT_EQ(id, queued["id"]);
-	EXPECT_EQ(searchId, queued["data"]["search_id"]);
+	EXPECT_EQ(searchId, queued["data"]["search_id"].get<string>());
 	auto sentEvent = s.event("search_hub_searches_sent", 8000);
 	ASSERT_FALSE(sentEvent.is_null());
 	EXPECT_EQ(1, sentEvent["data"]["sent"]);
-	EXPECT_EQ(searchId, sentEvent["data"]["search_id"]);
+	EXPECT_EQ(searchId, sentEvent["data"]["search_id"].get<string>());
 	auto instance = s.call("GET", path);
-	EXPECT_EQ(searchId, instance["data"]["current_search_id"]);
+	EXPECT_EQ(searchId, instance["data"]["current_search_id"].get<string>());
 	EXPECT_EQ("linux iso -beta", instance["data"]["query"]["pattern"]);
 
 	// Results: the ones for this search that fit the query are kept, and the same file from another user joins the first.
@@ -3513,11 +3514,11 @@ TEST_F(webhubs, search_instances_queries_results_and_types) {
 	result(alice.user, "Share\\Linux ISO\\linux iso v1.iso", 1000, searchId);
 	auto added = s.event("search_result_added");
 	ASSERT_FALSE(added.is_null());
-	EXPECT_EQ(searchId, added["data"]["search_id"]);
-	EXPECT_EQ(tth, added["data"]["result"]["id"]);
+	EXPECT_EQ(searchId, added["data"]["search_id"].get<string>());
+	EXPECT_EQ(tth, added["data"]["result"]["id"].get<string>());
 	EXPECT_EQ("linux iso v1.iso", added["data"]["result"]["name"]);
 	EXPECT_EQ("/Share/Linux ISO/linux iso v1.iso", added["data"]["result"]["path"]);
-	EXPECT_EQ(tth, added["data"]["result"]["tth"]);
+	EXPECT_EQ(tth, added["data"]["result"]["tth"].get<string>());
 	EXPECT_EQ(1000, added["data"]["result"]["size"]);
 	EXPECT_EQ(1, added["data"]["result"]["hits"]);
 	EXPECT_EQ("2/3", added["data"]["result"]["slots"]["str"]);
@@ -3525,14 +3526,14 @@ TEST_F(webhubs, search_instances_queries_results_and_types) {
 	EXPECT_EQ("alice", added["data"]["result"]["users"]["user"]["nicks"]);
 	auto userResult = s.event("search_user_result");
 	ASSERT_FALSE(userResult.is_null());
-	EXPECT_EQ(tth, userResult["data"]["parent_id"]);
+	EXPECT_EQ(tth, userResult["data"]["parent_id"].get<string>());
 	EXPECT_EQ("192.0.2.5", userResult["data"]["result"]["ip"]["ip"]);
 	EXPECT_EQ("alice", userResult["data"]["result"]["user"]["nicks"]);
 
 	result(bob.user, "Music\\linux iso v1.iso", 1000, searchId);
 	auto updated = s.event("search_result_updated");
 	ASSERT_FALSE(updated.is_null());
-	EXPECT_EQ(tth, updated["data"]["result"]["id"]);
+	EXPECT_EQ(tth, updated["data"]["result"]["id"].get<string>());
 	EXPECT_EQ(2, updated["data"]["result"]["hits"]);
 	EXPECT_EQ("4/6", updated["data"]["result"]["slots"]["str"]);
 
@@ -3562,7 +3563,7 @@ TEST_F(webhubs, search_instances_queries_results_and_types) {
 	// Downloading a result queues the file with the users that have it as sources
 	const auto downloadDir = base / "search-downloads";
 	std::filesystem::create_directories(downloadDir);
-	auto download = s.call("POST", path + "/results/" + tth + "/download", { { "target_directory", downloadDir.u8string() }, { "priority", 5 } });
+	auto download = s.call("POST", path + "/results/" + tth + "/download", { { "target_directory", fromFsPath(downloadDir) }, { "priority", 5 } });
 	ASSERT_EQ(200, download["code"]) << download.dump();
 	const int bundleId = download["data"]["bundle_info"]["id"];
 	EXPECT_FALSE(download["data"]["bundle_info"]["merged"].get<bool>());
@@ -3576,7 +3577,7 @@ TEST_F(webhubs, search_instances_queries_results_and_types) {
 	// The result is a dupe of what is queued now
 	auto queuedResult = s.call("GET", path + "/results/" + tth);
 	EXPECT_TRUE(queuedResult["data"]["dupe"].is_null());
-	auto dirDownload = s.call("POST", path + "/results/" + dirId + "/download", { { "target_directory", downloadDir.u8string() } });
+	auto dirDownload = s.call("POST", path + "/results/" + dirId + "/download", { { "target_directory", fromFsPath(downloadDir) } });
 	ASSERT_EQ(200, dirDownload["code"]) << dirDownload.dump();
 	EXPECT_TRUE(dirDownload["data"]["directory_download_ids"].is_array());
 
@@ -3664,15 +3665,15 @@ TEST_F(webhubs, view_files_are_downloaded_listed_served_and_removed) {
 	const string tth = testTTH('V');
 	auto added = s.call("POST", "view_files", { { "tth", tth }, { "name", "notes.txt" }, { "size", 11 }, { "user", user }, { "text", true } });
 	ASSERT_EQ(200, added["code"]) << added.dump();
-	EXPECT_EQ(tth, added["data"]["id"]);
+	EXPECT_EQ(tth, added["data"]["id"].get<string>());
 	EXPECT_EQ("notes.txt", added["data"]["name"]);
 	EXPECT_TRUE(added["data"]["text"].get<bool>());
 	EXPECT_FALSE(added["data"]["read"].get<bool>());
 	EXPECT_FALSE(added["data"]["content_ready"].get<bool>());
 	EXPECT_EQ("text/plain; charset=utf-8", added["data"]["mime_type"]);
 	EXPECT_EQ("download_pending", added["data"]["download_state"]["id"]);
-	EXPECT_EQ(tth, s.event("view_file_added")["data"]["id"]);
-	EXPECT_EQ(tth, s.event("view_file_created")["data"]["id"]);
+	EXPECT_EQ(tth, s.event("view_file_added")["data"]["id"].get<string>());
+	EXPECT_EQ(tth, s.event("view_file_created")["data"]["id"].get<string>());
 	EXPECT_EQ(400, s.call("POST", "view_files", { { "tth", tth }, { "name", "notes.txt" }, { "size", 11 }, { "user", user } })["code"]);
 	ASSERT_EQ(1u, s.call("GET", "view_files")["data"].size());
 
@@ -3689,7 +3690,7 @@ TEST_F(webhubs, view_files_are_downloaded_listed_served_and_removed) {
 			if(i.second->isSet(QueueItem::FLAG_CLIENT_VIEW)) {
 				target = i.second->getTarget();
 				File::ensureDirectory(target);
-				{ std::ofstream(std::filesystem::u8path(target), std::ios::binary) << "hello world"; }
+				{ std::ofstream(toFsPath(target), std::ios::binary) << "hello world"; }
 				QueueManager::getInstance()->fire(QueueManagerListener::Finished(), i.second, Util::getFilePath(target), 0);
 				QueueManager::getInstance()->fire(QueueManagerListener::Removed(), i.second);
 			}
@@ -3698,7 +3699,7 @@ TEST_F(webhubs, view_files_are_downloaded_listed_served_and_removed) {
 	ASSERT_FALSE(target.empty());
 	auto finished = s.event("view_file_finished");
 	ASSERT_FALSE(finished.is_null());
-	EXPECT_EQ(tth, finished["data"]["id"]);
+	EXPECT_EQ(tth, finished["data"]["id"].get<string>());
 	EXPECT_TRUE(finished["data"]["content_ready"].get<bool>());
 	EXPECT_EQ("downloaded", finished["data"]["download_state"]["id"]);
 	auto got = s.call("GET", "view_files/" + tth);
@@ -3733,10 +3734,10 @@ TEST_F(webhubs, view_files_are_downloaded_listed_served_and_removed) {
 	EXPECT_EQ(204, s.call("DELETE", "view_files/" + tth)["code"]);
 	auto removed = s.event("view_file_removed");
 	ASSERT_FALSE(removed.is_null());
-	EXPECT_EQ(tth, removed["data"]["id"]);
+	EXPECT_EQ(tth, removed["data"]["id"].get<string>());
 	EXPECT_TRUE(s.call("GET", "view_files")["data"].empty());
 	EXPECT_EQ(404, http(h, "GET", "/view/" + tth + "?auth_token=" + admin).status);
-	EXPECT_FALSE(std::filesystem::exists(std::filesystem::u8path(target)));
+	EXPECT_FALSE(std::filesystem::exists(toFsPath(target)));
 
 	// Permissions
 	const auto viewer = token("viewer", "viewer-password");
@@ -3784,11 +3785,11 @@ TEST_F(webhubs, filelists_are_opened_browsed_downloaded_from_and_closed) {
 
 	auto opened = s.call("POST", "filelists", { { "user", aliceJson }, { "directory", "/Music/" } });
 	ASSERT_EQ(200, opened["code"]) << opened.dump();
-	EXPECT_EQ(id, opened["data"]["id"]);
+	EXPECT_EQ(id, opened["data"]["id"].get<string>());
 	EXPECT_EQ("download_pending", opened["data"]["state"]["id"]);
 	EXPECT_TRUE(opened["data"]["location"].is_null());
 	EXPECT_FALSE(opened["data"]["partial_list"].get<bool>());
-	EXPECT_EQ(id, s.event("filelist_created")["data"]["id"]);
+	EXPECT_EQ(id, s.event("filelist_created")["data"]["id"].get<string>());
 	EXPECT_EQ(409, s.call("POST", "filelists", { { "user", aliceJson } })["code"]);
 	EXPECT_EQ(503, s.call("GET", path + "/items/0/10")["code"]);
 
@@ -3799,7 +3800,7 @@ TEST_F(webhubs, filelists_are_opened_browsed_downloaded_from_and_closed) {
 			if(i.second->isSet(QueueItem::FLAG_USER_LIST)) {
 				const auto file = i.second->getListName();
 				File::ensureDirectory(file);
-				std::ofstream out(std::filesystem::u8path(file), std::ios::binary);
+				std::ofstream out(toFsPath(file), std::ios::binary);
 				out << "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>\n"
 					"<FileListing Version=\"1\" CID=\"" << id << "\" Base=\"/\" Generator=\"test\">\n"
 					"<Directory Name=\"Music\"><File Name=\"a.mp3\" Size=\"10\" TTH=\"" << tthA << "\"/>"
@@ -3820,7 +3821,7 @@ TEST_F(webhubs, filelists_are_opened_browsed_downloaded_from_and_closed) {
 	EXPECT_EQ(30, loaded["data"]["location"]["size"]);
 	auto updatedEvent = s.event("filelist_updated");
 	ASSERT_FALSE(updatedEvent.is_null());
-	EXPECT_EQ(id, updatedEvent["id"]);
+	EXPECT_EQ(id, updatedEvent["id"].get<string>());
 
 	// The folder asked for is shown first: Rock, then a.mp3
 	auto items = s.call("GET", path + "/items/0/10");
@@ -3832,7 +3833,7 @@ TEST_F(webhubs, filelists_are_opened_browsed_downloaded_from_and_closed) {
 	EXPECT_EQ("/Music/Rock/", items["data"]["items"][0]["path"]);
 	EXPECT_EQ(20, items["data"]["items"][0]["size"]);
 	EXPECT_EQ("a.mp3", items["data"]["items"][1]["name"]);
-	EXPECT_EQ(tthA, items["data"]["items"][1]["tth"]);
+	EXPECT_EQ(tthA, items["data"]["items"][1]["tth"].get<string>());
 	EXPECT_EQ(10, items["data"]["items"][1]["size"]);
 	const unsigned itemId = items["data"]["items"][1]["id"];
 	auto oneItem = s.call("GET", path + "/items/" + std::to_string(itemId));
@@ -3857,7 +3858,7 @@ TEST_F(webhubs, filelists_are_opened_browsed_downloaded_from_and_closed) {
 	// A folder of the open list is queued at once
 	const auto downloadDir = base / "list-downloads";
 	std::filesystem::create_directories(downloadDir);
-	auto download = s.call("POST", "filelists/directory_downloads", { { "user", aliceJson }, { "list_path", "/Music/" }, { "target_directory", downloadDir.u8string() } });
+	auto download = s.call("POST", "filelists/directory_downloads", { { "user", aliceJson }, { "list_path", "/Music/" }, { "target_directory", fromFsPath(downloadDir) } });
 	ASSERT_EQ(200, download["code"]) << download.dump();
 	EXPECT_EQ("queued", download["data"]["state"]);
 	EXPECT_EQ("/Music/", download["data"]["list_path"]);
@@ -3870,12 +3871,12 @@ TEST_F(webhubs, filelists_are_opened_browsed_downloaded_from_and_closed) {
 	EXPECT_EQ(422, s.call("POST", "filelists/directory_downloads", { { "user", aliceJson }, { "list_path", "Music" } })["code"]);
 
 	// A folder of a user whose list is not open waits for the client to fetch the list
-	auto waiting = s.call("POST", "filelists/directory_downloads", { { "user", bobJson }, { "list_path", "/Videos/" }, { "target_directory", downloadDir.u8string() }, { "priority", 5 } });
+	auto waiting = s.call("POST", "filelists/directory_downloads", { { "user", bobJson }, { "list_path", "/Videos/" }, { "target_directory", fromFsPath(downloadDir) }, { "priority", 5 } });
 	ASSERT_EQ(200, waiting["code"]) << waiting.dump();
 	EXPECT_EQ("pending", waiting["data"]["state"]);
 	EXPECT_EQ(5, waiting["data"]["priority"]["id"]);
 	const int downloadId = waiting["data"]["id"];
-	EXPECT_EQ(400, s.call("POST", "filelists/directory_downloads", { { "user", bobJson }, { "list_path", "/Videos/" }, { "target_directory", downloadDir.u8string() } })["code"]);
+	EXPECT_EQ(400, s.call("POST", "filelists/directory_downloads", { { "user", bobJson }, { "list_path", "/Videos/" }, { "target_directory", fromFsPath(downloadDir) } })["code"]);
 	EXPECT_EQ(1u, s.call("GET", "filelists/directory_downloads")["data"].size());
 	EXPECT_EQ(200, s.call("GET", "filelists/directory_downloads/" + std::to_string(downloadId))["code"]);
 	EXPECT_EQ(204, s.call("DELETE", "filelists/directory_downloads/" + std::to_string(downloadId))["code"]);
@@ -3897,7 +3898,7 @@ TEST_F(webhubs, filelists_are_opened_browsed_downloaded_from_and_closed) {
 
 	// Closing
 	EXPECT_EQ(204, s.call("DELETE", path)["code"]);
-	EXPECT_EQ(id, s.event("filelist_removed")["data"]["id"]);
+	EXPECT_EQ(id, s.event("filelist_removed")["data"]["id"].get<string>());
 	EXPECT_EQ(404, s.call("GET", path)["code"]);
 	EXPECT_EQ(404, s.call("DELETE", path)["code"]);
 
@@ -4080,7 +4081,7 @@ TEST_F(webhubs, partial_file_lists_are_asked_for_one_folder_at_a_time) {
 		ASSERT_FALSE(ask.is_null());
 		const string name = ask["data"]["file"]["name"];
 		asked.insert(name);
-		EXPECT_EQ(id, ask["data"]["filelist_id"]);
+		EXPECT_EQ(id, ask["data"]["filelist_id"].get<string>());
 		const string how = name == "b.mp3" ? "reject" : "resolve";
 		const json body = name == "b.mp3" ? json({ { "reject_id", "no" }, { "message", "Not wanted" } }) : json::object();
 		EXPECT_EQ(204, h.call("POST", "filelists/hooks/" + hook + "/" + std::to_string(ask["completion_id"].get<int>()) + "/" + how, body)["code"]);
@@ -4465,14 +4466,14 @@ TEST_F(webhubs, hooks_let_a_subscriber_stop_or_change_what_a_client_does) {
 	std::filesystem::create_directories(dir);
 	std::filesystem::create_directories(moved);
 	ASSERT_EQ(204, s.call("POST", "queue/hooks/queue_add_bundle_hook", { { "id", "q" }, { "name", "Queue hook" } })["code"]);
-	call = c.send("POST", "queue/bundles/file", { { "target_directory", dir.u8string() }, { "target_name", "a.bin" }, { "size", 1000 }, { "tth", testTTH('C') } });
+	call = c.send("POST", "queue/bundles/file", { { "target_directory", fromFsPath(dir) }, { "target_name", "a.bin" }, { "size", 1000 }, { "tth", testTTH('C') } });
 	ask = s.event("queue_add_bundle_hook");
 	ASSERT_FALSE(ask.is_null());
 	EXPECT_EQ("a.bin", ask["data"]["bundle_data"]["name"]);
 	EXPECT_EQ("file", ask["data"]["bundle_data"]["type"]["id"]);
 	EXPECT_NE(string::npos, ask["data"]["target_directory"].get<string>().find("hooked"));
 	EXPECT_EQ(204, s.call("POST", "queue/hooks/queue_add_bundle_hook/" + std::to_string(ask["completion_id"].get<int>()) + "/resolve",
-		{ { "target_directory", moved.u8string() }, { "priority", 5 } })["code"]);
+		{ { "target_directory", fromFsPath(moved) }, { "priority", 5 } })["code"]);
 	reply = c.wait(call);
 	ASSERT_EQ(200, reply["code"]) << reply.dump();
 	auto files = c.call("GET", "queue/files/" + testTTH('C'));
@@ -4482,7 +4483,7 @@ TEST_F(webhubs, hooks_let_a_subscriber_stop_or_change_what_a_client_does) {
 	EXPECT_EQ(5, files["data"][0]["priority"]["id"]);
 
 	// Rejecting a bundle keeps it out of the queue.
-	call = c.send("POST", "queue/bundles/file", { { "target_directory", dir.u8string() }, { "target_name", "b.bin" }, { "size", 1000 }, { "tth", testTTH('D') } });
+	call = c.send("POST", "queue/bundles/file", { { "target_directory", fromFsPath(dir) }, { "target_name", "b.bin" }, { "size", 1000 }, { "tth", testTTH('D') } });
 	ask = s.event("queue_add_bundle_hook");
 	ASSERT_FALSE(ask.is_null());
 	EXPECT_EQ(204, s.call("POST", "queue/hooks/queue_add_bundle_hook/" + std::to_string(ask["completion_id"].get<int>()) + "/reject",
@@ -4492,7 +4493,7 @@ TEST_F(webhubs, hooks_let_a_subscriber_stop_or_change_what_a_client_does) {
 
 	// Directory bundles ask about every file too.
 	ASSERT_EQ(204, s.call("POST", "queue/hooks/queue_add_bundle_file_hook", { { "id", "f" }, { "name", "File hook" } })["code"]);
-	call = c.send("POST", "queue/bundles/directory", { { "target_directory", dir.u8string() }, { "target_name", "dirbundle" },
+	call = c.send("POST", "queue/bundles/directory", { { "target_directory", fromFsPath(dir) }, { "target_name", "dirbundle" },
 		{ "files", { { { "name", "x/one.bin" }, { "size", 10 }, { "tth", testTTH('E') } } } } });
 	ask = s.event("queue_add_bundle_hook");
 	ASSERT_FALSE(ask.is_null());
@@ -4501,7 +4502,7 @@ TEST_F(webhubs, hooks_let_a_subscriber_stop_or_change_what_a_client_does) {
 	ask = s.event("queue_add_bundle_file_hook");
 	ASSERT_FALSE(ask.is_null());
 	EXPECT_EQ("x/one.bin", ask["data"]["file_data"]["name"]);
-	EXPECT_EQ(testTTH('E'), ask["data"]["file_data"]["tth"]);
+	EXPECT_EQ(testTTH('E'), ask["data"]["file_data"]["tth"].get<string>());
 	EXPECT_EQ(204, s.call("POST", "queue/hooks/queue_add_bundle_file_hook/" + std::to_string(ask["completion_id"].get<int>()) + "/resolve", { { "priority", 2 } })["code"]);
 	reply = c.wait(call);
 	ASSERT_EQ(200, reply["code"]) << reply.dump();

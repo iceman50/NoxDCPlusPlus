@@ -7,6 +7,7 @@
 #include <dcpp/transfer/private/PrivateTransferStorage.h>
 
 #include <dcpp/core/io/File.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/hash/value/MerkleTree.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/util/text/Text.h>
@@ -66,8 +67,8 @@ std::string defaultDownloadPath(const std::string& name) {
 	if(!safeName(name))
 		throw ProtocolException("Invalid private transfer filename");
 	const auto& directory = SETTING(DOWNLOAD_DIRECTORY);
-	return (std::filesystem::u8path(directory.empty() ? Util::getPath(Util::PATH_DOWNLOADS) : directory) /
-		std::filesystem::u8path(name)).u8string();
+	return fromFsPath(toFsPath(directory.empty() ? Util::getPath(Util::PATH_DOWNLOADS) : directory) /
+		toFsPath(name));
 }
 
 namespace {
@@ -274,7 +275,7 @@ bool isWithinIdentity(const std::string& lexical, const Identity& target) {
 }
 #else
 std::string lexicalPath(const std::string& path) {
-	return std::filesystem::u8path(path).lexically_normal().u8string();
+	return fromFsPath(toFsPath(path).lexically_normal());
 }
 
 bool isRemote(const std::string&) {
@@ -302,12 +303,12 @@ Identity identityOf(const std::string& path) {
 
 std::string resolvedPath(const std::string& lexical, Identity* id = nullptr, bool* = nullptr) {
 	std::error_code ec;
-	const auto canonical = std::filesystem::weakly_canonical(std::filesystem::u8path(lexical), ec);
+	const auto canonical = std::filesystem::weakly_canonical(toFsPath(lexical), ec);
 	if(ec)
 		return {};
 	if(id)
 		*id = identityOf(lexical);
-	return canonical.u8string();
+	return fromFsPath(canonical);
 }
 
 /** Whether the path, or one of its existing ancestors, is the directory with the given identity. */
@@ -335,10 +336,10 @@ struct Identity {
 
 std::string resolvedPath(const std::string& lexical, Identity* = nullptr, bool* = nullptr) {
 	std::error_code ec;
-	const auto canonical = std::filesystem::weakly_canonical(std::filesystem::u8path(lexical), ec);
+	const auto canonical = std::filesystem::weakly_canonical(toFsPath(lexical), ec);
 	if(ec)
 		return {};
-	return canonical.u8string();
+	return fromFsPath(canonical);
 }
 
 bool isWithinIdentity(const std::string&, const Identity&) {
@@ -662,7 +663,7 @@ bool purgeUnfinished() noexcept {
 		auto ancestors = pinAncestors(pending + L"\\placeholder");
 		bool clean = true;
 		for(const auto& directory : std::filesystem::directory_iterator(pending)) {
-			if(!isHex(directory.path().filename().u8string(), 16)) {
+			if(!isHex(fromFsPath(directory.path().filename()), 16)) {
 				clean = false;
 				continue;
 			}

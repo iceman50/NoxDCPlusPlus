@@ -26,6 +26,7 @@
 
 #include "testbase.h"
 
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/core/timer/TimerManager.h>
 #include <dcpp/events/LogManager.h>
 #include <dcpp/hub/ClientManager.h>
@@ -128,9 +129,9 @@ protected:
 		Util::PathsMap paths;
 		for(int path = 0; path < Util::PATH_LAST; ++path) {
 			previousPaths[static_cast<Util::Paths>(path)] = Util::getPath(static_cast<Util::Paths>(path));
-			paths[static_cast<Util::Paths>(path)] = directory.u8string() + "/";
+			paths[static_cast<Util::Paths>(path)] = fromFsPath(directory) + "/";
 		}
-		paths[Util::PATH_NOTEPAD] = directory.u8string() + "/Notepad.txt";
+		paths[Util::PATH_NOTEPAD] = fromFsPath(directory) + "/Notepad.txt";
 		Util::initialize(paths);
 		SettingsManager::newInstance();
 		LogManager::newInstance();

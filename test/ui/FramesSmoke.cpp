@@ -5003,7 +5003,7 @@ void aboutSection(MainWindow* window, const QString& folder, Report& report) {
 		report.check(QStringLiteral("about: the appearance lines: mode, effective appearance, icon packs"),
 			text.contains(QStringLiteral("Theme mode: ")) && text.contains(QStringLiteral("Effective appearance: ")) && text.contains(QStringLiteral("Configured icon pack: ")) && text.contains(QStringLiteral("Active icon pack: ")));
 		report.check(QStringLiteral("about: the toolchain and the libraries"),
-			text.contains(QRegularExpression(QStringLiteral("Compiler: ((MinGW-w64 )?GCC|(LLVM-MinGW )?Clang) \\d"))) && text.contains(QStringLiteral("C++ standard: 201703")) && text.contains(QStringLiteral("OpenSSL: ")) && text.contains(QStringLiteral("SQLite: ")) &&
+			text.contains(QRegularExpression(QStringLiteral("Compiler: ((MinGW-w64 )?GCC|(LLVM-MinGW )?Clang) \\d"))) && text.contains(QStringLiteral("C++ standard: 202002")) && text.contains(QStringLiteral("OpenSSL: ")) && text.contains(QStringLiteral("SQLite: ")) &&
 			text.contains(QStringLiteral("Zstandard (zstd): ")) && text.contains(QStringLiteral("zlib: ")) && text.contains(QStringLiteral("bzip2: ")) && text.contains(QStringLiteral("MiniUPnPc: ")) &&
 			text.contains(QStringLiteral("libnatpmp: Bundled")) && text.contains(QStringLiteral("libmaxminddb: ")) && text.contains(QStringLiteral("Qt: ")), text.mid(text.indexOf(QStringLiteral("Toolchain\n"))));
 

@@ -20,33 +20,23 @@
 #define DCPLUSPLUS_DCPP_COMPILER_H
 
 
-//Todo check try to find the oldest Mingw-w64 version that works, ideally the version used for DC++
-#if defined(__GNUC__)
+// C++20 (CMakeLists.txt). Clang says that it is GCC 4.2 as well, so it is asked first.
+#if defined(__clang__)
 
-#ifdef _WIN32
-
-#if __GNUC__ < 8 || (__GNUC__ == 8 && __GNUC_MINOR__ < 1)
-#error GCC 8.1 is required
+#if __clang_major__ < 16
+#error Clang 16 is required
 #endif
 
-//@todo remove when we raise WIN32 gcc version requirement to higher than this
+#elif defined(__GNUC__)
 
-#if __GNUC__ < 9 || (__GNUC__ == 9 && __GNUC_MINOR__ < 2)
-#warning "Randomization quality will be poor using this compiler, see https://gcc.gnu.org/bugzilla/show_bug.cgi?id=85494"
+#if __GNUC__ < 12
+#error GCC 12 is required
 #endif
 
 #ifdef HAVE_OLD_MINGW
 #error Regular MinGW may have stability problems; use a MinGW package from mingw-w64
 // see <https://bugs.launchpad.net/dcplusplus/+bug/2032940> for details
 #endif
-
-#else // _WIN32
-
-#if __GNUC__ < 7 || (__GNUC__ == 7 && __GNUC_MINOR__ < 5)
-#error GCC 7.5 is required
-#endif
-
-#endif // _WIN32
 
 //This will all probably compile with VS 2022 but, I don't have time to bother checking
 #elif defined(_MSC_VER)

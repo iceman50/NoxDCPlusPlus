@@ -15,6 +15,7 @@
 #include <dcpp/core/io/File.h>
 #include <dcpp/core/io/stream/FilteredFile.h>
 #include <dcpp/core/io/compress/ZstdUtils.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/user/User.h>
 #include <sqlite3.h>
@@ -205,12 +206,12 @@ TEST_F(FilelistCacheTest, external_download_round_trip) {
 	const auto source = std::getenv("DCPP_TEST_FILELIST");
 	if(!source) GTEST_SKIP() << "Set DCPP_TEST_FILELIST to a downloaded file list";
 	UserCollation locale;
-	const auto input = std::filesystem::u8path(source);
+	const auto input = toFsPath(source);
 	const auto copy = folder / input.filename();
 	std::filesystem::copy_file(input, copy);
 	for(int pass = 0; pass < 2; ++pass) {
 		DirectoryListing list(user);
-		ASSERT_NO_THROW(list.loadFile(copy.u8string()));
+		ASSERT_NO_THROW(list.loadFile(fromFsPath(copy)));
 		ASSERT_TRUE(list.usesCache());
 		std::function<void(DirectoryListing::Directory*)> check = [&](DirectoryListing::Directory* dir) {
 			dir->ensureFiles();

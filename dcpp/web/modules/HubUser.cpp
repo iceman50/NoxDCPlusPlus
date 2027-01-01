@@ -35,6 +35,9 @@ namespace {
 
 std::atomic<uint32_t> tokenCounter { 1 };
 
+/** For what is known of the users: one for all of them, held only while a pointer is copied. */
+std::mutex dataMutex;
+
 }
 
 std::string HubLabel::getName() const {
@@ -106,7 +109,8 @@ HubUser::HubUser(const OnlineUser& user, const std::shared_ptr<HubLabel>& hub) :
 	token(tokenCounter++), hub(hub), data(std::make_shared<const Data>(readData(user))) { }
 
 HubUser::DataPtr HubUser::getData() const {
-	return std::atomic_load(&data);
+	std::lock_guard<std::mutex> l(dataMutex);
+	return data;
 }
 
 PropertyIdSet HubUser::update(const OnlineUser& user) {
@@ -129,7 +133,8 @@ PropertyIdSet HubUser::update(const OnlineUser& user) {
 	if(old->slots != fresh->slots) changed.insert(HubUserUtils::PROP_UPLOAD_SLOTS);
 
 	if(!changed.empty()) {
-		std::atomic_store(&data, std::shared_ptr<const Data>(std::move(fresh)));
+		std::lock_guard<std::mutex> l(dataMutex);
+		data = std::move(fresh);
 	}
 	return changed;
 }

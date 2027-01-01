@@ -36,10 +36,9 @@ if(WIN32)
     target_link_libraries(nox_options INTERFACE user32 shell32 advapi32)
     if(NOX_CHECKS)
         # A wrong use of memory ends the program. After something undefined it goes on, unless UBSAN_OPTIONS=halt_on_error=1. (The hash
-        # of the core, Tiger, reads words that are not aligned, which x64 allows. And Clang says that it is GCC 4.2, which
-        # dcpp/core/header/compiler.h finds too old.)
+        # of the core, Tiger, reads words that are not aligned, which x64 allows.)
         set(sanitizers "-fsanitize=address,undefined;-fno-sanitize=alignment,vptr,function;-fno-omit-frame-pointer")
-        target_compile_options(nox_options INTERFACE "$<$<COMPILE_LANGUAGE:C,CXX>:${sanitizers};-O1;-fgnuc-version=9.2;-Wno-unused-command-line-argument>")
+        target_compile_options(nox_options INTERFACE "$<$<COMPILE_LANGUAGE:C,CXX>:${sanitizers};-O1;-Wno-unused-command-line-argument>")
         target_compile_definitions(nox_options INTERFACE NOX_CHECKS)
         target_link_options(nox_options INTERFACE ${sanitizers})
     else()

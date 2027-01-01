@@ -79,7 +79,7 @@ Several new protocol features are off by default or opt-in. Most of the new limi
 ### Building and dependencies
 
 - Boost has been removed in favor of the C++ standard library.
-- CMake builds everything, and `build.py` runs it: with MinGW-w64 GCC 15.2 for Windows (x64), and with the compiler and the Qt of the distribution for Linux.
+- The code is C++20. CMake builds everything, and `build.py` runs it: with MinGW-w64 GCC 15.2 for Windows (x64), and with the compiler (GCC 12 or later) and the Qt of the distribution for Linux. [Compile.txt](Compile.txt) lists the versions it is tested with.
 - The program for Windows is one file: Qt 6.12.1 and OpenSSL 4.1.1 are linked into it. On Linux it uses those of the distribution (Qt 6.2 or later, OpenSSL 3 or 4).
 - Bundled libraries: zlib 1.3.2, SQLite 3.53.4, Zstandard 1.5.7, md4c 0.6.0, libmaxminddb 1.14.1, JSON for Modern C++ 3.12.0 and the gettext 1.0 runtime.
 - Tests live under `test/<component>` and use GoogleTest 1.18.0.

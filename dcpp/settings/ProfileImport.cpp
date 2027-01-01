@@ -19,6 +19,7 @@
 #include <dcpp/settings/ProfileImport.h>
 
 #include <dcpp/core/io/File.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/util/Util.h>
 #include <dcpp/util/text/Text.h>
 
@@ -210,7 +211,7 @@ bool ProfileImport::sameFolder(const string& a, const string& b) {
 	if(withSeparator(a) == withSeparator(b)) {
 		return true;
 	}
-	const auto x = std::filesystem::u8path(a), y = std::filesystem::u8path(b);
+	const auto x = toFsPath(a), y = toFsPath(b);
 	std::error_code error;
 	if(std::filesystem::equivalent(x, y, error) && !error) {
 		return true;

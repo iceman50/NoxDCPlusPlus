@@ -22,6 +22,7 @@
 
 #include <dcpp/core/io/File.h>
 #include <dcpp/core/io/FileReader.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/hash/TigerTreeHasher.h>
 #include <dcpp/util/Util.h>
 
@@ -271,7 +272,7 @@ TEST(TigerTreeHasherBenchmark, DISABLED_compare_serial_and_parallel_directory_ha
 		TigerTree expected;
 	};
 
-	const auto root = std::filesystem::u8path(rootVariable);
+	const auto root = toFsPath(rootVariable);
 	ASSERT_TRUE(std::filesystem::is_directory(root)) << rootVariable;
 	vector<BenchmarkFile> files;
 	for(const auto& entry: std::filesystem::recursive_directory_iterator(root)) {
@@ -279,7 +280,7 @@ TEST(TigerTreeHasherBenchmark, DISABLED_compare_serial_and_parallel_directory_ha
 		const auto fileSize = entry.file_size();
 		ASSERT_LE(fileSize, static_cast<uintmax_t>(std::numeric_limits<int64_t>::max()));
 		const auto size = static_cast<int64_t>(fileSize);
-		files.push_back({ entry.path().u8string(), size, std::max<int64_t>(TigerTree::calcBlockSize(size, 10), 64 * 1024), TigerTree() });
+		files.push_back({ fromFsPath(entry.path()), size, std::max<int64_t>(TigerTree::calcBlockSize(size, 10), 64 * 1024), TigerTree() });
 	}
 	std::sort(files.begin(), files.end(), [](const BenchmarkFile& lhs, const BenchmarkFile& rhs) { return lhs.path < rhs.path; });
 	ASSERT_FALSE(files.empty()) << rootVariable;

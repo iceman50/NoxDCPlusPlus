@@ -21,6 +21,7 @@
 #include <dcpp/core/header/debug.h>
 #include <dcpp/core/io/compress/Archive.h>
 #include <dcpp/core/io/File.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/util/Util.h>
 #include <dcpp/util/text/Text.h>
 
@@ -64,14 +65,14 @@ std::mutex& cacheMutex() {
 
 bool identify(const string& path, Source& source) {
 	std::error_code error;
-	auto file = fs::absolute(fs::u8path(path), error);
+	auto file = fs::absolute(toFsPath(path), error);
 	if(error) return false;
 	file = file.lexically_normal();
 	const auto size = fs::file_size(file, error);
 	if(error) return false;
 	const auto time = fs::last_write_time(file, error);
 	if(error) return false;
-	source.path = file.u8string();
+	source.path = fromFsPath(file);
 #ifdef _WIN32
 	source.path = Text::toLower(source.path);
 #endif
@@ -82,7 +83,7 @@ bool identify(const string& path, Source& source) {
 
 /** The package's file name, readable, then a hash of the version, so each version has its own. */
 string folderName(const string& path, const Source& source) {
-	auto base = fs::u8path(path).stem().u8string();
+	auto base = fromFsPath(toFsPath(path).stem());
 	for(auto& c: base) {
 		const auto u = static_cast<unsigned char>(c);
 		if(!((u >= '0' && u <= '9') || (u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z') || c == '-' || c == '_')) c = '_';
@@ -146,15 +147,15 @@ bool readNote(const string& folder, Note& note) {
 
 void removeFolder(const string& folder) {
 	std::error_code ignored;
-	fs::remove_all(fs::u8path(folder), ignored);
+	fs::remove_all(toFsPath(folder), ignored);
 }
 
 /** The folders (ending in a path separator) in a kind's directory. */
 std::vector<string> listFolders(const string& directory) {
 	std::vector<string> folders;
 	std::error_code error;
-	for(fs::directory_iterator i(fs::u8path(directory), error), end; !error && i != end; i.increment(error)) {
-		folders.push_back(i->path().u8string() + PATH_SEPARATOR_STR);
+	for(fs::directory_iterator i(toFsPath(directory), error), end; !error && i != end; i.increment(error)) {
+		folders.push_back(fromFsPath(i->path()) + PATH_SEPARATOR_STR);
 	}
 	return folders;
 }

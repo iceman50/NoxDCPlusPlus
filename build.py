@@ -192,7 +192,7 @@ def linux_needs(options):
     kind = "clang" if "clang" in text else "gcc"
     version = numbers(says(compiler, "-dumpversion" if kind == "clang" else "-dumpfullversion"))
     needs.append(Need("Clang" if kind == "clang" else "GCC", dotted(version), version >= OLDEST[kind],
-                      "%s or later (made and tested with 14, 15 and 16): %s" % (dotted(OLDEST[kind][:1]), setup)))
+                      "%s or later (made and tested with 14 and 16): %s" % (dotted(OLDEST[kind][:1]), setup)))
     # What the compiler finds is what the build gets.
     macros = says(compiler, "-E", "-dM", "-include", "openssl/opensslv.h", "-x", "c++", "/dev/null") if version else ""
     parts = [re.search(r"define OPENSSL_VERSION_%s +(\d+)" % part, macros) for part in ("MAJOR", "MINOR", "PATCH")]
@@ -347,6 +347,8 @@ def test(options):
         with tempfile.TemporaryDirectory(prefix="part-", dir=folder, ignore_cleanup_errors=True) as place:
             shutil.copytree(folder / "runtime", place, dirs_exist_ok=True)
             values = dict(os.environ, GTEST_TOTAL_SHARDS=str(parts), GTEST_SHARD_INDEX=str(part))
+            if options.checks and WINDOWS:
+                values["PATH"] = str(build_folder(options) / "bin") + os.pathsep + values.get("PATH", "")   # the libraries of that build
             try:
                 done = subprocess.run(command, cwd=place, env=values, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=options.timeout)
                 return name, done.returncode, done.stdout.decode("utf-8", "replace").strip()

@@ -143,8 +143,6 @@ private:
 	/** Set from the validator's thread: the secondary address to re-announce in the next INF (0 none, 4, 6). */
 	std::atomic<int> hbriReannounce { 0 };
 
-	static const vector<StringList> searchExts;
-
 	virtual void checkNick(string& nick);
 
 	OnlineUser& getUser(const uint32_t aSID, const CID& aCID);

@@ -28,6 +28,7 @@
 
 #include <dcpp/connection/ConnectionManager.h>
 #include <dcpp/connection/UserConnection.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/events/LogManager.h>
 #include <dcpp/hash/value/Encoder.h>
 #include <dcpp/hub/Client.h>
@@ -102,9 +103,9 @@ string queueTarget(const string& target) {
 	if(target.empty() || target.size() > 1024) return target;
 	try {
 		const string folder = SETTING(DOWNLOAD_DIRECTORY);
-		const auto given = fs::u8path(target);
+		const auto given = toFsPath(target);
 		if(folder.empty() || given.is_absolute() || given.has_root_name() || given.has_root_directory()) return target;
-		return (fs::u8path(folder) / given).make_preferred().u8string();
+		return fromFsPath((toFsPath(folder) / given).make_preferred());
 	} catch(...) {
 		return target;
 	}
@@ -115,9 +116,9 @@ bool insideDownloadFolder(const string& target) {
 	if(target.empty() || target.size() > 1024 || !validPluginText(target.data(), target.size())) return false;
 	if(SETTING(DOWNLOAD_DIRECTORY).empty()) return false;
 	try {
-		auto root = fs::weakly_canonical(fs::u8path(SETTING(DOWNLOAD_DIRECTORY)));
+		auto root = fs::weakly_canonical(toFsPath(SETTING(DOWNLOAD_DIRECTORY)));
 		if(!root.has_filename()) root = root.parent_path();      // the setting ends with a separator, which a folder not made yet keeps
-		const auto path = fs::weakly_canonical(fs::u8path(target));
+		const auto path = fs::weakly_canonical(toFsPath(target));
 		if(!path.is_absolute() || !path.has_filename() || path == root) return false;      // a file in the folder, not the folder
 		auto it = path.begin();
 		for(auto part = root.begin(); part != root.end(); ++part, ++it) {

@@ -44,6 +44,7 @@
 #include <dcpp/search/SearchResult.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <dcpp/core/io/db/SQLiteDB.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/core/io/stream/Streams.h>
 #include <dcpp/core/io/xml/SimpleXML.h>
 #include <dcpp/core/timer/TimerManager.h>
@@ -2427,8 +2428,8 @@ TEST(SFVDirectoryReaderTest, reads_each_directory_once_and_agrees_with_sfv_reade
 		("dcpp-sfv-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 	std::filesystem::create_directories(base / "one");
 	std::filesystem::create_directories(base / "two");
-	const auto one = (base / "one").u8string() + PATH_SEPARATOR_STR;
-	const auto two = (base / "two").u8string() + PATH_SEPARATOR_STR;
+	const auto one = fromFsPath(base / "one") + PATH_SEPARATOR_STR;
+	const auto two = fromFsPath(base / "two") + PATH_SEPARATOR_STR;
 	writeFile(one + "a.sfv", "; comment\r\nfirst.bin 1234abcd\r\nsecond.bin\tdeadbeef\r\n");
 	writeFile(one + "b.sfv", "third.bin 00000042\r\n");
 	writeFile(two + "c.sfv", "first.bin cafef00d\r\n");

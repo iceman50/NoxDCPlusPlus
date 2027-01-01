@@ -56,7 +56,7 @@ TEST_F(FavoriteTabTextTest, PersistsUnicodeAndXmlCharactersAcrossRestartAndClear
 	hub.setName("Original favorite name");
 	hub.setServer("adcs://example.invalid:411");
 	hub.setFailoverServers(StringList { "adcs://backup.example.invalid:411" });
-	const string label = u8"Movies & <Friends> \"\u00e9\u2605\"";
+	const string label = "Movies & <Friends> \"\u00e9\u2605\"";
 	hub.setTabText(label);
 	FavoriteManager::getInstance()->addFavorite(hub);
 	reload();

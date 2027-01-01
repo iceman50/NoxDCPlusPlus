@@ -18,6 +18,7 @@
 #include <thread>
 
 #include <dcpp/core/io/File.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/core/timer/TimerManager.h>
 #include <dcpp/events/LogManager.h>
 #include <dcpp/hub/ClientManager.h>
@@ -191,8 +192,8 @@ protected:
 		fs::create_directories(directory);
 		Util::PathsMap paths;
 		for(int path = 0; path < Util::PATH_LAST; ++path)
-			paths[static_cast<Util::Paths>(path)] = directory.u8string() + "/";
-		paths[Util::PATH_NOTEPAD] = directory.u8string() + "/Notepad.txt";
+			paths[static_cast<Util::Paths>(path)] = fromFsPath(directory) + "/";
+		paths[Util::PATH_NOTEPAD] = fromFsPath(directory) + "/Notepad.txt";
 		Util::initialize(paths);
 		SettingsManager::newInstance();
 		LogManager::newInstance();
@@ -430,7 +431,7 @@ TEST_F(Dcapi2Test, HostInfoDescribesTheHostAndHonorsTheSizeOfTheCaller) {
 	EXPECT_EQ(string(PluginPackage::hostPlatform()), textOf(info.platform));
 	EXPECT_NE("", textOf(info.locale));
 	EXPECT_NE(string::npos, textOf(info.data_dir).find(probe.uuid));
-	EXPECT_TRUE(fs::is_directory(fs::u8path(textOf(info.data_dir))));
+	EXPECT_TRUE(fs::is_directory(toFsPath(textOf(info.data_dir))));
 	const auto last = textOf(info.data_dir).back();
 	EXPECT_TRUE(last == '/' || last == '\\');
 	EXPECT_EQ(string::npos, textOf(info.host_name).find('\0'));
@@ -2016,9 +2017,9 @@ TEST_F(Dcapi2Test, ObjectsThatDoNotExistAreStaleOrNotFound) {
 	EXPECT_EQ(DCAPI2_E_ARG, host->queue_add_file(session, str("not a root"), 10, str("/x")));
 	EXPECT_EQ(DCAPI2_E_ARG, host->queue_add_file(session, str("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), 10, str("")));
 	// A target is inside the download folder, or it is refused (a relative one is taken to be inside it).
-	SettingsManager::getInstance()->set(SettingsManager::DOWNLOAD_DIRECTORY, (directory / "Downloads").u8string() + "/");
+	SettingsManager::getInstance()->set(SettingsManager::DOWNLOAD_DIRECTORY, fromFsPath(directory / "Downloads") + "/");
 	for(const string target: std::vector<string> { "../escaped.bin", "sub/../../escaped.bin", "..", ".", "sub/..",
-		directory.u8string() + "/../escaped.bin", directory.u8string() + "/Downloads/../escaped.bin" })
+		fromFsPath(directory) + "/../escaped.bin", fromFsPath(directory) + "/Downloads/../escaped.bin" })
 		EXPECT_EQ(DCAPI2_E_ARG, host->queue_add_file(session, str("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), 10, str(target))) << target;
 	EXPECT_EQ(DCAPI2_E_FAIL, host->queue_add_file(session, str("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), 10, str("relative.bin")))
 		<< "it is inside the folder: the queue refuses the hash of nothing, not the place";
@@ -2041,7 +2042,7 @@ TEST_F(Dcapi2Test, UdpGoesOnlyToPublicAddressesAndRawLinesToLiveConnections) {
 TEST_F(Dcapi2Test, QueueTargetsAreRelativeToTheDownloadFolderAndAdditionsAreLimited) {
 	const auto downloads = directory / "Downloads";
 	fs::create_directories(downloads);
-	SettingsManager::getInstance()->set(SettingsManager::DOWNLOAD_DIRECTORY, downloads.u8string() + "/");
+	SettingsManager::getInstance()->set(SettingsManager::DOWNLOAD_DIRECTORY, fromFsPath(downloads) + "/");
 	auto& probe = start(DCAPI2_CAP_QUEUE_READ | DCAPI2_CAP_QUEUE_WRITE);
 	const auto* host = probe.host;
 	auto* session = probe.session;
@@ -2056,7 +2057,7 @@ TEST_F(Dcapi2Test, QueueTargetsAreRelativeToTheDownloadFolderAndAdditionsAreLimi
 
 	// A plugin cannot read where the download folder is, so a target without a drive or a root is inside it.
 	ASSERT_EQ(DCAPI2_OK, host->queue_add_file(session, str(hashOf(1)), 100, str("movies/one.bin")));
-	const auto whole = (downloads / "movies" / "one.bin").u8string();
+	const auto whole = fromFsPath(downloads / "movies" / "one.bin");
 	alignas(8) char buffer[2048];
 	size_t needed = 0;
 	ASSERT_EQ(DCAPI2_OK, host->queue_info(session, str("movies/one.bin"), buffer, sizeof(buffer), &needed));
@@ -2071,7 +2072,7 @@ TEST_F(Dcapi2Test, QueueTargetsAreRelativeToTheDownloadFolderAndAdditionsAreLimi
 	EXPECT_EQ(DCAPI2_E_NOTFOUND, host->queue_info(session, str(whole), buffer, sizeof(buffer), &needed));
 
 	// A way out through .. does not make a target outside the folder inside it.
-	for(const string target: std::vector<string> { "../escaped.bin", "movies/../../escaped.bin", (directory / "outside.bin").u8string() })
+	for(const string target: std::vector<string> { "../escaped.bin", "movies/../../escaped.bin", fromFsPath(directory / "outside.bin") })
 		EXPECT_EQ(DCAPI2_E_ARG, host->queue_add_file(session, str(hashOf(2)), 100, str(target))) << target;
 
 	// 100 additions in ten seconds (the first of them is counted).

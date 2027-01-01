@@ -6,6 +6,7 @@
 
 #include <dcpp/transfer/private/PrivateTransferStorage.h>
 #include <dcpp/core/io/File.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/util/text/Text.h>
 #include <dcpp/settings/SettingsManager.h>
 #include <cstdlib>
@@ -58,7 +59,7 @@ std::string provenance(const std::string& path) {
 
 bool sameVolume(const std::filesystem::path& a, const std::filesystem::path& b) {
 #ifdef _WIN32
-	return Util::stricmp(a.root_name().u8string(), b.root_name().u8string()) == 0;
+	return Util::stricmp(fromFsPath(a.root_name()), fromFsPath(b.root_name())) == 0;
 #else
 	struct stat x {}, y {};
 	return ::stat(a.c_str(), &x) == 0 && ::stat(b.c_str(), &y) == 0 && x.st_dev == y.st_dev;
@@ -75,15 +76,15 @@ protected:
 	pft::Metadata metadata;
 
 	void SetUp() override {
-		base = std::filesystem::current_path() / "build" / std::filesystem::u8path("dcpp-private-test-" + pft::randomHex(16));
+		base = std::filesystem::current_path() / "build" / toFsPath("dcpp-private-test-" + pft::randomHex(16));
 		std::filesystem::create_directory(base);
 		Util::PathsMap paths;
 		for(auto key : { Util::PATH_USER_CONFIG, Util::PATH_USER_LOCAL, Util::PATH_GLOBAL_CONFIG, Util::PATH_RESOURCES, Util::PATH_LOCALE,
 				Util::PATH_DOWNLOADS, Util::PATH_FILE_LISTS, Util::PATH_HUB_LISTS })
-			paths[key] = base.u8string() + PATH_SEPARATOR;
+			paths[key] = fromFsPath(base) + PATH_SEPARATOR;
 		Util::initialize(paths);
 		SettingsManager::newInstance();
-		source = (base / "source.txt").u8string();
+		source = fromFsPath(base / "source.txt");
 		File(source, File::WRITE, File::CREATE | File::TRUNCATE).write("private bytes");
 		auto file = pft::PrivateFile::openSource(source);
 		auto h = file->hashes(file->size(), [] { return false; });
@@ -143,19 +144,19 @@ TEST_F(PrivateStorage, stable_source_denies_mutation_and_bounds_reads) {
 
 #ifndef _WIN32
 TEST_F(PrivateStorage, source_must_be_a_regular_file_in_a_real_place) {
-	const auto link = (base / "link.txt").u8string();
+	const auto link = fromFsPath(base / "link.txt");
 	std::filesystem::create_symlink(source, link);
 	EXPECT_THROW(pft::PrivateFile::openSource(link), FileException);
-	EXPECT_THROW(pft::PrivateFile::openSource(base.u8string()), FileException);
+	EXPECT_THROW(pft::PrivateFile::openSource(fromFsPath(base)), FileException);
 	EXPECT_THROW(pft::PrivateFile::openSource("source.txt"), FileException);
 	EXPECT_THROW(pft::PrivateFile::openSource(""), FileException);
-	EXPECT_THROW(pft::PrivateFile::openSource((base / "missing.txt").u8string()), FileException);
+	EXPECT_THROW(pft::PrivateFile::openSource(fromFsPath(base / "missing.txt")), FileException);
 	// A folder on the way may be a link: it is the user's own choice and is followed once.
 	const auto folder = base / "folder";
 	std::filesystem::create_directory(folder);
 	std::filesystem::create_directory_symlink(folder, base / "folder-link");
 	std::filesystem::copy_file(source, folder / "inside.txt");
-	EXPECT_NO_THROW(pft::PrivateFile::openSource((base / "folder-link" / "inside.txt").u8string()));
+	EXPECT_NO_THROW(pft::PrivateFile::openSource(fromFsPath(base / "folder-link" / "inside.txt")));
 }
 #endif
 
@@ -196,7 +197,7 @@ TEST_F(PrivateStorage, real_attachment_policy_provenance_and_no_overwrite) {
 	ASSERT_NO_THROW(file->verifyAndScan(metadata, [] { return false; }));
 	EXPECT_THROW(file->write(13, "", 0), FileException);
 	auto saved = file->publish();
-	EXPECT_EQ((base / metadata.name).u8string(), saved);
+	EXPECT_EQ(fromFsPath(base / metadata.name), saved);
 	EXPECT_EQ("private bytes", File(saved, File::READ, File::OPEN).read());
 	EXPECT_NE(std::string::npos, provenance(saved).find(provenanceText));
 	EXPECT_TRUE(pft::isPrivatePath(saved));
@@ -206,7 +207,7 @@ TEST_F(PrivateStorage, real_attachment_policy_provenance_and_no_overwrite) {
 	ASSERT_EQ(0, ::stat(saved.c_str(), &info));
 	EXPECT_EQ(0u, info.st_mode & 0111);
 #endif
-	auto alias = (base / "hardlink.txt").u8string();
+	auto alias = fromFsPath(base / "hardlink.txt");
 	std::filesystem::create_hard_link(saved, alias);
 	EXPECT_TRUE(pft::isPrivatePath(alias));
 	EXPECT_THROW(pft::PrivateFile::createDestination(metadata), FileException);
@@ -220,14 +221,14 @@ TEST_F(PrivateStorage, configured_download_directory_and_custom_filename) {
 	std::filesystem::create_directory(downloads);
 	std::filesystem::create_directory(chosen);
 	// The setting need not end with a separator.
-	SettingsManager::getInstance()->set(SettingsManager::DOWNLOAD_DIRECTORY, downloads.u8string());
-	EXPECT_EQ((downloads / metadata.name).u8string(), pft::defaultDownloadPath(metadata.name));
+	SettingsManager::getInstance()->set(SettingsManager::DOWNLOAD_DIRECTORY, fromFsPath(downloads));
+	EXPECT_EQ(fromFsPath(downloads / metadata.name), pft::defaultDownloadPath(metadata.name));
 	{
 		auto file = pft::PrivateFile::createDestination(metadata);
-		EXPECT_EQ((downloads / metadata.name).u8string(), file->targetPath());
+		EXPECT_EQ(fromFsPath(downloads / metadata.name), file->targetPath());
 	}
 	EXPECT_TRUE(std::filesystem::is_directory(downloads));
-	const auto target = (chosen / "renamed file.txt").u8string();
+	const auto target = fromFsPath(chosen / "renamed file.txt");
 	auto file = pft::PrivateFile::createDestination(metadata, target);
 	file->write(0, "private bytes", 13);
 	file->verifyAndScan(metadata, [] { return false; });
@@ -241,7 +242,7 @@ TEST_F(PrivateStorage, configured_download_directory_and_custom_filename) {
 TEST_F(PrivateStorage, destination_collision_after_accept_preserves_existing_file) {
 	const auto chosen = base / "chosen";
 	std::filesystem::create_directory(chosen);
-	const auto target = (chosen / "existing.txt").u8string();
+	const auto target = fromFsPath(chosen / "existing.txt");
 	{
 		auto file = pft::PrivateFile::createDestination(metadata, target);
 		file->write(0, "private bytes", 13);
@@ -256,13 +257,13 @@ TEST_F(PrivateStorage, destination_collision_after_accept_preserves_existing_fil
 
 TEST_F(PrivateStorage, selected_paths_reject_streams_reserved_names_and_staging) {
 	for(const auto& name : { "NUL.txt", "file:stream", "trailing.", "trailing " })
-		EXPECT_THROW(pft::PrivateFile::createDestination(metadata, (base / name).u8string()), FileException);
+		EXPECT_THROW(pft::PrivateFile::createDestination(metadata, fromFsPath(base / name)), FileException);
 	EXPECT_THROW(pft::PrivateFile::createDestination(metadata, source), FileException);
 	const auto staging = base / (".DCPlusPlus-PrivateSend-" + pft::randomHex(16));
 	std::filesystem::create_directory(staging);
-	EXPECT_TRUE(pft::isPrivatePath(staging.u8string()));
-	EXPECT_TRUE(pft::isPrivatePath((staging / "unfinished.txt").u8string()));
-	EXPECT_THROW(pft::PrivateFile::createDestination(metadata, (staging / "bad.txt").u8string()), FileException);
+	EXPECT_TRUE(pft::isPrivatePath(fromFsPath(staging)));
+	EXPECT_TRUE(pft::isPrivatePath(fromFsPath(staging / "unfinished.txt")));
+	EXPECT_THROW(pft::PrivateFile::createDestination(metadata, fromFsPath(staging / "bad.txt")), FileException);
 }
 
 TEST_F(PrivateStorage, save_to_another_volume_preserves_provenance_and_cleans_staging) {
@@ -272,7 +273,7 @@ TEST_F(PrivateStorage, save_to_another_volume_preserves_provenance_and_cleans_st
 	otherVolume = temporary / ("dcpp-private-test-" + pft::randomHex(16));
 	ASSERT_TRUE(std::filesystem::create_directory(otherVolume));
 	{
-		auto file = pft::PrivateFile::createDestination(metadata, (otherVolume / "interrupted.txt").u8string());
+		auto file = pft::PrivateFile::createDestination(metadata, fromFsPath(otherVolume / "interrupted.txt"));
 		file->write(0, "private bytes", 13);
 		EXPECT_THROW(file->verifyAndScan(metadata, [&] {
 			for(const auto& entry : std::filesystem::directory_iterator(otherVolume))
@@ -284,7 +285,7 @@ TEST_F(PrivateStorage, save_to_another_volume_preserves_provenance_and_cleans_st
 	EXPECT_TRUE(std::filesystem::is_empty(otherVolume));
 	EXPECT_EQ(0u, stagedFiles());
 	for(bool cancel : { true, false }) {
-		const auto target = (otherVolume / (cancel ? "cancelled.txt" : "saved.txt")).u8string();
+		const auto target = fromFsPath(otherVolume / (cancel ? "cancelled.txt" : "saved.txt"));
 		{
 			std::shared_ptr<pft::PrivateFile> file;
 			ASSERT_NO_THROW(file = pft::PrivateFile::createDestination(metadata, target));
@@ -308,8 +309,8 @@ TEST_F(PrivateStorage, save_to_another_volume_preserves_provenance_and_cleans_st
 }
 
 TEST_F(PrivateStorage, private_tree_aliases_and_names_fail_closed) {
-	EXPECT_TRUE(pft::isPrivatePath((base / "PrivateSend" / "Received" / "x").u8string()));
-	EXPECT_TRUE(pft::isPrivatePath((base / "other" / ".." / "PrivateSend" / "x").u8string()));
+	EXPECT_TRUE(pft::isPrivatePath(fromFsPath(base / "PrivateSend" / "Received" / "x")));
+	EXPECT_TRUE(pft::isPrivatePath(fromFsPath(base / "other" / ".." / "PrivateSend" / "x")));
 	EXPECT_FALSE(pft::isPrivatePath(source));
 	for(const auto& name : { "../escape", "NUL.txt", "file:stream" }) {
 		auto m = metadata;
@@ -325,51 +326,51 @@ TEST_F(PrivateStorage, scanner_and_full_check_resolve_names_junctions_and_marker
 	const auto lookalike = shared / "PrivateSend";
 	for(const auto& dir : { shared, received, staging, lookalike })
 		std::filesystem::create_directories(dir);
-	File((shared / "public.txt").u8string(), File::WRITE, File::CREATE | File::TRUNCATE).write("public");
-	File((shared / "marked.txt").u8string(), File::WRITE, File::CREATE | File::TRUNCATE).write("marked");
-	if(!writeMarker((shared / "marked.txt").u8string()))
+	File(fromFsPath(shared / "public.txt"), File::WRITE, File::CREATE | File::TRUNCATE).write("public");
+	File(fromFsPath(shared / "marked.txt"), File::WRITE, File::CREATE | File::TRUNCATE).write("marked");
+	if(!writeMarker(fromFsPath(shared / "marked.txt")))
 		GTEST_SKIP() << "The file system can't carry the marker";
-	File((received / "inside.txt").u8string(), File::WRITE, File::CREATE | File::TRUNCATE).write("private");
-	File((staging / "unfinished.txt").u8string(), File::WRITE, File::CREATE | File::TRUNCATE).write("partial");
-	File((base / "PrivateSend").u8string() + "File", File::WRITE, File::CREATE | File::TRUNCATE).write("sibling");
+	File(fromFsPath(received / "inside.txt"), File::WRITE, File::CREATE | File::TRUNCATE).write("private");
+	File(fromFsPath(staging / "unfinished.txt"), File::WRITE, File::CREATE | File::TRUNCATE).write("partial");
+	File(fromFsPath(base / "PrivateSend") + "File", File::WRITE, File::CREATE | File::TRUNCATE).write("sibling");
 	const auto staged = ".DCPlusPlus-PrivateSend-" + pft::randomHex(16);
-	File((shared / staged).u8string(), File::WRITE, File::CREATE | File::TRUNCATE).write("staged name");
+	File(fromFsPath(shared / staged), File::WRITE, File::CREATE | File::TRUNCATE).write("staged name");
 
 	const auto junction = shared / "junction";
 #ifdef _WIN32
-	const auto command = "mklink /J \"" + junction.u8string() + "\" \"" + received.u8string() + "\" >NUL 2>&1";
+	const auto command = "mklink /J \"" + fromFsPath(junction) + "\" \"" + fromFsPath(received) + "\" >NUL 2>&1";
 	ASSERT_EQ(0, std::system(command.c_str()));
 #else
 	std::filesystem::create_directory_symlink(received, junction);
 #endif
 	ASSERT_TRUE(std::filesystem::exists(junction));
-	const auto dir = [](const std::filesystem::path& p) { return p.u8string() + PATH_SEPARATOR_STR; };
+	const auto dir = [](const std::filesystem::path& p) { return fromFsPath(p) + PATH_SEPARATOR_STR; };
 
 	// The full check, for single paths.
-	EXPECT_FALSE(pft::isPrivatePath((shared / "public.txt").u8string()));
-	EXPECT_TRUE(pft::isPrivatePath((shared / "marked.txt").u8string()));
-	EXPECT_TRUE(pft::isPrivatePath((shared / staged).u8string()));
-	EXPECT_TRUE(pft::isPrivatePath((received / "inside.txt").u8string()));
-	EXPECT_TRUE(pft::isPrivatePath((staging / "unfinished.txt").u8string()));
-	EXPECT_FALSE(pft::isPrivatePath((base / "PrivateSendFile").u8string()));
+	EXPECT_FALSE(pft::isPrivatePath(fromFsPath(shared / "public.txt")));
+	EXPECT_TRUE(pft::isPrivatePath(fromFsPath(shared / "marked.txt")));
+	EXPECT_TRUE(pft::isPrivatePath(fromFsPath(shared / staged)));
+	EXPECT_TRUE(pft::isPrivatePath(fromFsPath(received / "inside.txt")));
+	EXPECT_TRUE(pft::isPrivatePath(fromFsPath(staging / "unfinished.txt")));
+	EXPECT_FALSE(pft::isPrivatePath(fromFsPath(base / "PrivateSendFile")));
 	EXPECT_FALSE(pft::isPrivatePath(source));
-	EXPECT_FALSE(pft::isPrivatePath((shared / "missing.txt").u8string()));
+	EXPECT_FALSE(pft::isPrivatePath(fromFsPath(shared / "missing.txt")));
 	EXPECT_FALSE(pft::isPrivatePath(dir(lookalike)));
 	// Junctions into private storage are resolved, not compared by name.
-	EXPECT_TRUE(pft::isPrivatePath((junction / "inside.txt").u8string()));
+	EXPECT_TRUE(pft::isPrivatePath(fromFsPath(junction / "inside.txt")));
 	EXPECT_TRUE(pft::isPrivatePath(dir(junction)));
 
 	// Names only, no file system access.
-	EXPECT_TRUE(pft::isPrivateLocation((received / "inside.txt").u8string()));
-	EXPECT_TRUE(pft::isPrivateLocation((staging / "unfinished.txt").u8string()));
-	EXPECT_FALSE(pft::isPrivateLocation((shared / "marked.txt").u8string()));
-	EXPECT_FALSE(pft::isPrivateLocation((base / "PrivateSendFile").u8string()));
-	EXPECT_TRUE(pft::hasPrivateMarker((shared / "marked.txt").u8string()));
-	EXPECT_FALSE(pft::hasPrivateMarker((shared / "public.txt").u8string()));
+	EXPECT_TRUE(pft::isPrivateLocation(fromFsPath(received / "inside.txt")));
+	EXPECT_TRUE(pft::isPrivateLocation(fromFsPath(staging / "unfinished.txt")));
+	EXPECT_FALSE(pft::isPrivateLocation(fromFsPath(shared / "marked.txt")));
+	EXPECT_FALSE(pft::isPrivateLocation(fromFsPath(base / "PrivateSendFile")));
+	EXPECT_TRUE(pft::hasPrivateMarker(fromFsPath(shared / "marked.txt")));
+	EXPECT_FALSE(pft::hasPrivateMarker(fromFsPath(shared / "public.txt")));
 	// The marker belongs to the file, so another name for it carries it too.
 	std::filesystem::create_hard_link(shared / "marked.txt", base / "marked-alias.txt");
-	EXPECT_TRUE(pft::hasPrivateMarker((base / "marked-alias.txt").u8string()));
-	EXPECT_TRUE(pft::isPrivatePath((base / "marked-alias.txt").u8string()));
+	EXPECT_TRUE(pft::hasPrivateMarker(fromFsPath(base / "marked-alias.txt")));
+	EXPECT_TRUE(pft::isPrivatePath(fromFsPath(base / "marked-alias.txt")));
 
 	const pft::PrivatePathScanner scanner;
 	EXPECT_FALSE(scanner.isPrivateRoot(dir(shared)));
@@ -379,16 +380,16 @@ TEST_F(PrivateStorage, scanner_and_full_check_resolve_names_junctions_and_marker
 	EXPECT_TRUE(scanner.isPrivateRoot(dir(staging)));
 
 	EXPECT_TRUE(scanner.isPrivateDirectory(dir(received), "Received", false));
-	EXPECT_TRUE(scanner.isPrivateDirectory(dir(staging), staging.filename().u8string(), false));
+	EXPECT_TRUE(scanner.isPrivateDirectory(dir(staging), fromFsPath(staging.filename()), false));
 	EXPECT_TRUE(scanner.isPrivateDirectory(dir(junction), "junction", true));
 	EXPECT_FALSE(scanner.isPrivateDirectory(dir(lookalike), "PrivateSend", false));
 	EXPECT_FALSE(scanner.isPrivateDirectory(dir(shared / "plain"), "plain", false));
 
-	EXPECT_FALSE(scanner.isPrivateFile((shared / "public.txt").u8string(), "public.txt", false));
+	EXPECT_FALSE(scanner.isPrivateFile(fromFsPath(shared / "public.txt"), "public.txt", false));
 	// A regular file's marker is checked when it is hashed, not by the scan.
-	EXPECT_FALSE(scanner.isPrivateFile((shared / "marked.txt").u8string(), "marked.txt", false));
-	EXPECT_TRUE(scanner.isPrivateFile((shared / staged).u8string(), staged, false));
-	EXPECT_TRUE(scanner.isPrivateFile((received / "inside.txt").u8string(), "inside.txt", false));
+	EXPECT_FALSE(scanner.isPrivateFile(fromFsPath(shared / "marked.txt"), "marked.txt", false));
+	EXPECT_TRUE(scanner.isPrivateFile(fromFsPath(shared / staged), staged, false));
+	EXPECT_TRUE(scanner.isPrivateFile(fromFsPath(received / "inside.txt"), "inside.txt", false));
 
 	std::filesystem::remove(junction);
 }
@@ -398,17 +399,17 @@ TEST_F(PrivateStorage, startup_removes_only_partial_files) {
 	auto saved = base / "PrivateSend" / "Received";
 	std::filesystem::create_directories(old);
 	std::filesystem::create_directories(saved);
-	File((old / "old.txt").u8string(), File::WRITE, File::CREATE | File::TRUNCATE).write("partial");
-	File((saved / "keep.txt").u8string(), File::WRITE, File::CREATE | File::TRUNCATE).write("complete");
+	File(fromFsPath(old / "old.txt"), File::WRITE, File::CREATE | File::TRUNCATE).write("partial");
+	File(fromFsPath(saved / "keep.txt"), File::WRITE, File::CREATE | File::TRUNCATE).write("complete");
 	EXPECT_TRUE(pft::purgeUnfinished());
 	EXPECT_FALSE(std::filesystem::exists(old));
-	EXPECT_EQ("complete", File((saved / "keep.txt").u8string(), File::READ, File::OPEN).read());
+	EXPECT_EQ("complete", File(fromFsPath(saved / "keep.txt"), File::READ, File::OPEN).read());
 	// Something that isn't one of ours is left alone, and reported.
 	const auto stranger = base / "PrivateSend" / "Pending" / "not-ours";
 	std::filesystem::create_directories(stranger);
-	File((stranger / "keep.txt").u8string(), File::WRITE, File::CREATE | File::TRUNCATE).write("not ours");
+	File(fromFsPath(stranger / "keep.txt"), File::WRITE, File::CREATE | File::TRUNCATE).write("not ours");
 	EXPECT_FALSE(pft::purgeUnfinished());
-	EXPECT_EQ("not ours", File((stranger / "keep.txt").u8string(), File::READ, File::OPEN).read());
+	EXPECT_EQ("not ours", File(fromFsPath(stranger / "keep.txt"), File::READ, File::OPEN).read());
 }
 
 #ifndef _WIN32
@@ -446,29 +447,29 @@ TEST_F(PrivateStorage, descriptors_are_released_on_every_path) {
 		const auto name = std::to_string(round);
 		{
 			// Received and saved, then the other side of the copy to another file system.
-			auto file = pft::PrivateFile::createDestination(metadata, (base / ("saved" + name)).u8string());
+			auto file = pft::PrivateFile::createDestination(metadata, fromFsPath(base / ("saved" + name)));
 			file->write(0, "private bytes", 13);
 			ASSERT_NO_THROW(file->verifyAndScan(metadata, [] { return false; }));
 			file->publish();
 		}
 		{
 			// Abandoned before and after the data arrived, and after a failed check.
-			auto file = pft::PrivateFile::createDestination(metadata, (base / ("abandoned" + name)).u8string());
+			auto file = pft::PrivateFile::createDestination(metadata, fromFsPath(base / ("abandoned" + name)));
 			file->write(0, "private bytes", 13);
 		}
 		{
-			auto file = pft::PrivateFile::createDestination(metadata, (base / ("failed" + name)).u8string());
+			auto file = pft::PrivateFile::createDestination(metadata, fromFsPath(base / ("failed" + name)));
 			file->write(0, "private bytes", 13);
 			auto m = metadata;
 			m.tth = std::string(39, 'A');
 			EXPECT_THROW(file->verifyAndScan(m, [] { return false; }), FileException);
 		}
-		EXPECT_THROW(pft::PrivateFile::createDestination(metadata, (base / "saved0").u8string()), FileException);
+		EXPECT_THROW(pft::PrivateFile::createDestination(metadata, fromFsPath(base / "saved0")), FileException);
 		{
 			auto file = pft::PrivateFile::openSource(source);
 			file->hashes(file->size(), [] { return false; });
 		}
-		EXPECT_THROW(pft::PrivateFile::openSource((base / "missing").u8string()), FileException);
+		EXPECT_THROW(pft::PrivateFile::openSource(fromFsPath(base / "missing")), FileException);
 		EXPECT_TRUE(pft::purgeUnfinished());
 	}
 	EXPECT_EQ(before, open());
@@ -479,17 +480,17 @@ TEST_F(PrivateStorage, links_in_the_destination_folder_are_resolved_once) {
 	const auto real = base / "real";
 	std::filesystem::create_directory(real);
 	std::filesystem::create_directory_symlink(real, base / "alias");
-	const auto target = (base / "alias" / "saved.txt").u8string();
+	const auto target = fromFsPath(base / "alias" / "saved.txt");
 	auto file = pft::PrivateFile::createDestination(metadata, target);
 	file->write(0, "private bytes", 13);
 	ASSERT_NO_THROW(file->verifyAndScan(metadata, [] { return false; }));
 	EXPECT_EQ(target, file->publish());
-	EXPECT_EQ("private bytes", File((real / "saved.txt").u8string(), File::READ, File::OPEN).read());
+	EXPECT_EQ("private bytes", File(fromFsPath(real / "saved.txt"), File::READ, File::OPEN).read());
 	// A link where the file itself should go counts as taken, even when it leads nowhere.
 	std::filesystem::create_symlink(base / "nowhere", base / "taken.txt");
-	EXPECT_THROW(pft::PrivateFile::createDestination(metadata, (base / "taken.txt").u8string()), FileException);
+	EXPECT_THROW(pft::PrivateFile::createDestination(metadata, fromFsPath(base / "taken.txt")), FileException);
 	EXPECT_THROW(pft::PrivateFile::createDestination(metadata, "saved.txt"), FileException);
-	EXPECT_THROW(pft::PrivateFile::createDestination(metadata, (base / "missing" / "saved.txt").u8string()), FileException);
+	EXPECT_THROW(pft::PrivateFile::createDestination(metadata, fromFsPath(base / "missing" / "saved.txt")), FileException);
 }
 #endif
 #endif

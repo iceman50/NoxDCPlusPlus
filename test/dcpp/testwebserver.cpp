@@ -27,6 +27,7 @@
 
 #include <dcpp/connection/socket/SSLSocket.h>
 #include <dcpp/core/crypto/CryptoManager.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/core/timer/TimerManager.h>
 #include <dcpp/events/LogManager.h>
 #include <dcpp/hub/ClientManager.h>
@@ -110,7 +111,7 @@ protected:
 		std::filesystem::create_directories(base);
 		Util::PathsMap paths;
 		for(int path = 0; path < Util::PATH_LAST; ++path) {
-			paths[static_cast<Util::Paths>(path)] = base.u8string() + PATH_SEPARATOR;
+			paths[static_cast<Util::Paths>(path)] = fromFsPath(base) + PATH_SEPARATOR;
 		}
 		Util::initialize(paths);
 		SettingsManager::newInstance();
@@ -118,8 +119,8 @@ protected:
 		TimerManager::newInstance();
 		ClientManager::newInstance();
 		CryptoManager::newInstance();
-		SettingsManager::getInstance()->set(SettingsManager::TLS_CERTIFICATE_FILE, (base / "local.crt").u8string());
-		SettingsManager::getInstance()->set(SettingsManager::TLS_PRIVATE_KEY_FILE, (base / "local.key").u8string());
+		SettingsManager::getInstance()->set(SettingsManager::TLS_CERTIFICATE_FILE, fromFsPath(base / "local.crt"));
+		SettingsManager::getInstance()->set(SettingsManager::TLS_PRIVATE_KEY_FILE, fromFsPath(base / "local.key"));
 		CryptoManager::getInstance()->loadCertificates();
 		ASSERT_TRUE(CryptoManager::getInstance()->TLSOk());
 	}
@@ -139,7 +140,7 @@ protected:
 	string listenPlain(WebServer& server) { return server.listen("127.0.0.1", "0", nullptr); }
 
 	string listenTls(WebServer& server) {
-		tls = WebTlsContext::create("", "", (base / "web").u8string() + PATH_SEPARATOR);
+		tls = WebTlsContext::create("", "", fromFsPath(base / "web") + PATH_SEPARATOR);
 		return server.listen("127.0.0.1", "0", tls->get());
 	}
 
@@ -357,7 +358,7 @@ TEST_F(webserver, websocket_send_queue_is_bounded_and_ends_with_one_close) {
 }
 
 TEST_F(webserver, generated_certificate_is_reused_and_checked) {
-	const auto dir = (base / "certs").u8string() + PATH_SEPARATOR;
+	const auto dir = fromFsPath(base / "certs") + PATH_SEPARATOR;
 	auto first = WebTlsContext::create("", "", dir);
 	ASSERT_TRUE(first);
 	EXPECT_TRUE(first->isGenerated());
@@ -370,16 +371,16 @@ TEST_F(webserver, generated_certificate_is_reused_and_checked) {
 	EXPECT_EQ(fingerprint, second->fingerprint());
 
 	// A configured file that can't be used is an error and never silently replaced.
-	EXPECT_THROW(WebTlsContext::create((base / "missing.crt").u8string(), (base / "missing.key").u8string(), dir), WebTlsException);
+	EXPECT_THROW(WebTlsContext::create(fromFsPath(base / "missing.crt"), fromFsPath(base / "missing.key"), dir), WebTlsException);
 
 	// A key that doesn't belong to the certificate.
-	const auto otherCert = (base / "other.crt").u8string();
-	const auto otherKey = (base / "other.key").u8string();
+	const auto otherCert = fromFsPath(base / "other.crt");
+	const auto otherKey = fromFsPath(base / "other.key");
 	WebTlsContext::generate(otherCert, otherKey);
 	EXPECT_TRUE(WebTlsContext::keyMatches(otherCert, otherKey));
 	EXPECT_FALSE(WebTlsContext::keyMatches(second->getCertPath(), otherKey));
 	EXPECT_THROW(WebTlsContext::create(second->getCertPath(), otherKey, dir), WebTlsException);
-	EXPECT_LT(WebTlsContext::daysLeft((base / "nothing").u8string()), -1000);
+	EXPECT_LT(WebTlsContext::daysLeft(fromFsPath(base / "nothing")), -1000);
 }
 
 TEST_F(webserver, http_keep_alive_and_head) {

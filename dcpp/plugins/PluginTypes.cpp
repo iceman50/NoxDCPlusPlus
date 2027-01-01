@@ -25,6 +25,7 @@
 
 #include <dcpp/core/classes/Exception.h>
 #include <dcpp/core/io/File.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/util/Util.h>
 
 namespace dcpp {
@@ -229,7 +230,7 @@ void pluginReplaceFile(const string& from, const string& to) {
 	}
 #else
 	std::error_code error;
-	std::filesystem::rename(std::filesystem::u8path(from), std::filesystem::u8path(to), error);
+	std::filesystem::rename(toFsPath(from), toFsPath(to), error);
 	if(error) throw Exception(error.message());
 #endif
 }

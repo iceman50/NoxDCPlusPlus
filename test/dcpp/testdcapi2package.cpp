@@ -30,6 +30,7 @@
 #include <dcpp/core/crypto/CryptoManager.h>
 #include <dcpp/core/io/File.h>
 #include <dcpp/core/io/compress/Archive.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/core/timer/TimerManager.h>
 #include <dcpp/core/version.h>
 #include <dcpp/events/LogManager.h>
@@ -98,8 +99,8 @@ const char* binaryName() {
 const string& fixtureBinary() {
 	static const string bytes = [] {
 		const auto path = fixtureLibrary();
-		if(!fs::exists(path)) throw std::runtime_error("the fixture library is missing: " + path.u8string());
-		return File(path.u8string(), File::READ, File::OPEN).read();
+		if(!fs::exists(path)) throw std::runtime_error("the fixture library is missing: " + fromFsPath(path));
+		return File(fromFsPath(path), File::READ, File::OPEN).read();
 	}();
 	return bytes;
 }
@@ -197,8 +198,8 @@ protected:
 		fs::create_directories(directory);
 		Util::PathsMap paths;
 		for(int path = 0; path < Util::PATH_LAST; ++path)
-			paths[static_cast<Util::Paths>(path)] = directory.u8string() + "/";
-		paths[Util::PATH_NOTEPAD] = directory.u8string() + "/Notepad.txt";
+			paths[static_cast<Util::Paths>(path)] = fromFsPath(directory) + "/";
+		paths[Util::PATH_NOTEPAD] = fromFsPath(directory) + "/Notepad.txt";
 		Util::initialize(paths);
 		SettingsManager::newInstance();
 		LogManager::newInstance();
@@ -240,14 +241,14 @@ protected:
 	it quit), and start the program again. */
 	void restartWithRegistry(const string& text) {
 		stopManager();
-		File((directory / "Plugins2.xml").u8string(), File::WRITE, File::CREATE | File::TRUNCATE).write(text);
+		File(fromFsPath(directory / "Plugins2.xml"), File::WRITE, File::CREATE | File::TRUNCATE).write(text);
 		PluginManager::newInstance();
 		manager = PluginManager::getInstance();
 		manager->loadPlugins(nullptr);
 	}
 
 	string write(const string& name, const vector<std::pair<string, string>>& files, uint32_t attributes = 0) {
-		return writeTestZip((directory / name).u8string(), files, attributes);
+		return writeTestZip(fromFsPath(directory / name), files, attributes);
 	}
 
 	/** A package of the fixture library. */
@@ -295,7 +296,7 @@ protected:
 	}
 
 	string registryText() const {
-		const auto file = (directory / "Plugins2.xml").u8string();
+		const auto file = fromFsPath(directory / "Plugins2.xml");
 		return File::getSize(file) < 0 ? string() : File(file, File::READ, File::OPEN).read();
 	}
 
@@ -616,7 +617,7 @@ INSTANTIATE_TEST_SUITE_P(NumericLocales, Dcapi2NumericLocale, testing::Values(
 TEST_F(Dcapi2Package, ReadingAPackageHashesTheBinaryAndTheFilesAreWrittenBelowAFolder) {
 	EXPECT_EQ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", PluginPackage::sha256Hex("abc", 3));
 	EXPECT_EQ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", PluginPackage::sha256Hex("", 0));
-	const auto abc = (directory / "abc.txt").u8string();
+	const auto abc = fromFsPath(directory / "abc.txt");
 	File(abc, File::WRITE, File::CREATE | File::TRUNCATE).write(string("abc"));
 	EXPECT_EQ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", PluginPackage::sha256FileHex(abc));
 
@@ -634,16 +635,16 @@ TEST_F(Dcapi2Package, ReadingAPackageHashesTheBinaryAndTheFilesAreWrittenBelowAF
 	ASSERT_EQ(2u, info.files.size());
 	ASSERT_NE(nullptr, info.contents);
 
-	const auto folder = (directory / "installed").u8string();
+	const auto folder = fromFsPath(directory / "installed");
 	PluginPackage::writeFiles(info, folder);
-	const auto in = [&](const string& relative) { return File((directory / "installed" / relative).u8string(), File::READ, File::OPEN).read(); };
+	const auto in = [&](const string& relative) { return File(fromFsPath(directory / "installed" / relative), File::READ, File::OPEN).read(); };
 	EXPECT_EQ("BINARY", in(binaryName())) << "the binary goes to the top, by its file name";
 	EXPECT_EQ("X", in("assets/x.txt"));
 	EXPECT_EQ("R", in("readme.txt"));
 	EXPECT_FALSE(fs::exists(directory / "installed" / "bin")) << "no folder of the package for the binary";
 	EXPECT_FALSE(fs::exists(directory / "installed" / "unlisted.txt")) << "what the manifest does not list is not installed";
 	EXPECT_NO_THROW(PluginPackage::writeFiles(info, folder)) << "files that are there with the same bytes are left alone";
-	File((directory / "installed" / "readme.txt").u8string(), File::WRITE, File::CREATE | File::TRUNCATE).write(string("changed"));
+	File(fromFsPath(directory / "installed" / "readme.txt"), File::WRITE, File::CREATE | File::TRUNCATE).write(string("changed"));
 	EXPECT_NO_THROW(PluginPackage::writeFiles(info, folder));
 	EXPECT_EQ("R", in("readme.txt")) << "files with other bytes are replaced";
 
@@ -699,9 +700,9 @@ TEST_F(Dcapi2Package, PackagesNeedTheirBinaryTheirFilesAndAnHonestLayout) {
 	large.extra = "<!-- " + string(300 * 1024, 'x') + " -->";
 	EXPECT_THROW(PluginPackage::read(write("large.dcext2", { { "info.xml", manifestText(large) }, { binary, "BINARY" } })), Exception);
 	// Nothing at all, or something that is not an archive.
-	EXPECT_THROW(PluginPackage::read((directory / "missing.dcext2").u8string()), Exception);
-	File((directory / "text.dcext2").u8string(), File::WRITE, File::CREATE | File::TRUNCATE).write(string("this is not a zip file"));
-	EXPECT_THROW(PluginPackage::read((directory / "text.dcext2").u8string()), Exception);
+	EXPECT_THROW(PluginPackage::read(fromFsPath(directory / "missing.dcext2")), Exception);
+	File(fromFsPath(directory / "text.dcext2"), File::WRITE, File::CREATE | File::TRUNCATE).write(string("this is not a zip file"));
+	EXPECT_THROW(PluginPackage::read(fromFsPath(directory / "text.dcext2")), Exception);
 	// The old format's root element is not accepted, and neither is a package that names no binary of this platform.
 	EXPECT_THROW(PluginPackage::read(write("old.dcext", { { "info.xml", manifest([](Options& o) { o.root = "dcext"; }) }, { binary, "BINARY" } })), Exception);
 	EXPECT_THROW(PluginPackage::read(write("other.dcext2", { { "info.xml", manifest([](Options& o) { o.platform = otherPlatform(); }) }, { binary, "BINARY" } })), Exception);
@@ -966,7 +967,7 @@ TEST_F(Dcapi2Lifecycle, AnUpdateReplacesTheVersionAndKeepsTheSettings) {
 	EXPECT_TRUE(waitForLine(fixtureId, "start 1.0.1"));
 	EXPECT_TRUE(waitForLine(fixtureId, "greeting=hi there")) << "the new version finds the setting the user made";
 	EXPECT_EQ(1u, count(logLines(fixtureId), "stop")) << "the old version was stopped";
-	EXPECT_FALSE(fs::exists(fs::u8path(before.installDir))) << "its files are gone";
+	EXPECT_FALSE(fs::exists(toFsPath(before.installDir))) << "its files are gone";
 	EXPECT_NE(string::npos, registryText().find("1.0.1"));
 
 	// Going back is refused, and so is installing the same thing again.
@@ -992,7 +993,7 @@ TEST_F(Dcapi2Lifecycle, AnUpdateThatFailsGoesBackToTheEarlierVersion) {
 	EXPECT_EQ(before.sha256, after.sha256);
 	EXPECT_EQ(before.installDir, after.installDir);
 	EXPECT_EQ(PluginState::Running, after.state) << "it runs again, as it did before the update";
-	EXPECT_TRUE(fs::exists(fs::u8path(after.path)));
+	EXPECT_TRUE(fs::exists(toFsPath(after.path)));
 	EXPECT_EQ(string::npos, registryText().find("1.0.1"));
 	EXPECT_TRUE(manager->onChatCommand(nullptr, "/fixture still here"));
 	EXPECT_TRUE(waitForLine(fixtureId, "command:fixture|still here"));
@@ -1072,7 +1073,7 @@ TEST_F(Dcapi2Lifecycle, ABinaryThatChangedOnDiskIsNotStartedUntilItIsWhatWasAppr
 TEST_F(Dcapi2Lifecycle, APluginThatWasLoadingWhenTheProgramEndedIsQuarantinedUntilTheUserEnablesIt) {
 	install(fixturePackage());
 	stopManager();
-	const auto marker = (directory / "Plugins2" / fixtureId / "loading.marker").u8string();
+	const auto marker = fromFsPath(directory / "Plugins2" / fixtureId / "loading.marker");
 	File(marker, File::WRITE, File::CREATE | File::TRUNCATE).write(string("loading\n"));
 
 	PluginManager::newInstance();
@@ -1097,19 +1098,19 @@ TEST_F(Dcapi2Lifecycle, APluginThatWasLoadingWhenTheProgramEndedIsQuarantinedUnt
 
 TEST_F(Dcapi2Lifecycle, ACorruptedRegistryIsKeptAsideAndTheProgramStartsWithoutPlugins) {
 	install(fixturePackage());
-	const auto folder = fs::u8path(manager->getPlugin(fixtureId).installDir);
+	const auto folder = toFsPath(manager->getPlugin(fixtureId).installDir);
 	ASSERT_TRUE(fs::exists(folder));
 	stopManager();
-	File((directory / "Plugins2.xml").u8string(), File::WRITE, File::CREATE | File::TRUNCATE).write(string("this is not XML <<<"));
+	File(fromFsPath(directory / "Plugins2.xml"), File::WRITE, File::CREATE | File::TRUNCATE).write(string("this is not XML <<<"));
 	PluginManager::newInstance();
 	manager = PluginManager::getInstance();
 	EXPECT_NO_THROW(manager->loadPlugins(nullptr));
 	EXPECT_TRUE(manager->getPluginList().empty());
 	bool keptAside = false;
 	for(const auto& entry: fs::directory_iterator(directory)) {
-		if(entry.path().filename().u8string().rfind("Plugins2.xml.bad-", 0) == 0) {
+		if(fromFsPath(entry.path().filename()).rfind("Plugins2.xml.bad-", 0) == 0) {
 			keptAside = true;
-			EXPECT_EQ("this is not XML <<<", File(entry.path().u8string(), File::READ, File::OPEN).read());
+			EXPECT_EQ("this is not XML <<<", File(fromFsPath(entry.path()), File::READ, File::OPEN).read());
 		}
 	}
 	EXPECT_TRUE(keptAside) << "the file the user may want to look at is not overwritten";
@@ -1123,7 +1124,7 @@ TEST_F(Dcapi2Lifecycle, ACorruptedRegistryIsKeptAsideAndTheProgramStartsWithoutP
 
 TEST_F(Dcapi2Lifecycle, ARegistryThatIsNotWholeCostsNoFiles) {
 	install(fixturePackage());
-	const auto folder = fs::u8path(manager->getPlugin(fixtureId).installDir);
+	const auto folder = toFsPath(manager->getPlugin(fixtureId).installDir);
 	ASSERT_TRUE(fs::exists(folder));
 	const auto original = registryText();
 	const auto tag = original.find("<Plugin ");
@@ -1171,13 +1172,13 @@ TEST_F(Dcapi2Lifecycle, ARegistryThatIsNotWholeCostsNoFiles) {
 
 TEST_F(Dcapi2Lifecycle, FoldersThatNoPluginPointsToAreRemovedAtTheNextStart) {
 	install(fixturePackage());
-	const auto folder = fs::u8path(manager->getPlugin(fixtureId).installDir).parent_path();      // .../pkg/<hash>
+	const auto folder = toFsPath(manager->getPlugin(fixtureId).installDir).parent_path();      // .../pkg/<hash>
 	const auto packages = folder.parent_path();
 	const auto stale = packages / "0123456789abcdef01234567";
 	fs::create_directories(stale / "sub");
-	File((stale / "sub" / "old.bin").u8string(), File::WRITE, File::CREATE | File::TRUNCATE).write(string("old"));
+	File(fromFsPath(stale / "sub" / "old.bin"), File::WRITE, File::CREATE | File::TRUNCATE).write(string("old"));
 	// What is not a plugin's package folder is not touched: the data of the plugin, and what no plugin of the program made.
-	File((dataDirectory(fixtureId) / "keep.txt").u8string(), File::WRITE, File::CREATE | File::TRUNCATE).write(string("data"));
+	File(fromFsPath(dataDirectory(fixtureId) / "keep.txt"), File::WRITE, File::CREATE | File::TRUNCATE).write(string("data"));
 	const auto stray = directory / "Plugins2" / "stray" / "pkg" / "x";
 	fs::create_directories(stray);
 	// A plugin that was removed leaves its folders to the next start as well.
@@ -1200,7 +1201,7 @@ TEST_F(Dcapi2Lifecycle, TheFolderOfAPluginIsWorkedOutAndNotReadFromTheRegistry) 
 	const auto tag = registry.find("<Plugin ");
 	ASSERT_NE(string::npos, tag);
 	// A registry that names a folder (the earlier layout did), or hosts and dependencies of its own: none of it is read.
-	registry.insert(tag + 8, "InstallDir=\"" + (directory / "elsewhere").u8string() + "/\" HttpHost=\"evil.example\" Depends=\"{aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee}\" ");
+	registry.insert(tag + 8, "InstallDir=\"" + fromFsPath(directory / "elsewhere") + "/\" HttpHost=\"evil.example\" Depends=\"{aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee}\" ");
 	restartWithRegistry(registry);
 	EXPECT_EQ(expected, manager->getPlugin(fixtureId).installDir) << "the library is where its hash says it is";
 	EXPECT_TRUE(manager->isRunning(fixtureId));
@@ -1331,13 +1332,13 @@ TEST_F(Dcapi2Lifecycle, RemovingAPluginDeletesItsFilesButNotItsSettingsOrItsData
 	install(fixturePackage(options));
 	ASSERT_EQ(DCAPI2_OK, manager->setSettingText(fixtureId, "greeting", "hi there"));
 	const auto installDir = manager->getPlugin(fixtureId).installDir;
-	ASSERT_TRUE(fs::exists(fs::u8path(installDir)));
+	ASSERT_TRUE(fs::exists(toFsPath(installDir)));
 
 	manager->removePlugin(fixtureId);
 	EXPECT_TRUE(manager->getPluginList().empty());
 	EXPECT_EQ(PluginState::Stopped, manager->getPlugin(fixtureId).state);
 	EXPECT_TRUE(manager->getPlugin(fixtureId).uuid.empty());
-	EXPECT_FALSE(fs::exists(fs::u8path(installDir))) << "the library was unloaded, so its files could go";
+	EXPECT_FALSE(fs::exists(toFsPath(installDir))) << "the library was unloaded, so its files could go";
 	EXPECT_TRUE(fs::exists(directory / "PluginSettings" / (fixtureId + ".xml")));
 	EXPECT_TRUE(fs::exists(dataDirectory(fixtureId) / "events.log"));
 	EXPECT_EQ(string::npos, registryText().find(fixtureId));
@@ -1353,7 +1354,7 @@ TEST_F(Dcapi2Lifecycle, TheFilesOfAPluginThatCouldNotBeUnloadedGoAtTheNextStart)
 	Environment environment;
 	environment.set("DCAPI2_FIXTURE_UNSAFE", "1");       // the library does not say it is safe to unload
 	install(fixturePackage());
-	const auto installDir = fs::u8path(manager->getPlugin(fixtureId).installDir);
+	const auto installDir = toFsPath(manager->getPlugin(fixtureId).installDir);
 	ASSERT_TRUE(fs::exists(installDir));
 
 	manager->removePlugin(fixtureId);
@@ -1426,18 +1427,18 @@ TEST_F(Dcapi2Lifecycle, TheFilesOfThePackageAreInstalledBesideTheBinary) {
 	install(fixturePackage(options, "nested.dcext2", { { "assets/data.txt", "resource" }, { "assets/unlisted.txt", "not installed" } }));
 	const auto plugin = manager->getPlugin(fixtureId);
 	ASSERT_EQ(PluginState::Running, plugin.state);
-	const auto dir = fs::u8path(plugin.installDir);
-	EXPECT_EQ("resource", File((dir / "assets" / "data.txt").u8string(), File::READ, File::OPEN).read());
+	const auto dir = toFsPath(plugin.installDir);
+	EXPECT_EQ("resource", File(fromFsPath(dir / "assets" / "data.txt"), File::READ, File::OPEN).read());
 	EXPECT_FALSE(fs::exists(dir / "assets" / "unlisted.txt"));
 	EXPECT_TRUE(fs::exists(dir / binaryName())) << "the binary is at the top of its folder";
 	EXPECT_FALSE(fs::exists(dir / "x64"));
-	EXPECT_TRUE(fs::equivalent(dir / binaryName(), fs::u8path(plugin.path)));
+	EXPECT_TRUE(fs::equivalent(dir / binaryName(), toFsPath(plugin.path)));
 	EXPECT_TRUE(fs::exists(dir / "manifest.xml")) << "a copy of the manifest the user approved";
-	EXPECT_NE(dir.u8string(), dataDirectory(fixtureId).u8string()) << "what the plugin writes is not in its install folder";
+	EXPECT_NE(fromFsPath(dir), fromFsPath(dataDirectory(fixtureId))) << "what the plugin writes is not in its install folder";
 
 	restart();
 	EXPECT_TRUE(manager->isRunning(fixtureId));
-	EXPECT_EQ("resource", File((dir / "assets" / "data.txt").u8string(), File::READ, File::OPEN).read());
+	EXPECT_EQ("resource", File(fromFsPath(dir / "assets" / "data.txt"), File::READ, File::OPEN).read());
 }
 
 // ---- opt-in: the network ----------------------------------------------------------------------------------------
@@ -1475,7 +1476,7 @@ TEST_F(Dcapi2Http, OptInHttpsRequestsAreIsolatedAndAtomic) {
 
 	PluginProbe probe(DCAPI2_CAP_HTTP, otherId, { hostOfUrl(good), hostOfUrl(bad) });
 	probe.start();
-	const auto data = [&](const string& name) { return (dataDirectory(otherId) / name).u8string(); };
+	const auto data = [&](const string& name) { return fromFsPath(dataDirectory(otherId) / name); };
 	File(data("preserved.html"), File::WRITE, File::CREATE | File::TRUNCATE).write(string("original"));
 
 	struct Result {
@@ -1535,7 +1536,7 @@ TEST_F(Dcapi2Http, OptInHttpsRequestsAreIsolatedAndAtomic) {
 	EXPECT_FALSE(results.stream.body.empty()) << "a request without a file gives the body";
 	EXPECT_EQ(results.stream.total, results.stream.body.size());
 	EXPECT_EQ("original", File(data("preserved.html"), File::READ, File::OPEN).read()) << "a failed request leaves the file as it was";
-	ASSERT_TRUE(fs::exists(fs::u8path(data("completed.html")))) << "a successful request publishes its file";
+	ASSERT_TRUE(fs::exists(toFsPath(data("completed.html")))) << "a successful request publishes its file";
 	EXPECT_EQ(results.good.total, File(data("completed.html"), File::READ, File::OPEN).read().size());
 }
 
@@ -1760,8 +1761,8 @@ protected:
 
 	string examplePackage() {
 		const auto read = [](const fs::path& path) {
-			if(!fs::exists(path)) throw std::runtime_error("the SDK example is missing: " + path.u8string());
-			return File(path.u8string(), File::READ, File::OPEN).read();
+			if(!fs::exists(path)) throw std::runtime_error("the SDK example is missing: " + fromFsPath(path));
+			return File(fromFsPath(path), File::READ, File::OPEN).read();
 		};
 		auto manifest = read(executableDirectory() / "dcapi2-sdk-hello.info.xml");
 		const auto end = manifest.rfind("</dcext2>");
@@ -2326,10 +2327,10 @@ TEST_F(Dcapi2Sdk, TheWrapperTurnsWhatTheHostPacksIntoValues) {
 	// the queue: items are named by target path, and only inside the download folder
 	const auto downloads = directory / "Downloads";
 	fs::create_directories(downloads);
-	SettingsManager::getInstance()->set(SettingsManager::DOWNLOAD_DIRECTORY, downloads.u8string() + "/");
+	SettingsManager::getInstance()->set(SettingsManager::DOWNLOAD_DIRECTORY, fromFsPath(downloads) + "/");
 	const string tth = "LWPNACQDBZRYXW3VHJVCJ64QBZNGHOHHHZWCLNQ";    // any hash but the null one
-	const auto target = (downloads / "file.bin").u8string();
-	EXPECT_EQ(DCAPI2_E_ARG, host.queue_add_file(tth, 100, (directory / "outside.bin").u8string())) << "not in the download folder";
+	const auto target = fromFsPath(downloads / "file.bin");
+	EXPECT_EQ(DCAPI2_E_ARG, host.queue_add_file(tth, 100, fromFsPath(directory / "outside.bin"))) << "not in the download folder";
 	ASSERT_EQ(DCAPI2_OK, host.queue_add_file(tth, 1234, target));
 	const auto item = host.queue_item(target);
 	ASSERT_TRUE(item.has_value());
@@ -2344,7 +2345,7 @@ TEST_F(Dcapi2Sdk, TheWrapperTurnsWhatTheHostPacksIntoValues) {
 	EXPECT_EQ(0, host.queue_item(target)->priority);
 	EXPECT_EQ(DCAPI2_OK, host.queue_pause(target, false, &paused));
 	EXPECT_FALSE(paused);
-	EXPECT_EQ(DCAPI2_E_NOTFOUND, host.queue_pause((downloads / "nothing.bin").u8string(), true, &paused));
+	EXPECT_EQ(DCAPI2_E_NOTFOUND, host.queue_pause(fromFsPath(downloads / "nothing.bin"), true, &paused));
 	EXPECT_EQ(DCAPI2_OK, host.queue_remove(target));
 	EXPECT_FALSE(host.queue_item(target).has_value());
 
@@ -2353,7 +2354,7 @@ TEST_F(Dcapi2Sdk, TheWrapperTurnsWhatTheHostPacksIntoValues) {
 	EXPECT_EQ(DCAPI2_E_ARG, host.queue_add_file(tth, 100, "movies/../../escape.bin"));
 	EXPECT_EQ(DCAPI2_E_ARG, host.queue_add_file(tth, 100, "movies/")) << "a file, not a folder";
 	ASSERT_EQ(DCAPI2_OK, host.queue_add_file(tth, 55, "movies/relative.bin"));
-	const auto relativeTarget = (downloads / "movies" / "relative.bin").u8string();
+	const auto relativeTarget = fromFsPath(downloads / "movies" / "relative.bin");
 	const auto relative = host.queue_item("movies/relative.bin");
 	ASSERT_TRUE(relative.has_value());
 	EXPECT_EQ(relativeTarget, relative->target) << "the queue keeps the whole path";

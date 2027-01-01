@@ -51,9 +51,9 @@ TEST(testtext, a_character_has_one_valid_form)
 	};
 	for(auto& i: valid) {
 		char32_t c = 1;
-		EXPECT_EQ(std::max<int>(1, strlen(i.text)), Text::utf8ToCodePoint(i.text, c)) << i.character;
+		EXPECT_EQ(std::max<int>(1, strlen(i.text)), Text::utf8ToCodePoint(i.text, c)) << static_cast<uint32_t>(i.character);
 		EXPECT_EQ(static_cast<uint32_t>(i.character), static_cast<uint32_t>(c));
-		EXPECT_TRUE(Text::validateUtf8(i.text)) << i.character;
+		EXPECT_TRUE(Text::validateUtf8(i.text)) << static_cast<uint32_t>(i.character);
 	}
 
 	const struct { const char* text; int bytes; } invalid[] = {

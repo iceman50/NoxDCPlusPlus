@@ -27,6 +27,7 @@ stopping them. What happens while they run is in PluginDispatch.cpp and PluginHo
 #include <thread>
 
 #include <dcpp/core/io/File.h>
+#include <dcpp/core/io/FsPath.h>
 #include <dcpp/core/io/xml/SimpleXML.h>
 #include <dcpp/core/version.h>
 #include <dcpp/events/LogManager.h>
@@ -71,8 +72,6 @@ void logPlugins(const string& text, LogMessage::Severity severity = LogMessage::
 	} catch(...) { }
 }
 
-fs::path pathOf(const string& utf8) { return fs::u8path(utf8); }
-
 string pluginsRoot() { return Util::getPath(Util::PATH_USER_LOCAL) + "Plugins2" PATH_SEPARATOR_STR; }
 
 /** The hash of a binary as the registry keeps it: 64 hexadecimal digits in lower case. */
@@ -99,8 +98,8 @@ bool plainFileName(const string& name) {
 What is above that folder is the user's own (a profile on a linked or redirected folder works). `folder` starts with `root`. */
 void requireNoLinks(const string& root, const string& folder) {
 	if(folder.compare(0, root.size(), root) != 0) throw Exception("The plugin folder is outside the plugins folder");
-	fs::path part = pathOf(root);
-	for(const auto& element: pathOf(folder.substr(root.size()))) {
+	fs::path part = toFsPath(root);
+	for(const auto& element: toFsPath(folder.substr(root.size()))) {
 		if(element.empty() || element == ".") continue;
 		if(element == "..") throw Exception("The plugin folder is not valid");
 		part /= element;
@@ -389,15 +388,15 @@ void PluginManager::collectGarbage() {
 		}
 	}
 	std::error_code error;
-	for(const auto& entry: fs::directory_iterator(pathOf(pluginsRoot()), error)) {
+	for(const auto& entry: fs::directory_iterator(toFsPath(pluginsRoot()), error)) {
 		if(!entry.is_directory(error)) continue;
-		const auto uuid = entry.path().filename().u8string();
+		const auto uuid = fromFsPath(entry.path().filename());
 		if(!validPluginUuid(uuid)) continue;             // not a folder of a plugin: not ours to clean
 		const auto pkg = entry.path() / "pkg";
 		if(!fs::is_directory(pkg, error)) continue;
 		const auto wanted = keep.find(uuid);
 		for(const auto& version: fs::directory_iterator(pkg, error)) {
-			if(wanted != keep.end() && version.path().filename().u8string() == wanted->second) continue;
+			if(wanted != keep.end() && fromFsPath(version.path().filename()) == wanted->second) continue;
 			std::error_code ignored;
 			fs::remove_all(version.path(), ignored);
 		}
@@ -757,7 +756,7 @@ void PluginManager::removePlugin(const string& uuid) {
 	// Only what is inside the folder of the plugins (the folder is worked out from the plugin, but a deletion is checked anyway).
 	if(!stillMapped && !dir.empty() && dir.compare(0, pluginsRoot().size(), pluginsRoot()) == 0) {
 		std::error_code ignored;
-		fs::remove_all(pathOf(dir), ignored);
+		fs::remove_all(toFsPath(dir), ignored);
 	}
 	if(auto* host = uiHost.load()) host->pluginsChanged();
 }
@@ -798,12 +797,12 @@ void PluginManager::install(const PluginPackageInfo& info, uint64_t approved) {
 	const auto folder = packageFolder(info.uuid, info.sha256);
 	try {
 		requireNoLinks(pluginsRoot(), folder);
-		const auto base = pathOf(folder);
+		const auto base = toFsPath(folder);
 		std::error_code ignored;
 		fs::remove_all(base, ignored);       // a half-written earlier attempt
 		fs::create_directories(base);
-		PluginPackage::writeFiles(info, base.u8string());
-		File manifest(base.u8string() + PATH_SEPARATOR_STR + "manifest.xml", File::WRITE, File::CREATE | File::TRUNCATE);
+		PluginPackage::writeFiles(info, fromFsPath(base));
+		File manifest(fromFsPath(base) + PATH_SEPARATOR_STR + "manifest.xml", File::WRITE, File::CREATE | File::TRUNCATE);
 		manifest.write(info.manifest);
 		manifest.close();
 	} catch(const fs::filesystem_error& e) {
@@ -853,7 +852,7 @@ void PluginManager::install(const PluginPackageInfo& info, uint64_t approved) {
 	const auto undo = [&] {
 		std::error_code ignored;
 		// (The files of the version that was there are in the same folder when the binary is the same.)
-		if(!session->moduleMapped && !(existing && previous.installDir == folder)) fs::remove_all(pathOf(folder), ignored);
+		if(!session->moduleMapped && !(existing && previous.installDir == folder)) fs::remove_all(toFsPath(folder), ignored);
 		if(existing) {
 			{
 				Lock l(cs);
@@ -894,7 +893,7 @@ void PluginManager::install(const PluginPackageInfo& info, uint64_t approved) {
 	}
 	if(existing && previous.installDir != folder && !previous.installDir.empty()) {
 		std::error_code ignored;
-		fs::remove_all(pathOf(previous.installDir), ignored);
+		fs::remove_all(toFsPath(previous.installDir), ignored);
 	}
 }
 
