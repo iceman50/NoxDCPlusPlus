@@ -323,6 +323,8 @@ private Q_SLOTS:
 	void onLog(qint64 time, int severity, const QString& area, const QString& text);
 	void onLink(const QUrl& url);
 	void onCurrentChanged();
+	/** The name and version of the program, and the tab in front (not while the client is locked). */
+	void updateTitle();
 	void onDirectMessage(const nox::PmEvent& event);
 
 private:
@@ -422,7 +424,7 @@ private:
 	std::unique_ptr<PrivateChats> chats;
 	std::unique_ptr<FavoriteEvents> favoriteEvents;
 	std::unique_ptr<QueueListener> queueListener;
-	QTabWidget* tabs;
+	QTabWidget* tabs = nullptr;
 	/** The tabs, and the lock panel that takes their place while the client is locked. */
 	QStackedWidget* centralStack = nullptr;
 	/** The time (milliseconds since the epoch) of the last key or mouse use, and whether the away mode is on because of the lack of it. */

@@ -91,7 +91,7 @@ int main(int argc, char** argv) {
 	// The program ends when its main window is closed (it asks for that), not when the last window is hidden: the main
 	// window sits in the tray while a message box could come and go.
 	app.setQuitOnLastWindowClosed(false);
-	QApplication::setApplicationDisplayName(QStringLiteral("NoxDC++"));
+	// (No display name: Qt would add it to the title of every window that does not end with it.)
 	QApplication::setApplicationVersion(nox::qs(dcpp::versionString));
 	QGuiApplication::setDesktopFileName(QStringLiteral("noxdcpp"));
 	nox::watchTexts();

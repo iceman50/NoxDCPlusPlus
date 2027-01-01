@@ -91,8 +91,7 @@ bool MainWindow::lock() {
 
 	lockWidget->reset();
 	centralStack->setCurrentWidget(lockWidget);
-	// The caption shows on the taskbar and in the window lists; it does not name the hub or the user in view.
-	setWindowTitle(tr("NoxDC++ - Locked"));
+	updateTitle();
 	platform::hideContents(this, true);
 #ifdef Q_OS_WIN
 	if(taskbar) {

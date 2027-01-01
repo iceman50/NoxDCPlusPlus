@@ -9396,6 +9396,19 @@ void lockSection(MainWindow* window, HubWidget* hub, Report& report) {
 	settle();
 	auto* dock = window->findChild<QDockWidget*>(QStringLiteral("transfersDock"));
 	const auto titleBefore = window->windowTitle();
+	const auto program = QStringLiteral("NoxDC++ ") + qs(dcpp::versionString);
+	report.check(QStringLiteral("title: the program, its version and the tab in front"), titleBefore.startsWith(program + QStringLiteral(" - [")) &&
+		titleBefore.endsWith(QLatin1Char(']')), titleBefore);
+#ifdef Q_OS_WIN
+	// What Windows has for it: Qt adds to a title when the application has a display name.
+	const auto caption = [window] {
+		wchar_t text[512] = { };
+		::GetWindowTextW(reinterpret_cast<HWND>(window->winId()), text, 512);
+		return QString::fromWCharArray(text);
+	};
+	const bool onWindows = QGuiApplication::platformName() == QLatin1String("windows");
+	report.check(QStringLiteral("title: Windows shows it like that"), !onWindows || caption() == titleBefore, onWindows ? caption() : QString());
+#endif
 	const int actionsBefore = window->actions().size();
 	report.check(QStringLiteral("lock: before it the window has the menus, toolbar, status bar, transfers and the shortcuts of its menus"),
 		!window->menuBar()->isHidden() && !window->toolBar()->isHidden() && !window->statusBar()->isHidden() && dock && !dock->isHidden() && actionsBefore > 0 &&
@@ -9409,7 +9422,10 @@ void lockSection(MainWindow* window, HubWidget* hub, Report& report) {
 		window->menuBar()->isHidden() && window->toolBar()->isHidden() && window->statusBar()->isHidden() && dock && dock->isHidden() &&
 		settings->get(SettingsManager::SHOW_TRANSFERVIEW), QString());
 	report.check(QStringLiteral("lock: the tabs and the shortcuts of the menus can't be used"), !tabsPage->isEnabled() && window->actions().isEmpty());
-	report.check(QStringLiteral("lock: the caption does not name what was in front"), window->windowTitle() == QStringLiteral("NoxDC++ - Locked"), window->windowTitle());
+	report.check(QStringLiteral("lock: the caption does not name what was in front"), window->windowTitle() == program + QStringLiteral(" - Locked"), window->windowTitle());
+#ifdef Q_OS_WIN
+	report.check(QStringLiteral("lock: nor does the one that Windows shows"), !onWindows || caption() == program + QStringLiteral(" - Locked"), onWindows ? caption() : QString());
+#endif
 	auto* panel = window->lockPanel();
 	report.check(QStringLiteral("lock: the panel has the title, the hint, a hidden password box and the Unlock button"),
 		panel->titleLabel()->text() == QStringLiteral("NoxDC++ is locked") && panel->hintLabel()->text() == QStringLiteral("Enter the lock password to use NoxDC++ again.") &&
@@ -12218,7 +12234,7 @@ void hubLayoutSection(MainWindow* window, HubWidget* hub, const QString& folder,
 	const int tab = tabsOf(window)->indexOf(hub);
 	const auto picture = [](const QIcon& icon) { return icon.pixmap(QSize(16, 16), 1.0).toImage(); };
 	report.check(QStringLiteral("hub layout: the title of the window has the name, the description and the address of the hub, and the tab its icon"),
-		window->windowTitle() == hub->windowTitle() + QStringLiteral(" - NoxDC++") && hub->windowTitle().startsWith(hub->title()) && hub->windowTitle().contains(hub->url())
+		window->windowTitle() == QStringLiteral("NoxDC++ ") + qs(dcpp::versionString) + QStringLiteral(" - [") + hub->windowTitle() + QLatin1Char(']') && hub->windowTitle().startsWith(hub->title()) && hub->windowTitle().contains(hub->url())
 			&& tabsOf(window)->tabText(tab) == hub->tabTitle() && !tabsOf(window)->tabIcon(tab).isNull() && picture(tabsOf(window)->tabIcon(tab)) == picture(hub->tabIcon()),
 		window->windowTitle() + QLatin1Char('|') + hub->windowTitle() + QLatin1Char('|') + tabsOf(window)->tabText(tab) + QLatin1Char('|') + hub->tabTitle()
 			+ QStringLiteral("|%1, %2").arg(tabsOf(window)->tabIcon(tab).cacheKey(), 0, 16).arg(hub->tabIcon().cacheKey(), 0, 16));

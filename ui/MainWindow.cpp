@@ -207,7 +207,7 @@ private:
 };
 
 MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), core(core) {
-	setWindowTitle(QStringLiteral("NoxDC++"));
+	updateTitle();
 	resize(1100, 720);
 
 	// The colors of the content. (Connected before there are chats: they draw themselves again with these.)
@@ -772,9 +772,20 @@ void MainWindow::onCurrentChanged() {
 		// Looking at a chat is reading it.
 		chat->markRead();
 	}
-	const auto title = titleOf(tabs->currentWidget());
-	setWindowTitle(title.isEmpty() ? QStringLiteral("NoxDC++") : title + QStringLiteral(" - NoxDC++"));
+	updateTitle();
 	updateStatus();
+}
+
+void MainWindow::updateTitle() {
+	auto title = QStringLiteral(APPNAME " ") + qs(dcpp::versionString);
+	if(locked) {
+		// The caption shows on the taskbar and in the window lists; it does not name the hub or the user in view.
+		title += QStringLiteral(" - ") + tr("Locked");
+	} else if(const auto page = tabs ? titleOf(tabs->currentWidget()) : QString(); !page.isEmpty()) {
+		title += QStringLiteral(" - [") + page + QLatin1Char(']');
+	}
+	// (Qt takes [*] in a title for the place where it marks a changed document, unless it is there twice.)
+	setWindowTitle(title.replace(QStringLiteral("[*]"), QStringLiteral("[*][*]")));
 }
 
 void MainWindow::closeTab(int tab, bool confirm) {
