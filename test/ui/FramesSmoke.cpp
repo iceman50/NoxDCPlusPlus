@@ -32,6 +32,9 @@
 #include "ChatDrops.h"
 #include "ChatInput.h"
 #include "ChatMarkup.h"
+#include "EmojiList.h"
+#include "EmojiPicker.h"
+#include "EmojiText.h"
 #include "TabBar.h"
 #include "SystemInfo.h"
 #include "SystemStats.h"
@@ -12461,7 +12464,7 @@ void whatsThisSection(MainWindow* window, HubWidget* hub, Report& report) {
 	}
 	{
 		QStringList missing;
-		const std::vector<std::pair<const char*, const QWidget*>> parts{ { "chat", hub->chatView() }, { "message box", hub->inputBox() }, { "filter", hub->userFilter()->textBox() },
+		const std::vector<std::pair<const char*, const QWidget*>> parts{ { "chat", hub->chatView() }, { "message box", hub->inputBox() }, { "emoji", hub->emojiButton() }, { "filter", hub->userFilter()->textBox() },
 			{ "status", hub->statusBarRow()->message() } };
 		for(const auto& [name, widget]: parts) {
 			if(textAt(widget).isEmpty()) {
@@ -12660,7 +12663,9 @@ void hubLayoutSection(MainWindow* window, HubWidget* hub, const QString& folder,
 			&& box.left() >= list.left() - 1 && sizes.left() > box.right() && button.left() > sizes.right() && button.right() <= list.right() + 2,
 		text(list) + QLatin1Char('|') + text(box) + QLatin1Char('|') + text(sizes) + QLatin1Char('|') + text(button));
 	report.check(QStringLiteral("hub layout: the message box is under the chat and the list, over the whole width"),
-		input.top() > box.bottom() && input.left() <= place(hub->chatView()).left() && (hub->richTextButton()->isVisible() ? place(hub->richTextButton()) : input).right() >= list.right() - 1, text(input));
+		input.top() > box.bottom() && input.left() <= place(hub->chatView()).left() && (hub->richTextButton()->isVisible() ? place(hub->richTextButton()) : place(hub->emojiButton())).right() >= list.right() - 1, text(input));
+	report.check(QStringLiteral("hub layout: the button of the emoji is beside it"),
+		hub->emojiButton()->isVisible() && place(hub->emojiButton()).left() > input.right() && std::abs(place(hub->emojiButton()).bottom() - input.bottom()) <= 2, text(place(hub->emojiButton())));
 	report.check(QStringLiteral("hub layout: and the status row is the last line"), place(hub->statusBarRow()).top() > input.bottom() && place(hub->statusBarRow()).bottom() <= hub->height());
 
 	// The choices of the filter are there while it is in use.
@@ -13150,6 +13155,208 @@ void chatToolsSection(MainWindow* window, HubWidget* hub, Report& report) {
 	settings->set(SettingsManager::ENABLE_RTF_TEMP_SHARES, wasTemp);
 	settings->set(SettingsManager::STATUS_IN_CHAT, wasInChat);
 	settings->set(SettingsManager::RTF_DROPPED_IMAGES_INLINE, wasInline);
+}
+
+/** The button beside the message box offers the emoji: the ones used last, the groups and a search, with the mouse and with the keys. */
+void emojiSection(MainWindow* window, HubWidget* hub, const QString& folder, Report& report) {
+	using dcpp::SettingsManager;
+	auto* settings = SettingsManager::getInstance();
+	const auto wasRecent = settings->get(SettingsManager::RECENT_EMOJI);
+	settings->set(SettingsManager::RECENT_EMOJI, std::string());
+	{
+		QStringList broken;
+		QSet<QString> seen;
+		for(const auto& emoji : emojiList()) {
+			const auto text = QString::fromUtf8(emoji.text);
+			if(emojiRunEnd(text, 0) != text.size() || seen.contains(text) || text.contains(QLatin1Char(' ')) || !*emoji.name) {
+				broken << QString::fromUtf8(emoji.name);
+			}
+			seen << text;
+		}
+		report.check(QStringLiteral("emoji: the chat knows each one of the list as an emoji, and each is there once"), seen.size() > 1800 && broken.isEmpty(), broken.join(QStringLiteral(", ")).left(300));
+	}
+	window->showPage(hub);
+	waitForFocus(window);
+	auto* input = hub->inputBox();
+	auto* button = hub->emojiButton();
+	input->setText(QStringLiteral("good  morning"));
+	auto cursor = input->textCursor();
+	cursor.setPosition(5);
+	input->setTextCursor(cursor);
+	button->click();
+	settle();
+	auto* picker = button->picker();
+	const auto onScreen = [&picker, window] { return window->screen()->availableGeometry().contains(picker->geometry()); };
+	report.check(QStringLiteral("emoji: the button opens the window above it, on the screen"), picker && picker->isVisible() && onScreen(),
+		picker ? QStringLiteral("%1,%2 %3x%4").arg(picker->x()).arg(picker->y()).arg(picker->width()).arg(picker->height()) : QString());
+	if(!picker) {
+		return;
+	}
+#ifndef _WIN32
+	// (On Windows the font comes with the system.)
+	report.check(QStringLiteral("emoji: who has no font for them is told where to get one"), picker->noteLabel()->isVisible() == emojiFamily().isEmpty()
+		&& picker->noteLabel()->text().contains(QStringLiteral("fonts-noto-color-emoji")) == emojiFamily().isEmpty(), picker->noteLabel()->text());
+	if(emojiFamily().isEmpty()) {
+		picker->grab().save(QDir(folder).filePath(QStringLiteral("frames-emoji.png")));
+		picker->close();
+		input->clear();
+		settings->set(SettingsManager::RECENT_EMOJI, wasRecent);
+		return;
+	}
+#endif
+	auto* list = picker->list();
+	auto* search = picker->searchBox();
+	const auto rows = [list] { return list->model()->rowCount(); };
+	const auto at = [list](int row) { return list->model()->index(row, 0).data().toString(); };
+	const auto names = [list] {
+		QStringList all;
+		for(int i = 0; i < std::min(list->model()->rowCount(), 12); ++i) {
+			all << list->model()->index(i, 0).data(Qt::AccessibleTextRole).toString();
+		}
+		return all.join(QLatin1Char('|'));
+	};
+	report.check(QStringLiteral("emoji: it begins with the smileys while none was used"), rows() > 20 && at(0) == QStringLiteral("\U0001F600") && picker->nameLabel()->text() == QStringLiteral("grinning face"), names());
+	picker->grab().save(QDir(folder).filePath(QStringLiteral("frames-emoji.png")));
+	{
+		QStringList empty;
+		const auto buttons = picker->groupButtons();
+		for(auto* each : buttons) {
+			each->click();
+			settle();
+			// (Nothing was used yet, and the flags of Windows are few.)
+			if(rows() < 5 && each != buttons.first()) {
+				empty << each->toolTip() + QLatin1Char('=') + QString::number(rows());
+			}
+		}
+		report.check(QStringLiteral("emoji: each group has some"), buttons.size() == 10 && empty.isEmpty(), empty.join(QLatin1Char(' ')));
+	}
+	// What can't be drawn is not there.
+	search->setText(QStringLiteral("flag: germany"));
+#ifdef _WIN32
+	report.check(QStringLiteral("emoji: the flags of countries, which Windows has no pictures of, are not there"), rows() == 0 && picker->nameLabel()->text() == QStringLiteral("No emoji found"), names());
+#else
+	report.check(QStringLiteral("emoji: the flag of a country is there"), rows() == 1 && at(0) == QStringLiteral("\U0001F1E9\U0001F1EA"), names());
+#endif
+	search->setText(QStringLiteral("heart on fire"));
+	report.check(QStringLiteral("emoji: one of several characters is there"), rows() == 1 && at(0) == QStringLiteral("\u2764\uFE0F\u200D\U0001F525"), names());
+	search->setText(QStringLiteral("Thumbs UP"));
+	report.check(QStringLiteral("emoji: the search finds a name"), rows() >= 1 && at(0) == QStringLiteral("\U0001F44D"), names());
+	search->setText(QStringLiteral("car"));
+	const auto whole = names();
+	report.check(QStringLiteral("emoji: whole words come before the beginnings of words"), rows() > 12 && whole.contains(QStringLiteral("automobile")) && whole.contains(QStringLiteral("racing car")) && !whole.contains(QStringLiteral("carrot")), whole);
+	search->setText(QStringLiteral("pinata"));
+	report.check(QStringLiteral("emoji: without the accents too"), rows() == 1 && at(0) == QStringLiteral("\U0001FA85"), names());
+	search->setText(QStringLiteral("no such thing"));
+	report.check(QStringLiteral("emoji: and it says when there is none"), rows() == 0 && picker->nameLabel()->text() == QStringLiteral("No emoji found"), names());
+	sendKey(search, Qt::Key_Return);
+	report.check(QStringLiteral("emoji: Enter does nothing then"), picker->isVisible() && input->text() == QStringLiteral("good  morning"), input->text());
+
+	search->setText(QStringLiteral("pizza"));
+	settle();
+	picker->grab().save(QDir(folder).filePath(QStringLiteral("frames-emoji-search.png")));
+	sendKey(search, Qt::Key_Return);
+	settle();
+	report.check(QStringLiteral("emoji: Enter puts the first one where the cursor is, and closes the window"), !picker->isVisible() && input->text() == QStringLiteral("good \U0001F355 morning") && window->focusWidget() == input, input->text());
+	input->undo();
+	report.check(QStringLiteral("emoji: which can be undone as what is typed"), input->text() == QStringLiteral("good  morning"), input->text());
+	input->clear();
+
+	const auto shortcut = [](QWidget* page) {
+		for(auto* each: page->findChildren<QShortcut*>()) {
+			if(each->key() == QKeySequence(Qt::CTRL | Qt::Key_Period)) {
+				Q_EMIT each->activated();
+				return true;
+			}
+		}
+		return false;
+	};
+	const bool opened = shortcut(hub);
+	settle();
+	report.check(QStringLiteral("emoji: Ctrl+. opens it too, with the ones used last"), opened && picker->isVisible() && search->text().isEmpty() && rows() == 1 && at(0) == QStringLiteral("\U0001F355"), names());
+	// The smileys, with the arrows: down into the list, one to the right, and up again to the search.
+	picker->groupButtons().at(1)->click();
+	sendKey(search, Qt::Key_Down);
+	const bool inList = picker->focusWidget() == list;
+	sendKey(list, Qt::Key_Right);
+	const auto second = at(1);
+	report.check(QStringLiteral("emoji: the arrows walk through the list"), inList && list->currentIndex().row() == 1, QString::number(list->currentIndex().row()));
+	sendKey(list, Qt::Key_Return, Qt::ShiftModifier);
+	settle();
+	report.check(QStringLiteral("emoji: with Shift the window stays open"), picker->isVisible() && input->text() == second, input->text());
+	sendKey(list, Qt::Key_Up);
+	report.check(QStringLiteral("emoji: up from the first line is the search again"), picker->focusWidget() == search);
+	list->setFocus();
+	{
+		QKeyEvent typed(QEvent::KeyPress, Qt::Key_C, Qt::NoModifier, QStringLiteral("c"));
+		QApplication::sendEvent(list, &typed);
+	}
+	report.check(QStringLiteral("emoji: typing in the list searches"), search->text() == QStringLiteral("c") && picker->focusWidget() == search, search->text());
+	search->setText(QStringLiteral("cat face"));
+	clickAt(list->viewport(), list->visualRect(list->model()->index(0, 0)).center());
+	settle();
+	report.check(QStringLiteral("emoji: a click takes one"), !picker->isVisible() && input->text() == second + QStringLiteral("\U0001F431"), input->text());
+	report.check(QStringLiteral("emoji: the ones used last are kept, the newest first"), EmojiPicker::recent() == QStringList({ QStringLiteral("\U0001F431"), second, QStringLiteral("\U0001F355") }), EmojiPicker::recent().join(QLatin1Char('|')));
+	button->click();
+	settle();
+	sendKey(search, Qt::Key_Escape);
+	settle();
+	report.check(QStringLiteral("emoji: Esc closes the window"), !picker->isVisible() && input->text() == second + QStringLiteral("\U0001F431"));
+	// What is in the settings is not believed, and another tab takes the window with it.
+	settings->set(SettingsManager::RECENT_EMOJI, "nonsense \xF0\x9F\x8D\x95 <b>");
+	button->click();
+	settle();
+	report.check(QStringLiteral("emoji: only emoji are shown of what the settings have"), picker->isVisible() && rows() == 1 && at(0) == QStringLiteral("\U0001F355"), names());
+	window->openFrame(QString::fromLatin1(NotepadFrame::id));
+	settle();
+	report.check(QStringLiteral("emoji: the window goes when its chat is not shown any more"), !picker->isVisible());
+	window->showPage(hub);
+
+	// (To ports where nothing listens: no hub is contacted.)
+	const int usual = picker->width();
+	{
+		HubWidget newer(QStringLiteral("adc://127.0.0.1:1"));
+		report.check(QStringLiteral("emoji: nothing is to be said of them in an ADC hub"), newer.session()->emojiNote().isEmpty(), newer.session()->emojiNote());
+	}
+	const auto wasEncoding = settings->get(SettingsManager::NMDC_ENCODING);
+	for(const bool lacking : { true, false }) {
+		settings->set(SettingsManager::NMDC_ENCODING, lacking ? "1252 (ANSI - Latin I)" : "65001 (UTF-8)");
+		HubWidget old(QStringLiteral("dchub://127.0.0.1:1"));
+		report.check(lacking ? QStringLiteral("emoji: in an NMDC hub without UTF-8 the user is told that they get lost") : QStringLiteral("emoji: and not in one with UTF-8"),
+			old.session()->emojiNote().isEmpty() != lacking && HubSession::emojiNote(old.session()->clientUrl()) == old.session()->emojiNote(), old.session()->emojiNote());
+		if(lacking) {
+			picker->open(old.session()->emojiNote());
+			settle();
+			report.check(QStringLiteral("emoji: which does not make the window wider, and all of it can be read"), picker->noteLabel()->isVisible() && picker->width() == usual && picker->width() <= picker->list()->width() + 20
+				&& picker->noteLabel()->height() >= picker->noteLabel()->heightForWidth(picker->noteLabel()->width()) && onScreen(),
+				QStringLiteral("%1/%2 %3").arg(picker->width()).arg(usual).arg(picker->noteLabel()->height()));
+			picker->grab().save(QDir(folder).filePath(QStringLiteral("frames-emoji-note.png")));
+			picker->close();
+		}
+	}
+	settings->set(SettingsManager::NMDC_ENCODING, wasEncoding);
+
+	if(const auto* bot = hub->users()->findByNick(QStringLiteral("FakeBot"))) {
+		auto* talk = window->openPrivate(bot->cid, hub->url(), bot->nick);
+		window->showPage(talk);
+		waitForFocus(window);
+		talk->inputBox()->clear();
+		shortcut(talk);
+		settle();
+		auto* there = talk->emojiButton()->picker();
+		if(there) {
+			there->searchBox()->setText(QStringLiteral("red heart"));
+			sendKey(there->searchBox(), Qt::Key_Return);
+		}
+		report.check(QStringLiteral("emoji: a private chat has the button too"), there && talk->emojiButton()->isVisible() && talk->inputBox()->text() == QStringLiteral("\u2764\uFE0F"), talk->inputBox()->text());
+		talk->inputBox()->clear();
+		closeFrameTab(window, talk);
+		window->showPage(hub);
+	}
+	input->setText(QStringLiteral("Lunch? \U0001F355 \u2764\uFE0F\u200D\U0001F525 \U0001F44D"));
+	settle();
+	hub->grab().save(QDir(folder).filePath(QStringLiteral("frames-emoji-box.png")));
+	input->clear();
+	settings->set(SettingsManager::RECENT_EMOJI, wasRecent);
 }
 
 /** Text that came from outside is shown as it is: Qt takes a text with a tag in it for HTML in a tool tip or a message box, and
@@ -14817,6 +15024,7 @@ void hubSection(MainWindow* window, const QString& folder, const FramesSmokeOpti
 		windowPartsSection(window, hub, report);
 		hubLayoutSection(window, hub, folder, report);
 		chatToolsSection(window, hub, report);
+		emojiSection(window, hub, folder, report);
 		outsideTextSection(hub, report);
 		userIconSizeSection(window, hub, folder, report);
 		tabBarSection(window, folder, report);

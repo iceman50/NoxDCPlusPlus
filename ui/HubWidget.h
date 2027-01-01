@@ -36,6 +36,7 @@ namespace nox {
 class ChatDrops;
 class ChatInput;
 class ChatView;
+class EmojiButton;
 class HubBbs;
 class ListFilter;
 class LoginPanel;
@@ -72,6 +73,8 @@ public:
 	QSortFilterProxyModel* listedUsers() const { return proxy; }
 	/** The line the user types in (for the self-test). */
 	ChatInput* inputBox() const { return input; }
+	/** The button next to the box that offers the emoji (for the self-test). */
+	EmojiButton* emojiButton() const { return emojiBox; }
 	/** The "RTF..." button next to the box: there (not hidden) while the hub takes rich text (for the self-test). */
 	QPushButton* richTextButton() const { return rtfButton; }
 	/** Shows or hides the button, as the hub and the settings say now. */
@@ -249,6 +252,7 @@ private:
 	bool waitingForPassword = false;
 	QPushButton* bbsBox = nullptr;
 	QPushButton* rtfButton = nullptr;
+	EmojiButton* emojiBox = nullptr;
 	QComboBox* iconSizeBox = nullptr;
 	int iconPixels = 16;
 	std::unique_ptr<HubBbs> bbs;

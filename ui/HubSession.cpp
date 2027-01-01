@@ -337,6 +337,38 @@ bool HubSession::supportsRichText() const {
 	return client->isConnected() && client->supportsRichText();
 }
 
+namespace {
+
+/** Whether emoji get through a hub. Those of ADC are UTF-8; the conversion of the others is tried, as the character set may be that of
+ * the system, or GB18030, which has them too. */
+bool takesEmoji(const Client& client) {
+	if(Util::isAdcUrl(client.getHubUrl()) || Util::isAdcsUrl(client.getHubUrl())) {
+		return true;
+	}
+	const auto charset = client.getEncoding();
+	const string emoji("\U0001F600");
+	return Text::toUtf8(Text::fromUtf8(emoji, charset), charset) == emoji;
+}
+
+QString noteFor(bool taken) {
+	return taken ? QString()
+		: HubSession::tr("The character set of this hub has no emoji, so the others will not see them. Where the others use UTF-8, choose it in the properties of the favorite hub.");
+}
+
+} // namespace
+
+QString HubSession::emojiNote() const {
+	return noteFor(takesEmoji(*client));
+}
+
+QString HubSession::emojiNote(const QString& hubUrl) {
+	auto* manager = ClientManager::getInstance();
+	const auto address = ss(hubUrl);
+	const auto lock = manager->lock();
+	const auto& clients = manager->getClients();
+	return noteFor(std::all_of(clients.begin(), clients.end(), [&address](const Client* each) { return each->getHubUrl() != address || takesEmoji(*each); }));
+}
+
 HubSession::RichResult HubSession::sayRich(const QString& text) {
 	if(!SETTING(ENABLE_RICH_TEXT) || !supportsRichText()) {
 		return RichResult::Unsupported;

@@ -5,6 +5,10 @@ changed from June to December 2026. This file lists the major features; the hist
 
 [Win32] and [Linux] mark what only one of the systems has. Everything else is for both.
 
+## Next release
+
+- An emoji button beside the message box of hubs and private chats, with a search by name, groups and the ones used last.
+
 ## 0.1 (01-01-2027)
 
 ### Interface

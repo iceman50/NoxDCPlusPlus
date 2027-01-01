@@ -16,6 +16,8 @@
 #include "ChatKeys.h"
 #include "ChatView.h"
 #include "Convert.h"
+#include "EmojiPicker.h"
+#include "HubSession.h"
 #include "LinkActions.h"
 #include "MenuTitle.h"
 #include "PageHeader.h"
@@ -83,13 +85,17 @@ PmWidget::PmWidget(const QString& cid, const QString& hub, const QString& nick, 
 	});
 	input = new ChatInput(this);
 	input->setAccessibleName(tr("Message"));
-	new ChatKeys(this, chat, input);
+	emojiBox = new EmojiButton(input, this);
+	// (The direct channel has no character set but UTF-8.)
+	emojiBox->setNote([this] { return info.direct ? QString() : HubSession::emojiNote(info.hub.isEmpty() ? hubUrl : info.hub); });
+	new ChatKeys(this, chat, input, emojiBox);
 	connect(chat, &ChatView::textNotFound, this, [this](const QString& text) { note(ChatLine::Status, tr("String not found: %1").arg(text)); });
 	drops = new ChatDrops(this, chat, input);
 	connect(drops, &ChatDrops::status, this, [this](const QString& text) { note(ChatLine::Status, text); });
 	setHelp(this, "IDH_PM");
 	setHelp(chat, "IDH_PM_CHAT");
 	setHelp(input, "IDH_PM_MESSAGE");
+	setHelp(emojiBox, "IDH_PM_EMOJI");
 
 	auto* layout = new QVBoxLayout(this);
 	layout->setContentsMargins(4, 4, 4, 2);
@@ -104,6 +110,7 @@ PmWidget::PmWidget(const QString& cid, const QString& hub, const QString& nick, 
 	auto* inputRow = new QHBoxLayout;
 	inputRow->setContentsMargins(0, 0, 0, 0);
 	inputRow->addWidget(input, 1);
+	inputRow->addWidget(emojiBox, 0, Qt::AlignBottom);
 	inputRow->addWidget(rtfButton, 0, Qt::AlignBottom);
 	layout->addLayout(inputRow);
 

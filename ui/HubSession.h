@@ -59,6 +59,10 @@ public:
 	bool say(const QString& text, bool thirdPerson = false);
 	/** Whether the hub is connected and has agreed to RTF0 (CommonMark chat). */
 	bool supportsRichText() const;
+	/** What the user should know of emoji in this hub: the character set of an NMDC hub may not have them. Empty when they arrive. */
+	QString emojiNote() const;
+	/** The same for a hub that is open in another window; empty when there is none with this address. */
+	static QString emojiNote(const QString& hubUrl);
 	/** What became of a message sent as RTF0. */
 	enum class RichResult {
 		Sent,

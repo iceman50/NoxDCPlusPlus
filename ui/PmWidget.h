@@ -28,6 +28,7 @@ namespace nox {
 class ChatDrops;
 class ChatInput;
 class ChatView;
+class EmojiButton;
 class PageHeader;
 class StatusCell;
 class StatusRow;
@@ -118,6 +119,8 @@ public:
 	PageHeader* pageHeader() const { return header; }
 	/** The box a message is typed in (for the self-test). */
 	ChatInput* inputBox() const { return input; }
+	/** The button next to the box that offers the emoji (for the self-test). */
+	EmojiButton* emojiButton() const { return emojiBox; }
 	/** The "RTF..." button next to the box: there (not hidden) while a message can be sent to the user as rich text (for the self-test). */
 	QPushButton* richTextButton() const { return rtfButton; }
 	/** What the button does: the editor of rich text, sending what it finishes with. */
@@ -218,6 +221,7 @@ private:
 	StatusCell* channelCell;
 	ChatDrops* drops;
 	QPushButton* rtfButton;
+	EmojiButton* emojiBox;
 	ChatView* chat;
 	ChatInput* input;
 	QTimer* timer;

@@ -9,11 +9,16 @@
 
 #include "ChatInput.h"
 
+#include "EmojiText.h"
+
 #include <algorithm>
 
 #include <QApplication>
 #include <QKeyEvent>
 #include <QScreen>
+#if QT_VERSION < QT_VERSION_CHECK(6, 9, 0)
+#include <QSyntaxHighlighter>
+#endif
 #include <QTextDocument>
 
 #include <dcpp/settings/SettingsManager.h>
@@ -22,6 +27,28 @@ namespace nox {
 
 namespace {
 constexpr int maxHistory = 100;
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 9, 0)
+/** Before version 6.9, Qt takes an emoji from the font of the box if that has it: in black and white, and the joined ones in parts. */
+class EmojiInColor : public QSyntaxHighlighter {
+public:
+	explicit EmojiInColor(QTextDocument* document) : QSyntaxHighlighter(document) { }
+
+protected:
+	void highlightBlock(const QString& text) override {
+		for(qsizetype i = 0; i < text.size();) {
+			const auto end = emojiRunEnd(text, i);
+			if(end > i) {
+				QTextCharFormat format;
+				format.setFontFamilies({ emojiFamily() });
+				format.setFontStyleStrategy(QFont::NoFontMerging);
+				setFormat(static_cast<int>(i), static_cast<int>(end - i), format);
+			}
+			i = std::max(end, i + 1);
+		}
+	}
+};
+#endif
 }
 
 ChatInput::ChatInput(QWidget* parent) : QPlainTextEdit(parent) {
@@ -38,6 +65,11 @@ ChatInput::ChatInput(QWidget* parent) : QPlainTextEdit(parent) {
 			Q_EMIT textEdited(text());
 		}
 	});
+#if QT_VERSION < QT_VERSION_CHECK(6, 9, 0)
+	if(!emojiFamily().isEmpty()) {
+		new EmojiInColor(document());
+	}
+#endif
 	refreshHeight();
 }
 

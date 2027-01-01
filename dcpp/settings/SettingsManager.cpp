@@ -104,7 +104,7 @@ const string SettingsManager::settingTags[] =
 	"SoundMainChat", "SoundPM", "SoundPMWindow", "SoundFinishedDL", "SoundFinishedFL", "LastSharedFolder",
 	"SharingSkiplistExtensions", "SharingSkiplistRegEx", "SharingSkiplistPaths", "WhitelistOpenURIs",
 	"ACFrameOrder", "ACFrameWidths", "MaxMindAccountID", "MaxMindLicenseKey", "GeoIPDownloadURL",
-	"NmdcEncoding", "LockPassword", "LastDownloadToFolder", "IgnoredUsersListText", "SkippedVersion",
+	"NmdcEncoding", "LockPassword", "LastDownloadToFolder", "IgnoredUsersListText", "SkippedVersion", "RecentEmoji",
 	"SENTRY",
 	// Ints
 	"IncomingConnections", "IncomingConnections6", "OutgoingConnections", "InPort", "InPort6", 

@@ -86,7 +86,7 @@ def fonts(folder):
     if not WINDOWS:
         return {}
     installed = os.path.join(os.environ["SystemRoot"], "Fonts")
-    for name in ("arial", "arialbd", "ariali", "arialbi", "consola", "consolab", "seguisym"):
+    for name in ("arial", "arialbd", "ariali", "arialbi", "consola", "consolab", "seguisym", "seguiemj"):
         path = os.path.join(installed, name + ".ttf")
         if os.path.exists(path):
             shutil.copy(path, folder)

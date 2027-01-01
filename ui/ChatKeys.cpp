@@ -11,6 +11,7 @@
 
 #include "ChatInput.h"
 #include "ChatView.h"
+#include "EmojiPicker.h"
 
 #include <QKeyEvent>
 #include <QScrollBar>
@@ -19,7 +20,7 @@
 
 namespace nox {
 
-ChatKeys::ChatKeys(QWidget* window, ChatView* chat, ChatInput* input) : QObject(window), window(window), chat(chat), input(input) {
+ChatKeys::ChatKeys(QWidget* window, ChatView* chat, ChatInput* input, EmojiButton* emoji) : QObject(window), window(window), chat(chat), input(input) {
 	const auto key = [this, window](const QKeySequence& keys, auto action) {
 		auto* shortcut = new QShortcut(keys, window);
 		shortcut->setContext(Qt::WidgetWithChildrenShortcut);
@@ -30,6 +31,7 @@ ChatKeys::ChatKeys(QWidget* window, ChatView* chat, ChatInput* input) : QObject(
 	key(QKeySequence(Qt::ALT | Qt::Key_S), [input] { Q_EMIT input->returnPressed(); });
 	key(QKeySequence(Qt::CTRL | Qt::Key_F), [chat] { chat->askFind(); });
 	key(QKeySequence(Qt::Key_F3), [chat] { chat->findNext(); });
+	key(QKeySequence(Qt::CTRL | Qt::Key_Period), [emoji] { emoji->toggle(); });
 	connect(input, &ChatInput::pageRequested, this, [chat](bool up) {
 		chat->verticalScrollBar()->triggerAction(up ? QAbstractSlider::SliderPageStepSub : QAbstractSlider::SliderPageStepAdd);
 	});

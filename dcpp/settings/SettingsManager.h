@@ -100,6 +100,8 @@ public:
 		IGNORED_USERS_LIST_TEXT,
 		/** The newest version of the program that the user does not want to hear of again. */
 		SKIPPED_VERSION,
+		/** The emoji that were used last, the newest first, with blanks between them. */
+		RECENT_EMOJI,
 		STR_LAST };
 
 	enum IntSetting { INT_FIRST = STR_LAST + 1,

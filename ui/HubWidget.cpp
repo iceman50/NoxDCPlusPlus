@@ -16,6 +16,7 @@
 #include "ChatView.h"
 #include "Convert.h"
 #include "Core.h"
+#include "EmojiPicker.h"
 #include "HubBbs.h"
 #include "LinkActions.h"
 #include "LoginPanel.h"
@@ -101,7 +102,9 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	});
 	input = new ChatInput(this);
 	input->setAccessibleName(tr("Message"));
-	new ChatKeys(this, chat, input);
+	emojiBox = new EmojiButton(input, this);
+	emojiBox->setNote([this] { return hub->emojiNote(); });
+	new ChatKeys(this, chat, input, emojiBox);
 	connect(chat, &ChatView::textNotFound, this, [this](const QString& text) { note(ChatLine::Status, tr("String not found: %1").arg(text)); });
 	drops = new ChatDrops(this, chat, input);
 	connect(drops, &ChatDrops::status, this, [this](const QString& text) { note(ChatLine::Status, text); });
@@ -109,6 +112,7 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	setHelp(this, "IDH_HUB");
 	setHelp(chat, "IDH_HUB_CHAT");
 	setHelp(input, "IDH_HUB_MESSAGE");
+	setHelp(emojiBox, "IDH_HUB_EMOJI");
 
 	// The box, and the button of the editor of rich text (there while the hub takes RTF0), as in the older Windows program.
 	rtfButton = new QPushButton(tr("RTF..."), this);
@@ -118,6 +122,7 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	auto* inputRow = new QHBoxLayout;
 	inputRow->setContentsMargins(0, 0, 0, 0);
 	inputRow->addWidget(input, 1);
+	inputRow->addWidget(emojiBox, 0, Qt::AlignBottom);
 	inputRow->addWidget(rtfButton, 0, Qt::AlignBottom);
 
 	model = new UserModel(this);
