@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 iceman50
-"""A real ADCH++ hub on loopback and two nox-qt: one shares a folder, the other gets its file list (all of it, then
+"""A real ADCH++ hub on loopback and two noxdcpp: one shares a folder, the other gets its file list (all of it, then
 as partial lists) in a file list window and downloads a file from the window.
 
 Needs a build of ADCH++ (the ADCHPPD program and the folder ADCHPP_ETC with its adchpp.xml; see program.py for the places
 they have by default). Nothing leaves the machine: the hubs and the programs are on 127.0.0.1.
-Run: python3 list_trial.py   (NOX_QT names the nox-qt to try)"""
+Run: python3 list_trial.py   (NOX_QT names the noxdcpp to try)"""
 import json
 import os
 import shutil
@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import program  # noqa: E402
 from daemon_smoke import Checks  # noqa: E402
 
-EXE = os.path.abspath(os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/nox-qt"))
+EXE = os.path.abspath(os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/noxdcpp"))
 
 # What Alice shares: two folders and a file at the top.
 FILES = {"Docs/readme.txt": b"read me, please\n" * 40, "Docs/notes.txt": b"notes\n" * 100, "Music/song.bin": os.urandom(300 * 1024), "top.bin": os.urandom(1000)}

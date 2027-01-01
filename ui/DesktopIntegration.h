@@ -36,10 +36,11 @@ QString setStartsWithSession(bool on);
 bool opens(Kind kind);
 /** Makes the program the one for this kind, or gives that up. Returns what went wrong, or nothing. */
 QString setOpens(Kind kind, bool on);
-/** The older program for Windows registered itself with a command line in which a link can bring options of its own. When this
-program has taken its place, under the same name, those entries lead here: they get the line that this program uses. Does nothing
-elsewhere. */
-void secureOpens();
+/** Brings the entries that an older version left up to date, which the start of the program does. Windows: the older interface
+registered itself with a command line in which a link can bring options of its own; when this program has taken its place, under the
+same name, they get the line that this program uses. Linux: the program was called nox-qt once; the entries of the user that name it
+get the new name when it is gone from the folder of this program. Returns what the user should know, or nothing. */
+QString updateEntries();
 
 /** Whether the windows are on Wayland, where the desktop does not say that it minimized a window or brought one back, and lets a
 window take the front only when it was given a token for that. */

@@ -10,8 +10,10 @@ from pathlib import Path
 HEAD = """NoxDC++ {version} - Linux packages (x86_64), {state}
 Source commit: {commit}
 
-Start NoxDC++ from the menu of the desktop, or run nox-qt. The settings and everything NoxDC++ keeps are in ~/.noxdc++/
-(nox-qt --config DIR uses another folder), and stay there when the package is removed.
+Start NoxDC++ from the menu of the desktop, or run noxdcpp. The settings and everything NoxDC++ keeps are in ~/.noxdc++/
+(noxdcpp --config DIR uses another folder), and stay there when the package is removed.
+
+Up to version 0.1.1125 the program was called nox-qt. Installing this package over an older one removes that program.
 
 noxdcppd is the same core without windows; its user interface is the web server. Before the first start create
 the web account (noxdcppd --add-admin NAME), then: systemctl --user enable --now noxdcppd

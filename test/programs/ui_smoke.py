@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 iceman50
-"""End-to-end check of nox-qt, the desktop interface, without a display (Qt's offscreen platform).
+"""End-to-end check of noxdcpp, the desktop interface, without a display (Qt's offscreen platform).
 
 The program opens a fake NMDC hub in its own window, says a line, waits for the hub to send it back, and
 reports what the windows show (the program's own --smoke-hub self-test), including the private chat the hub
@@ -9,7 +9,7 @@ messages. Also: the picture it takes, that the
 hub is remembered for the next start, that SIGTERM closes it as a click on the close button does, and that a
 second copy on the same profile hands its links over to the first and ends (a copy with another profile does not).
 
-    python3 ui_smoke.py --ui ~/nox-build/bin/nox-qt
+    python3 ui_smoke.py --ui ~/nox-build/bin/noxdcpp
 
 The parts of the test have hubs and profiles of their own and run at the same time; --part runs only some of them.
 """
@@ -129,7 +129,7 @@ class Trial:
         self.exe, self.platform, self.plugin, self.keep, self.fonts = options.exe, options.platform, options.plugin, options.keep, options.fonts
         self.checks = Checks()
         self.check = self.checks.check
-        self.root = tempfile.mkdtemp(prefix="nox-qt-smoke-")
+        self.root = tempfile.mkdtemp(prefix="noxdcpp-smoke-")
         self.home = os.path.join(self.root, "home")
         os.makedirs(self.home)
         self.report_path = os.path.join(self.root, "report.json")
@@ -322,7 +322,7 @@ def a_hub_and_the_next_starts(trial):
                         and re.search(r"^NoxDCPlusPlus\.exe: .*MainWindow\.cpp \(\d+(:\d+)?\), function: .*MainWindow", crash, re.M) is not None and re.search(r"^ntdll\.dll", crash, re.M | re.I) is not None,
                         "with the stack, where the functions of the program have their names", crash[-1500:])
         else:
-            trial.check(re.search(r"^nox-qt\(main\+0x[0-9a-f]+\) \[0x[0-9a-f]+\]$", crash, re.M) is not None and "libQt6Core" in crash,
+            trial.check(re.search(r"^noxdcpp\(main\+0x[0-9a-f]+\) \[0x[0-9a-f]+\]$", crash, re.M) is not None and "libQt6Core" in crash,
                         "with the stack, where the functions of the program have their names", crash[-1500:])
             trial.check(os.path.exists(crash_path) and os.stat(crash_path).st_mode & 0o777 == 0o600 and crash_path in said, "it is for the user alone, and the terminal says where it is", said[-300:])
         done = trial.run(profile, "--smoke-hub", url, "--smoke-users", "1", "--smoke-report", trial.report_path)
@@ -783,7 +783,7 @@ ON_REQUEST = {"windows": the_windows}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--ui", required=True, help="the nox-qt program")
+    parser.add_argument("--ui", required=True, help="the noxdcpp program")
     parser.add_argument("--keep", help="a folder to copy the pictures of the windows into")
     parser.add_argument("--logs", help="a folder to put what the program says in each run into")
     parser.add_argument("--plugin", help="the package of a plugin to install, use and remove (the SDK's example, packed by the build; "
@@ -803,7 +803,7 @@ def main():
         os.makedirs(options.logs, exist_ok=True)
     plugin = options.plugin or os.path.join(os.path.dirname(options.exe), "..", "test", "hello.dcext2")
     options.plugin = os.path.abspath(plugin) if os.path.exists(plugin) else ""
-    fonts = tempfile.mkdtemp(prefix="nox-qt-fonts-")
+    fonts = tempfile.mkdtemp(prefix="noxdcpp-fonts-")
     options.fonts = program.fonts(fonts) if options.platform == "offscreen" else {}
     if options.platform != "offscreen":
         os.environ["NOX_SMOKE_TURNS"] = fonts   # the parts share a clipboard then, and take turns with it (Clipboard.h)

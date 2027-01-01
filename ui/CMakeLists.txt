@@ -1,7 +1,7 @@
 # Copyright (C) 2026 iceman50
 #
-# The interface in Qt 6 Widgets, with the core in the same process: NoxDCPlusPlus.exe on Windows and nox-qt on Linux (the target is
-# nox-qt on both). win/ and linux/ have what is different: the place of the profile, the other copies of the program, the end of
+# The interface in Qt 6 Widgets, with the core in the same process: NoxDCPlusPlus.exe on Windows and noxdcpp on Linux (the target is
+# noxdcpp on both). win/ and linux/ have what is different: the place of the profile, the other copies of the program, the end of
 # the session, crashes, the registry or the files of the desktop. Their files have the same headers, which are in this folder.
 #
 # On Linux it is built when Qt 6 is installed (Debian: qt6-base-dev); otherwise the daemon is the only program.
@@ -10,11 +10,15 @@ if(WIN32)
 else()
     find_package(Qt6 6.2 COMPONENTS Widgets Network DBus QUIET)
     if(NOT Qt6_FOUND)
-        message(STATUS "Qt 6 Widgets, Network and DBus not found (qt6-base-dev): nox-qt, the desktop interface, is not built")
+        message(STATUS "Qt 6 Widgets, Network and DBus not found (qt6-base-dev): noxdcpp, the desktop interface, is not built")
         return()
     endif()
 endif()
 message(STATUS "Qt ${Qt6_VERSION} found: building the desktop interface")
+
+# The program was called nox-qt on Linux once: that one goes from the build folder, and from where this one is installed.
+file(REMOVE "${CMAKE_BINARY_DIR}/bin/nox-qt")
+file(REMOVE_RECURSE "${CMAKE_CURRENT_BINARY_DIR}/nox-qt_autogen" "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/nox-qt.dir" "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/nox-qt_autogen.dir")
 
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
@@ -65,7 +69,7 @@ foreach(folder IN ITEMS "" /frames /frames/experimental /settings /plugins /them
     file(GLOB folder_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}${folder}/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}${folder}/*.h")
     list(APPEND ui_sources ${folder_sources})
 endforeach()
-add_executable(nox-qt WIN32
+add_executable(noxdcpp WIN32
     ${ui_sources}
     $<TARGET_OBJECTS:nox_version_app>
     settings/icons.qrc
@@ -81,41 +85,47 @@ file(GLOB smoke_headers CONFIGURE_DEPENDS "${smoke_dir}/*.h")
 if(WIN32)
     list(APPEND smoke_sources "${smoke_dir}/win/SystemSmoke.cpp")
 endif()
-target_sources(nox-qt PRIVATE ${smoke_sources} ${smoke_headers})
+target_sources(noxdcpp PRIVATE ${smoke_sources} ${smoke_headers})
 # (It is a lot of text and has no need to be fast: with all the optimizing it takes the compiler minutes.)
 set_source_files_properties(${smoke_sources} PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/frames" COMPILE_OPTIONS "-O1")
-target_include_directories(nox-qt PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/settings" "${CMAKE_CURRENT_SOURCE_DIR}/theme"
+target_include_directories(noxdcpp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/settings" "${CMAKE_CURRENT_SOURCE_DIR}/theme"
     "${smoke_dir}")
-target_link_libraries(nox-qt PRIVATE nox_core Qt6::Widgets Qt6::Network)
+target_link_libraries(noxdcpp PRIVATE nox_core Qt6::Widgets Qt6::Network)
 # Qt's signals/slots/emit are not keywords here: the core has names of its own that they would take.
-target_compile_definitions(nox-qt PRIVATE QT_NO_KEYWORDS QT_NO_CAST_TO_ASCII)
-target_compile_options(nox-qt PRIVATE ${NOX_WARNINGS})
+target_compile_definitions(noxdcpp PRIVATE QT_NO_KEYWORDS QT_NO_CAST_TO_ASCII)
+target_compile_options(noxdcpp PRIVATE ${NOX_WARNINGS})
 # The core's hub headers (NmdcHub.h) hide overloads of their base classes; the core itself is built without this warning.
 set_source_files_properties(PrivateChats.cpp PROPERTIES COMPILE_OPTIONS "-Wno-overloaded-virtual")
-add_dependencies(nox-qt nox_data)
+add_dependencies(noxdcpp nox_data)
 
 if(NOT WIN32)
-    set_target_properties(nox-qt PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-    target_link_libraries(nox-qt PRIVATE Qt6::DBus)
-    install(TARGETS nox-qt RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    set_target_properties(noxdcpp PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    target_link_libraries(noxdcpp PRIVATE Qt6::DBus)
+    install(TARGETS noxdcpp RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    install(CODE "
+        set(older \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/nox-qt\")
+        if(EXISTS \"\${older}\")
+            message(STATUS \"Removing: \${older} (the program is called noxdcpp now)\")
+            file(REMOVE \"\${older}\")
+        endif()")
     return()
 endif()
 
-target_link_libraries(nox-qt PRIVATE nox_dwarf crypt32 dwmapi ole32 psapi shell32 shlwapi uuid winmm wtsapi32)
+target_link_libraries(noxdcpp PRIVATE nox_dwarf crypt32 dwmapi ole32 psapi shell32 shlwapi uuid winmm wtsapi32)
 if(NOT NOX_CHECKS)
     # (win/Platform.cpp. Nothing in the program uses it, so the linker would leave it out.)
-    target_link_options(nox-qt PRIVATE -Wl,-u,_load_config_used)
+    target_link_options(noxdcpp PRIVATE -Wl,-u,_load_config_used)
 endif()
 # The libraries of Qt are in the program, and so are the plugins it needs: the one for Windows, the one without a screen for the
 # self-test, and the formats of pictures.
-qt_import_plugins(nox-qt
+qt_import_plugins(noxdcpp
     INCLUDE_BY_TYPE platforms Qt6::QWindowsIntegrationPlugin Qt6::QOffscreenIntegrationPlugin
     INCLUDE_BY_TYPE imageformats Qt6::QGifPlugin Qt6::QICOPlugin Qt6::QJpegPlugin
     EXCLUDE_BY_TYPE networkinformation
     EXCLUDE_BY_TYPE styles
     EXCLUDE_BY_TYPE tls)
 # The number of the build, which the version of the program file has, changes with every build.
-target_sources(nox-qt PRIVATE win/NoxDCPlusPlus.rc)
+target_sources(noxdcpp PRIVATE win/NoxDCPlusPlus.rc)
 set_source_files_properties(win/NoxDCPlusPlus.rc PROPERTIES
     OBJECT_DEPENDS "${generated}/nox_version_app/version-build.inc;${CMAKE_CURRENT_SOURCE_DIR}/win/NoxDCPlusPlus.manifest"
     INCLUDE_DIRECTORIES "${NOX_ROOT};${generated}/nox_version_app")
@@ -139,12 +149,12 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/qt.conf" CONTENT "[Paths]\nPr
 string(APPEND translations_text "\t</qresource>\n\t<qresource prefix=\"/qt/etc\">\n\t\t<file alias=\"qt.conf\">${CMAKE_CURRENT_BINARY_DIR}/qt.conf</file>\n")
 string(APPEND translations_text "\t</qresource>\n</RCC>\n")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/translations.qrc" CONTENT "${translations_text}" @ONLY NEWLINE_STYLE UNIX)
-target_sources(nox-qt PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/translations.qrc")
+target_sources(noxdcpp PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/translations.qrc")
 
 # What is built is in linked/. The program without its debug information goes to bin/, and that beside it (NoxDCPlusPlus.pdb, for the
 # crash log), with the files it comes with.
 set(program_dir "${CMAKE_BINARY_DIR}/bin")
-set_target_properties(nox-qt PROPERTIES OUTPUT_NAME NoxDCPlusPlus RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/linked")
+set_target_properties(noxdcpp PROPERTIES OUTPUT_NAME NoxDCPlusPlus RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/linked")
 if(NOX_CHECKS)
     # The one for the checks keeps it, for the reports of the sanitizers, and has the libraries of the ready-made Qt and of the compiler beside it.
     cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH compiler_programs)
@@ -153,20 +163,20 @@ if(NOX_CHECKS)
     set(checks_plugins "${Qt6_DIR}/../../../plugins")
     add_custom_target(application ALL
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${program_dir}"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:nox-qt>" "$<TARGET_RUNTIME_DLLS:nox-qt>" ${checks_libraries} "${compiler_programs}/llvm-symbolizer.exe" "${program_dir}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:noxdcpp>" "$<TARGET_RUNTIME_DLLS:noxdcpp>" ${checks_libraries} "${compiler_programs}/llvm-symbolizer.exe" "${program_dir}"
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${checks_plugins}/platforms" "${program_dir}/plugins/platforms"
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${checks_plugins}/imageformats" "${program_dir}/plugins/imageformats"
         COMMAND_EXPAND_LISTS VERBATIM
         COMMENT "Putting the program and the libraries it needs into ${program_dir}")
-    add_dependencies(application nox-qt)
+    add_dependencies(application noxdcpp)
 else()
     set(program_file "${program_dir}/NoxDCPlusPlus.exe")
     set(program_names "${program_dir}/NoxDCPlusPlus.pdb")
     add_custom_command(OUTPUT "${program_file}" "${program_names}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${program_dir}"
-        COMMAND "${CMAKE_OBJCOPY}" --only-keep-debug "$<TARGET_FILE:nox-qt>" "${program_names}"
-        COMMAND "${CMAKE_OBJCOPY}" --strip-all "$<TARGET_FILE:nox-qt>" "${program_file}"
-        DEPENDS nox-qt VERBATIM
+        COMMAND "${CMAKE_OBJCOPY}" --only-keep-debug "$<TARGET_FILE:noxdcpp>" "${program_names}"
+        COMMAND "${CMAKE_OBJCOPY}" --strip-all "$<TARGET_FILE:noxdcpp>" "${program_file}"
+        DEPENDS noxdcpp VERBATIM
         COMMENT "Putting the program into ${program_dir}")
     add_custom_target(application ALL DEPENDS "${program_file}" "${program_names}")
 endif()

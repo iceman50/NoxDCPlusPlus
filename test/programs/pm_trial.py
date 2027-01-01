@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 iceman50
-"""A real ADCH++ hub on loopback and two nox-qt: a private chat through the hub, then over a direct channel (with the
+"""A real ADCH++ hub on loopback and two noxdcpp: a private chat through the hub, then over a direct channel (with the
 typing indicator and the "seen" message that go over it).
 
 Needs a build of ADCH++ (the ADCHPPD program and the folder ADCHPP_ETC with its adchpp.xml; see program.py for the places
 they have by default). Nothing leaves the machine: the hubs and the programs are on 127.0.0.1.
-Run: python3 pm_trial.py   (NOX_QT names the nox-qt to try)"""
+Run: python3 pm_trial.py   (NOX_QT names the noxdcpp to try)"""
 import json
 import os
 import shutil
@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import program  # noqa: E402
 from daemon_smoke import Checks  # noqa: E402
 
-EXE = os.path.abspath(os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/nox-qt"))
+EXE = os.path.abspath(os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/noxdcpp"))
 
 
 class Pair:

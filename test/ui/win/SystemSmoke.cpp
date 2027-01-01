@@ -489,7 +489,7 @@ void runSystemSmoke(MainWindow* window, const std::function<void (const QString&
 			writeValue(command("magnet"), QString(), QStringLiteral("\"%1\" \"%2\"").arg(program, QStringLiteral("%1")));
 			writeValue(command(".dcext2"), QString(), QStringLiteral("\"%1\" \"dcext2:%2\"").arg(program, QStringLiteral("%1")));
 			writeValue(command("adc"), QString(), QStringLiteral("\"C:\\other.exe\" \"%1\""));
-			desktop::secureOpens();
+			desktop::updateEntries();
 			check(QStringLiteral("desktop: the entries of the older program that lead here get a line that no link can add options to"), usual ?
 				desktop::opens(Kind::Magnets) && desktop::opens(Kind::Plugins) && readValue(command("magnet")) == open && readValue(command(".dcext2")) == open :
 				readValue(command("magnet")) == QStringLiteral("\"%1\" \"%2\"").arg(program, QStringLiteral("%1")), readValue(command("magnet")));

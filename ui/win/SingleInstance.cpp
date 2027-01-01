@@ -107,7 +107,7 @@ QStringList wordsOf(const std::wstring& line) {
 	QStringList words;
 	// (The first word follows other rules, those for the name of a program.)
 	int count = 0;
-	if(auto** const list = ::CommandLineToArgvW((L"nox-qt " + line).c_str(), &count)) {
+	if(auto** const list = ::CommandLineToArgvW((L"noxdcpp " + line).c_str(), &count)) {
 		for(int i = 1; i < count; ++i) {
 			words << QString::fromWCharArray(list[i]);
 		}

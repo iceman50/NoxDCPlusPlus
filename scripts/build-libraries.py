@@ -31,7 +31,7 @@ PLACE = "C:/Windows/System32/noxdcpp"
 OPENSSL_OPTIONS = ["mingw64", "no-shared", "no-module", "no-dso", "no-engine", "no-autoload-config", "no-apps", "no-tests",
                    "no-docs", "no-rfc3779", "no-dtls", "--prefix=" + PLACE, "--openssldir=" + PLACE, "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2"]
 
-# Static, so that the program is one file and Qt loads no plugins from a folder. What is left out is what nox-qt does not use:
+# Static, so that the program is one file and Qt loads no plugins from a folder. What is left out is what noxdcpp does not use:
 # fewer parts that can have a fault, and no libraries of the graphics driver in the program.
 QT_OPTIONS = ["-static", "-static-runtime", "-release", "-opensource", "-confirm-license", "-nomake", "examples", "-nomake", "tests",
               "-no-sbom", "-no-dbus", "-no-opengl", "-no-openssl", "-no-icu", "-no-glib", "-no-feature-vulkan", "-no-feature-zstd",

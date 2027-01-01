@@ -1,5 +1,5 @@
 # Copyright (C) 2026 iceman50
-"""Makes the help pages of nox-qt: the pages of help/*.html with their includes done, the style sheets and the
+"""Makes the help pages of noxdcpp: the pages of help/*.html with their includes done, the style sheets and the
 images they use, as C++ data, and the table that says which page goes with which id (help/topics.txt). The change log and
 the page on compiling are made from CHANGELOG.md and Compile.txt, which are in the folder above the help.
 

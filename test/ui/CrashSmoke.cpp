@@ -113,7 +113,7 @@ void crashSmoke(const QString& kind) {
 		what = crashInCallback;
 #endif
 	} else {
-		std::fprintf(stderr, "nox-qt: there is no crash \"%s\"\n", qPrintable(kind));
+		std::fprintf(stderr, "noxdcpp: there is no crash \"%s\"\n", qPrintable(kind));
 		std::exit(3);
 	}
 	if(kind.endsWith(QLatin1String("-thread"))) {
@@ -124,7 +124,7 @@ void crashSmoke(const QString& kind) {
 		what();
 	}
 	// Nothing happened: the test hears of it.
-	std::fprintf(stderr, "nox-qt: \"%s\" was no crash\n", qPrintable(kind));
+	std::fprintf(stderr, "noxdcpp: \"%s\" was no crash\n", qPrintable(kind));
 	std::fflush(stderr);
 	std::_Exit(4);
 }

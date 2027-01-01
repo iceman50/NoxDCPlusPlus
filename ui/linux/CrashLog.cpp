@@ -219,7 +219,7 @@ void writeStack(Output& out, int fd, void* caller) {
 		// (An address of the stack is the one after the call, which can be the first of the next function.)
 		uintptr_t offset = 0;
 		const auto function = symbols.find(address - programStart - 1, offset);
-		out << "nox-qt(" << function << "+0x";
+		out << "noxdcpp(" << function << "+0x";
 		out.number(function.empty() ? address - programStart : offset + 1, 1, 16) << ") [0x";
 		out.number(address, 1, 16) << "]\n";
 	}
@@ -251,7 +251,7 @@ void writeCrash(int number, const siginfo_t* info, [[maybe_unused]] const void* 
 #endif
 	out << "\nInformation about the crash has been written.\n";
 	::close(fd);
-	Output(STDERR_FILENO) << "nox-qt: " << nameOf(number) << "; what is known of the crash is in " << file << "\n";
+	Output(STDERR_FILENO) << "noxdcpp: " << nameOf(number) << "; what is known of the crash is in " << file << "\n";
 }
 
 void onCrash(int number, siginfo_t* info, void* context) {

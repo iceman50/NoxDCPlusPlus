@@ -164,11 +164,11 @@ bool opens(Kind kind) {
 	return true;
 }
 
-void secureOpens() {
+QString updateEntries() {
 	const auto program = quoted(systemPath(QCoreApplication::applicationFilePath()));
 	// (An entry without a profile is for the usual one.)
 	if(!otherProfile().isEmpty()) {
-		return;
+		return QString();
 	}
 	for(const auto kind: { Kind::Hubs, Kind::Magnets, Kind::Plugins }) {
 		for(const auto& type: typesOf(kind)) {
@@ -180,6 +180,7 @@ void secureOpens() {
 			}
 		}
 	}
+	return QString();
 }
 
 QString setOpens(Kind kind, bool on) {

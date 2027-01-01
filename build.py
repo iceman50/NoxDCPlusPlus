@@ -14,7 +14,7 @@
     python build.py clean                removes the build folder
 
 "python build.py COMMAND --help" lists the options of a command. Windows builds in build/windows and Linux in ~/nox-build, unless --folder
-names another one. The program is in bin/ there: NoxDCPlusPlus.exe or nox-qt (and noxdcppd).
+names another one. The program is in bin/ there: NoxDCPlusPlus.exe or noxdcpp (and noxdcppd).
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -111,7 +111,7 @@ def toolchain_folder(options):
 
 
 def program(options):
-    return build_folder(options) / "bin" / ("NoxDCPlusPlus.exe" if WINDOWS else "nox-qt")
+    return build_folder(options) / "bin" / ("NoxDCPlusPlus.exe" if WINDOWS else "noxdcpp")
 
 
 # --- what a build needs -------------------------------------------------------------------------------------------------
@@ -550,7 +550,7 @@ def main():
         command = commands.add_parser(name, parents=[common], help=text, description=text)
         command.set_defaults(action=action)
         if name == "build":
-            command.add_argument("--target", action="append", default=[], help="what to build (default: everything): nox-qt, noxdcppd, tests, core_benchmarks, ...")
+            command.add_argument("--target", action="append", default=[], help="what to build (default: everything): noxdcpp, noxdcppd, tests, core_benchmarks, ...")
             command.add_argument("--keep-going", action="store_true", help="go on after an error, as far as possible")
         elif name == "test":
             command.add_argument("--extended", action="store_true", help="also the tests listed in test/dcpp/opt-in.txt")

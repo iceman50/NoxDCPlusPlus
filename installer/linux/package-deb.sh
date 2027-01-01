@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright (C) 2026 iceman50
 #
-# Builds the package of NoxDC++ (nox-qt and noxdcppd) for Debian and the distributions based on it, on one of them, and puts it
+# Builds the package of NoxDC++ (noxdcpp and noxdcppd) for Debian and the distributions based on it, on one of them, and puts it
 # in <output>/<version>/ with SHA256SUMS and BUILD-INFO.txt.
 #
 #   installer/linux/package-deb.sh [build folder] [output folder]
@@ -21,7 +21,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/debian"
 printf 'Source: noxdcpp\n\nPackage: noxdcpp\nArchitecture: any\n' > "$scratch/debian/control"
-depends=$(cd "$scratch" && dpkg-shlibdeps -O "$build/bin/nox-qt" "$build/bin/noxdcppd" 2> /dev/null | sed -n 's/^shlibs:Depends=//p')
+depends=$(cd "$scratch" && dpkg-shlibdeps -O "$build/bin/noxdcpp" "$build/bin/noxdcppd" 2> /dev/null | sed -n 's/^shlibs:Depends=//p')
 [ -n "$depends" ] || die "dpkg-shlibdeps found no dependencies"
 echo "$me: depends on $depends"
 export NOX_DEB_DEPENDS=$depends

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 iceman50
-"""The "RTF..." button of nox-qt against a fake ADC hub on loopback that takes RTF0.
+"""The "RTF..." button of noxdcpp against a fake ADC hub on loopback that takes RTF0.
 
 The button is in the chat of a hub that has agreed to RTF0 and in the private chat with a user who takes it, and it
 is not there when the hub does not. Clicking it opens the editor of rich text with what was typed in the box (without
@@ -8,7 +8,7 @@ the /rtf), and the editor's button sends the message: the hub sees a message wit
 private message, and the box is empty afterwards.
 
 Nothing leaves the machine: the hub and the program are on 127.0.0.1, and the program runs passive (no port mapping).
-Run: python3 rtf_trial.py --ui ~/nox-build/bin/nox-qt   (NOX_SHOTS names a folder for pictures of the windows)"""
+Run: python3 rtf_trial.py --ui ~/nox-build/bin/noxdcpp   (NOX_SHOTS names a folder for pictures of the windows)"""
 import argparse
 import json
 import os
@@ -138,7 +138,7 @@ def without_rtf(trial):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--ui", default=os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/nox-qt"), help="the nox-qt program")
+    parser.add_argument("--ui", default=os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/noxdcpp"), help="the noxdcpp program")
     exe = os.path.abspath(parser.parse_args().ui)
     root = tempfile.mkdtemp(prefix="nox-rtf-trial-")
     os.makedirs(os.path.join(root, "fonts"))

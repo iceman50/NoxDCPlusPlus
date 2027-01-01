@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 iceman50
-"""Hubs and users that send one thing without end: does nox-qt go on, does its memory stay small, and does it end?
+"""Hubs and users that send one thing without end: does noxdcpp go on, does its memory stay small, and does it end?
 
 Each round has a program with a profile of its own and one small hub on 127.0.0.1 that this script plays. When the program is in, the hub sends lines of
 one kind (chat, users who come and go, searches, commands for the menus and so on), as fast as the program takes them. Or it tells the program to connect
@@ -340,7 +340,7 @@ SETTINGS = ('<IncomingConnections type="int">2</IncomingConnections><IncomingCon
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--ui", default=os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/nox-qt"), help="the program to try")
+    parser.add_argument("--ui", default=os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/noxdcpp"), help="the program to try")
     parser.add_argument("--kind", action="append", choices=[*KINDS, *TALK], metavar="KIND", help="what the hub or the user sends: one of " + ", ".join('"%s"' % kind for kind in [*KINDS, *TALK]) + ' (all of them unless it is given, but not "%s")' % '", "'.join(ELSEWHERE))
     parser.add_argument("--seconds", type=float, default=8, help="how long the hub sends it")
     parser.add_argument("--jobs", type=int, default=4, help="how many programs run at the same time")

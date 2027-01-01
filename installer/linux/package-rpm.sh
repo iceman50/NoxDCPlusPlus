@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright (C) 2026 iceman50
 #
-# Builds the package of NoxDC++ (nox-qt and noxdcppd) for Fedora and the distributions based on it, on one of them, and puts it
+# Builds the package of NoxDC++ (noxdcpp and noxdcppd) for Fedora and the distributions based on it, on one of them, and puts it
 # in <output>/<version>/ with SHA256SUMS and BUILD-INFO.txt.
 #
 #   installer/linux/package-rpm.sh [build folder] [output folder]

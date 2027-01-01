@@ -4,7 +4,7 @@
 # and its relatives (.deb) and the one for Fedora and its relatives (.rpm). The scripts package-deb.sh and package-rpm.sh run it; the
 # package for Arch Linux is made by package-arch.sh with makepkg.
 
-if(TARGET nox-qt)
+if(TARGET noxdcpp)
     # The entry of the menu of the desktop, which is also what the desktop opens magnet and hub links with.
     configure_file("${CMAKE_CURRENT_LIST_DIR}/noxdcpp.desktop.in" "${CMAKE_BINARY_DIR}/noxdcpp.desktop" @ONLY)
     install(FILES "${CMAKE_BINARY_DIR}/noxdcpp.desktop" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
@@ -45,7 +45,7 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Direct Connect client with a Qt interface
 set(package_homepage "https://github.com/iceman50/NoxDCPlusPlus")
 # (No line longer than 79 characters: rpm shows them as they are.)
 set(package_description "NoxDC++ is a client for Direct Connect networks (ADC and NMDC hubs), based on
-DC++. nox-qt is the desktop interface, the same one as on Windows: hubs,
+DC++. noxdcpp is the desktop interface, the same one as on Windows: hubs,
 private chats, search, the download queue, file lists, favorites and themes.
 noxdcppd runs the same core without windows, with a web interface.")
 set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")

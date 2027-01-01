@@ -36,7 +36,7 @@ if ! command -v git > /dev/null && [ -z "${GIT:-}" ]; then
 fi
 git_cmd=${GIT:-git}
 
-# build_programs <build folder> [option of cmake]...: builds nox-qt and noxdcppd as a package has them, and sets `version`.
+# build_programs <build folder> [option of cmake]...: builds noxdcpp and noxdcppd as a package has them, and sets `version`.
 build_programs() {
     local build=$1
     shift
@@ -48,12 +48,12 @@ build_programs() {
     cmake --build "$build" ${NOX_JOBS:+--parallel "$NOX_JOBS"}
     version=$(sed -n 's/^#define DCPP_VERSION "\(.*\)"$/\1/p' "$build/generated/nox_version_app/version-build.inc")
     [ -n "$version" ] || die "the version of the build was not found"
-    [ -x "$build/bin/nox-qt" ] || die "nox-qt was not built (is Qt 6 installed?)"
+    [ -x "$build/bin/noxdcpp" ] || die "noxdcpp was not built (is Qt 6 installed?)"
 }
 
 # libraries <build folder>: the shared libraries the programs are linked with.
 libraries() {
-    readelf -d "$1/bin/nox-qt" "$1/bin/noxdcppd" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort -u
+    readelf -d "$1/bin/noxdcpp" "$1/bin/noxdcppd" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort -u
 }
 
 # deliver <package> <output folder> <title>: puts the package in the folder of its version. What it is for and how to install it

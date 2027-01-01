@@ -5,7 +5,7 @@ Linux. It is based on [DC++](https://dcplusplus.sourceforge.io/) 0.884 by the DC
 Experimental fork: it adds new ADC protocol features, a web server, a dark theme and appearance customization, an SQLite
 hash database and extensive protocol hardening.
 
-Both systems have the same interface, made with Qt 6 (`ui`): `NoxDCPlusPlus.exe` on Windows and `nox-qt` on Linux,
+Both systems have the same interface, made with Qt 6 (`ui`): `NoxDCPlusPlus.exe` on Windows and `noxdcpp` on Linux,
 which also has `noxdcppd`, a daemon without windows that is used from a browser. The older interface for Windows, made
 with DWT, is gone; the program takes over its settings, and Windows 10 is the oldest version it runs on.
 
@@ -99,7 +99,7 @@ python build.py test
 - **Windows** 10 or 11 (x64) needs CMake 3.25 or later, Git for Windows and a Perl for Windows such as Strawberry Perl. The
   compiler, Qt and OpenSSL are fetched into a folder of their own and checked by SHA-256. The program is
   `build/windows/bin/NoxDCPlusPlus.exe`.
-- **Linux:** on Debian, Fedora and Arch Linux, `setup` installs what is needed. The programs are `nox-qt` and `noxdcppd` in
+- **Linux:** on Debian, Fedora and Arch Linux, `setup` installs what is needed. The programs are `noxdcpp` and `noxdcppd` in
   `~/nox-build/bin`.
 
 [Compile.txt](Compile.txt) has the details.

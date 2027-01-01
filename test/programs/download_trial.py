@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 iceman50
-"""Users who send something harmful when nox-qt asks them for file lists, hash trees and files: does the program go on, and does it end?
+"""Users who send something harmful when noxdcpp asks them for file lists, hash trees and files: does the program go on, and does it end?
 
 Each round has a program with a profile of its own and a queue of files, and two small hubs on 127.0.0.1 that this script plays, one of ADC and one of
 NMDC, with users who have the files. The program connects to the users, and gets sizes that make no sense, data that is damaged, too short, too long
@@ -364,7 +364,7 @@ class Round(hostile_trial.Round):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--ui", default=os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/nox-qt"), help="the program to try")
+    parser.add_argument("--ui", default=os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/noxdcpp"), help="the program to try")
     parser.add_argument("--seconds", type=float, default=25, help="how long a round goes on")
     parser.add_argument("--rounds", type=int, default=4)
     parser.add_argument("--seed", type=int, default=1, help="the number of the first round")

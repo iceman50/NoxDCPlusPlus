@@ -11762,7 +11762,7 @@ void desktopSection(MainWindow* window, Report& report) {
 			&& desktop::quoted(QStringLiteral("$x`y\"")) == QStringLiteral("\"\\\\$x\\\\`y\\\\\"\"") && desktop::quoted(QStringLiteral("50%")) == QStringLiteral("\"50%%\""),
 		desktop::quoted(odd));
 	report.check(QStringLiteral("desktop: and read the same way"),
-		desktop::programOf(desktop::quoted(odd) + QStringLiteral(" %U")) == odd && desktop::programOf(QStringLiteral("/usr/bin/nox-qt %U")) == QStringLiteral("/usr/bin/nox-qt"),
+		desktop::programOf(desktop::quoted(odd) + QStringLiteral(" %U")) == odd && desktop::programOf(QStringLiteral("/usr/bin/noxdcpp %U")) == QStringLiteral("/usr/bin/noxdcpp"),
 		desktop::programOf(desktop::quoted(odd) + QStringLiteral(" %U")));
 
 	// A desktop that opens magnet links with another program: it comes second, and is the one again afterwards.
@@ -11805,7 +11805,7 @@ void desktopSection(MainWindow* window, Report& report) {
 	write(list, before);
 
 	// The entry of another copy of the program is not replaced.
-	const auto foreign = QStringLiteral("[Desktop Entry]\nType=Application\nName=NoxDC++\nExec=/opt/another/nox-qt %U\n");
+	const auto foreign = QStringLiteral("[Desktop Entry]\nType=Application\nName=NoxDC++\nExec=/opt/another/noxdcpp %U\n");
 	write(entry, foreign);
 	error = desktop::setOpens(Kind::Hubs, true);
 	report.check(QStringLiteral("desktop: the entry of another copy of the program is left as it is, and the user is told"),
@@ -11840,6 +11840,43 @@ void desktopSection(MainWindow* window, Report& report) {
 	desktop::setStartsWithSession(false);
 	report.check(QStringLiteral("desktop: the start of another copy is left alone"), !desktop::startsWithSession() && read(session) == foreign);
 	QFile::remove(session);
+
+	// The entries from the time when the program was called nox-qt.
+	{
+		const auto folder = QCoreApplication::applicationDirPath(), name = QFileInfo(QCoreApplication::applicationFilePath()).fileName();
+		const auto programs = home.filePath(QStringLiteral("nox-qt programs"));
+		const EnvironmentValue path("PATH", programs);
+		desktop::setStartsWithSession(true);
+		const auto today = read(session);
+		const auto older = QString(today).replace(desktop::quoted(folder + QLatin1Char('/') + name), desktop::quoted(folder + QStringLiteral("/nox-qt")));
+		write(session, older);
+		const bool lost = older != today && !desktop::startsWithSession();
+		const auto entryOf = [](const QString& program) { return QStringLiteral("[Desktop Entry]\nType=Application\nExec=%1 %U\nHidden=true\n").arg(program); };
+		write(entry, entryOf(folder + QStringLiteral("/nox-qt")));
+		auto note = desktop::updateEntries();
+		report.check(QStringLiteral("desktop: an entry that starts nox-qt, which is gone, starts the program that took its place"),
+			lost && note.isEmpty() && read(session) == today && desktop::startsWithSession(), read(session));
+		report.check(QStringLiteral("desktop: so does one that the desktop wrote, and all else in it stays"), read(entry) == entryOf(folder + QLatin1Char('/') + name), read(entry));
+		write(session, entryOf(QStringLiteral("nox-qt")));
+		write(entry, entryOf(QStringLiteral("/opt/another/nox-qt")));
+		desktop::updateEntries();
+		report.check(QStringLiteral("desktop: a nox-qt of another folder is not this program's, nor one that the search path does not have under the new name"),
+			read(entry) == entryOf(QStringLiteral("/opt/another/nox-qt")) && read(session) == entryOf(QStringLiteral("nox-qt")), read(entry) + read(session));
+		const auto put = [&](const QString& file) {
+			write(programs + QLatin1Char('/') + file, QStringLiteral("#!/bin/sh\n"));
+			QFile::setPermissions(programs + QLatin1Char('/') + file, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+		};
+		put(name);
+		desktop::updateEntries();
+		report.check(QStringLiteral("desktop: with the new name in the search path it is"), read(session) == entryOf(name), read(session));
+		put(QStringLiteral("nox-qt"));
+		write(session, entryOf(QStringLiteral("nox-qt")));
+		note = desktop::updateEntries();
+		report.check(QStringLiteral("desktop: an older copy that is still installed keeps its entry, and the user is told where it is"),
+			note.contains(programs + QStringLiteral("/nox-qt")) && read(session) == entryOf(QStringLiteral("nox-qt")), note);
+		QFile::remove(entry);
+		QFile::remove(session);
+	}
 
 	// The settings: they say what is so, whatever was written into them (on Windows, say), and do what is chosen.
 	auto* settings = SettingsManager::getInstance();

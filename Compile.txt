@@ -78,7 +78,7 @@ Linux, both from the same sources and with the same script, build.py.
 
     b. The result
 
-        The programs are nox-qt and noxdcppd in ~/nox-build/bin. The build folder has to
+        The programs are noxdcpp and noxdcppd in ~/nox-build/bin. The build folder has to
         be outside the sources; --folder names another one. Plain CMake works as well:
 
         cmake -S . -B ~/nox-build -G Ninja -DCMAKE_BUILD_TYPE=Release

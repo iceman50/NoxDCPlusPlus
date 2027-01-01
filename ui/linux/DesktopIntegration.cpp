@@ -32,6 +32,8 @@ namespace {
 
 const QString desktopId = QStringLiteral("noxdcpp.desktop");
 const QString pluginType = QStringLiteral("application/x-noxdcpp-plugin");
+/** What the program was called until it was the only one with windows. */
+const QString olderName = QStringLiteral("nox-qt");
 /** The line that tells the files this program wrote from the ones of a package or of the user. */
 const QString ownMark = QStringLiteral("X-NoxDCpp-Written=true");
 
@@ -117,6 +119,42 @@ QString writeFile(const QString& path, const QByteArray& data) {
 		return tr("Cannot write %1: %2").arg(path, file.errorString());
 	}
 	return QString();
+}
+
+/** An entry that starts nox-qt in the folder of this program, where it is no more, starts this program from now on. All else in the
+entry stays: the profile, and what the user or the desktop switched off in it. */
+void renameProgram(const QString& path) {
+	const QFileInfo current(QCoreApplication::applicationFilePath());
+	const auto exec = entryValue(path, QStringLiteral("Exec"));
+	const auto named = programOf(exec);
+	const QFileInfo older(named);
+	if(older.fileName() != olderName) {
+		return;
+	}
+	if(named == olderName) {
+		// An entry can leave the folder to the search path.
+		if(!QStandardPaths::findExecutable(olderName).isEmpty() || QStandardPaths::findExecutable(current.fileName()).isEmpty()) {
+			return;
+		}
+	} else if(older.exists() || QFileInfo(older.absolutePath()).canonicalFilePath() != QFileInfo(current.absolutePath()).canonicalFilePath()) {
+		return;
+	}
+	const auto wanted = named.chopped(olderName.size()) + current.fileName();
+	for(auto at = exec.indexOf(olderName); at >= 0; at = exec.indexOf(olderName, at + 1)) {
+		// (A folder can have that name, too.)
+		auto line = exec;
+		line.replace(at, olderName.size(), current.fileName());
+		if(programOf(line) != wanted) {
+			continue;
+		}
+		QFile file(path);
+		if(file.open(QIODevice::ReadOnly)) {
+			auto text = QString::fromUtf8(file.readAll());
+			file.close();
+			writeFile(path, text.replace(exec, line).toUtf8());
+		}
+		return;
+	}
 }
 
 QString menuEntry() { return dataFolder() + QStringLiteral("/applications/") + desktopId; }
@@ -448,7 +486,14 @@ bool opens(Kind kind) {
 	return true;
 }
 
-void secureOpens() { }
+QString updateEntries() {
+	renameProgram(menuEntry());
+	renameProgram(sessionEntry());
+	// A package takes the older program away when it is updated, and so does an installation into the same folder.
+	const auto left = QStandardPaths::findExecutable(olderName);
+	return left.isEmpty() ? QString() :
+		tr("An older copy of NoxDC++ is still installed: %1. The program is called noxdcpp now. Update the package of the older copy, or delete it.").arg(left);
+}
 
 QString setOpens(Kind kind, bool on) {
 	if(on) {

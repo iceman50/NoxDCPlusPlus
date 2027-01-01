@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 iceman50
-"""Hubs and users that send broken and hostile commands to nox-qt: does it go on, does its window answer, and does it end when it is asked to?
+"""Hubs and users that send broken and hostile commands to noxdcpp: does it go on, does its window answer, and does it end when it is asked to?
 
 Each round starts one program with a profile of its own and several fake hubs on 127.0.0.1, NMDC and ADC in turn. They send what hubs and users can
 send, as fast as the program takes it: commands with bytes changed, taken out or put in, numbers without end, text that is no UTF-8, formatted text that
@@ -639,7 +639,7 @@ class Round:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--ui", default=os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/nox-qt"), help="the program to try")
+    parser.add_argument("--ui", default=os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/noxdcpp"), help="the program to try")
     parser.add_argument("--seconds", type=float, default=25, help="how long a round goes on")
     parser.add_argument("--rounds", type=int, default=4)
     parser.add_argument("--seed", type=int, default=1, help="the number of the first round")

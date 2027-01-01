@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 iceman50
-"""Damaged files of a profile, and file lists that somebody made to do harm: does nox-qt start with them, show its windows, and end?
+"""Damaged files of a profile, and file lists that somebody made to do harm: does noxdcpp start with them, show its windows, and end?
 
 There are six kinds of rounds, each with a profile of its own:
   bytes   files that the program wrote have bytes changed, taken out or put in, are cut off or empty, or numbers in them are senseless
@@ -480,7 +480,7 @@ def written(options, root, env):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--ui", default=os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/nox-qt"), help="the program to try")
+    parser.add_argument("--ui", default=os.environ.get("NOX_QT", os.path.expanduser("~") + "/nox-build/bin/noxdcpp"), help="the program to try")
     parser.add_argument("--rounds", type=int, default=120, help="how many profiles")
     parser.add_argument("--seed", type=int, default=1, help="the number of the first round")
     parser.add_argument("--jobs", type=int, default=8, help="how many programs run at the same time")

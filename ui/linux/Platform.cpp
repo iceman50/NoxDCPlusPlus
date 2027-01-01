@@ -136,7 +136,7 @@ void waitForDesktop() {
 		if(!look.isActive()) {
 			return;
 		}
-		std::fprintf(stderr, "nox-qt: the Windows desktop did not connect to WSLg; the window may not be shown\n");
+		std::fprintf(stderr, "noxdcpp: the Windows desktop did not connect to WSLg; the window may not be shown\n");
 		loop.quit();
 	});
 	loop.exec();

@@ -26,7 +26,7 @@ namespace dcpp {
 
 using std::string;
 
-/** What a user interface (the Windows one, nox-qt) provides to plugins that use the dcapi2.ui extension.
+/** What a user interface (the Windows one, noxdcpp) provides to plugins that use the dcapi2.ui extension.
 The manager calls these from any thread; an implementation moves the work to its interface thread. There
 is none in the daemon, which is why the extension is then not offered. */
 class PluginUiHost {

@@ -7,7 +7,7 @@
  * (at your option) any later version.
  */
 
-// The desktop interface of NoxDC++, in Qt 6: nox-qt on Linux, NoxDCPlusPlus.exe on Windows. The core runs
+// The desktop interface of NoxDC++, in Qt 6: noxdcpp on Linux, NoxDCPlusPlus.exe on Windows. The core runs
 // in this process; the windows reach it through the classes that include Core.h: CoreHost, HubSession, PrivateChats and UserActions.
 
 #include "AboutDialog.h"
@@ -50,6 +50,7 @@
 #include <QRegularExpression>
 #include <QTimer>
 
+#include <dcpp/events/LogManager.h>
 #include <dcpp/core/version.h>
 #include <dcpp/message/EmoticonManager.h>
 #include <dcpp/settings/SettingsManager.h>
@@ -171,7 +172,7 @@ int main(int argc, char** argv) {
 		} else if(!package.isEmpty()) {
 			links << package;
 		} else {
-			std::fprintf(stderr, "nox-qt: %s is not a link to a hub, a magnet link or the package of a plugin; ignored\n", qPrintable(argument));
+			std::fprintf(stderr, "noxdcpp: %s is not a link to a hub, a magnet link or the package of a plugin; ignored\n", qPrintable(argument));
 		}
 	}
 	const bool testing = parser.isSet(smokeHub) || parser.isSet(smokeSettings) || parser.isSet(smokeFrames) || parser.isSet(smokeCrash);
@@ -202,7 +203,7 @@ int main(int argc, char** argv) {
 		}
 		auto prompts = nox::ImportPrompts::boxes();
 		if(!canAsk) {
-			prompts.tell = [](const QString& text, bool) { std::fprintf(stderr, "nox-qt: %s\n", qPrintable(text)); };
+			prompts.tell = [](const QString& text, bool) { std::fprintf(stderr, "noxdcpp: %s\n", qPrintable(text)); };
 			prompts.ask = [](const QString&, bool, bool) { return nox::ImportPrompts::Yes; };
 			prompts.retry = [](const QString&) { return false; };
 		}
@@ -237,7 +238,7 @@ int main(int argc, char** argv) {
 			return 0;
 		}
 		if(!started) {
-			std::fprintf(stderr, "nox-qt: %s\n", qPrintable(error));
+			std::fprintf(stderr, "noxdcpp: %s\n", qPrintable(error));
 			splash.finish();
 			if(visible) {
 				QMessageBox::critical(nullptr, QStringLiteral("NoxDC++"), error);
@@ -254,7 +255,7 @@ int main(int argc, char** argv) {
 	QStringList lost;
 	for(const auto& text: dcpp::Util::getUnreadable()) {
 		lost += nox::qs(text);
-		std::fprintf(stderr, "nox-qt: %s\n", text.c_str());
+		std::fprintf(stderr, "noxdcpp: %s\n", text.c_str());
 	}
 
 	// The first start asks for a nick: the splash does not stay in front of the question.
@@ -284,7 +285,9 @@ int main(int argc, char** argv) {
 	if(!testing) {
 		// (A self-test shows nothing on the desktop of whoever runs it.)
 		nox::notifications::useDesktop(window);
-		nox::desktop::secureOpens();
+		if(const auto note = nox::desktop::updateEntries(); !note.isEmpty()) {
+			dcpp::LogManager::getInstance()->message(nox::ss(note), dcpp::LogMessage::SEV_INFO, "noxdc++");
+		}
 		window->watchSessionEnd();
 	}
 	window->show();
@@ -305,7 +308,7 @@ int main(int argc, char** argv) {
 	// Copies that are started later hand their links to this one.
 	auto single = std::make_unique<nox::SingleInstance>();
 	if(!single->listen(core.configDir())) {
-		std::fprintf(stderr, "nox-qt: links of copies started later cannot be taken (no local socket)\n");
+		std::fprintf(stderr, "noxdcpp: links of copies started later cannot be taken (no local socket)\n");
 	}
 	QObject::connect(single.get(), &nox::SingleInstance::received, window, [&window](const QStringList& linkList, const QStringList& hubs, const QString& token) {
 		if(!window) {
@@ -398,7 +401,7 @@ int main(int argc, char** argv) {
 		nox::setMessageLanguage({});   // (the new settings say which one it is)
 		if(!QProcess::startDetached(QApplication::applicationFilePath(), arguments)) {
 			const auto text = QApplication::translate("main", "NoxDC++ could not be started again. To import the settings, start it with --import \"%1\".").arg(importFolder);
-			std::fprintf(stderr, "nox-qt: %s\n", qPrintable(text));
+			std::fprintf(stderr, "noxdcpp: %s\n", qPrintable(text));
 			if(visible) {
 				QMessageBox::warning(nullptr, QStringLiteral("NoxDC++"), text);
 			}
