@@ -7,30 +7,29 @@
  * (at your option) any later version.
  */
 
-// The menu that Explorer has for a file or a folder: the own file list has it for what is in it.
-// It is one of Windows, not of Qt: other programs put their items into it and draw them.
+// The menu that Explorer has for a file or a folder, as a submenu of one of ours: for what is in the own file list, the finished
+// files, the transfers and the System Log. Other programs put their items into it. Only the items are taken from Windows: the menu is
+// one of Qt, so it has the colors of the program.
 
 #pragma once
 
-#include <QString>
 #include <QStringList>
 
 class QMenu;
 class QWidget;
+struct IContextMenu;
 
 namespace nox {
 
 namespace shellmenu {
 
-/** Adds the item "Shell menu" for files and folders of this computer, by their paths (a submenu with an item for each when there are
-several); nothing for none. The menu opens at the pointer when it is chosen. */
+/** Adds the submenu "Shell menu" for a file or a folder of this computer, by its path ("Shell menus" with one for each when there are
+several); nothing for none. Explorer is asked for the items when the submenu opens. */
 void add(QMenu* menu, const QStringList& paths, QWidget* parent);
 
-/** Opens the menu of a file or a folder at the pointer, and does what is chosen. False when there is no such file. */
-bool show(const QString& path, QWidget* parent);
-
-/** How many items that menu has, without showing it; -1 when there is no such file (for the self-test). */
-int count(const QString& path);
+/** Puts the items of `source` into a menu that is empty. What is chosen is done once the menu is gone; `parent` has the windows that may
+come then (the question whether to delete, for one). */
+void fill(QMenu* menu, IContextMenu* source, QWidget* parent);
 
 } // namespace shellmenu
 

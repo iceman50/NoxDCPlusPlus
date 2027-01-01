@@ -29,11 +29,15 @@
 #include "frames/TableState.h"
 #include "settings/Icons.h"
 #include "theme/Appearance.h"
+#ifdef Q_OS_WIN
+#include "win/ShellMenu.h"
+#endif
 
 #include <QAbstractItemModel>
 #include <QApplication>
 #include <QClipboard>
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QHeaderView>
 #include <QItemSelectionModel>
@@ -1402,6 +1406,22 @@ QMenu* TransferView::makeMenu() {
 			addHashItems(menu->addMenu(fileIcon(transfer->columns[File]), transfer->columns[File]), transfer);
 		}
 	}
+#ifdef Q_OS_WIN
+	{
+		// The file, or what there is of it while it is downloaded.
+		QStringList paths;
+		for(const auto* transfer : files) {
+			for(const auto& path : { transfer->path, transfer->tempPath }) {
+				const QFileInfo file(path);
+				if(file.isAbsolute() && file.isFile()) {
+					paths << path;
+					break;
+				}
+			}
+		}
+		shellmenu::add(menu, paths, this);
+	}
+#endif
 
 	if(!onlyHttp) {
 		menu->addSeparator();

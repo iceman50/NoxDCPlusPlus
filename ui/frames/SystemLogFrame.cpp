@@ -18,6 +18,9 @@
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
 #include "theme/Appearance.h"
+#ifdef Q_OS_WIN
+#include "win/ShellMenu.h"
+#endif
 
 #include <algorithm>
 #include <deque>
@@ -345,6 +348,9 @@ QMenu* SystemLogFrame::createMenu(const QPoint& at) {
 		font.setBold(true);
 		open->setFont(font);
 		menu->addAction(tr("Open &folder"), menu, [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath())); });
+#ifdef Q_OS_WIN
+		shellmenu::add(menu, { path }, this);
+#endif
 		return menu;
 	}
 	delete menu;

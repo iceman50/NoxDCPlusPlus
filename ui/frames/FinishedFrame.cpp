@@ -26,6 +26,9 @@
 #include "WorkQueue.h"
 #include "settings/Icons.h"
 #include "settings/SettingsPage.h"
+#ifdef Q_OS_WIN
+#include "win/ShellMenu.h"
+#endif
 
 #include <QAbstractItemModel>
 #include <QAction>
@@ -731,6 +734,17 @@ QMenu* FinishedFrame::makeMenu(bool byUser) {
 			menu->addAction(action);
 		}
 	}
+#ifdef Q_OS_WIN
+	if(!byUser) {
+		QStringList paths;
+		for(auto* row : rows) {
+			if(QFileInfo::exists(row->key)) {
+				paths << row->key;
+			}
+		}
+		shellmenu::add(menu, paths, this);
+	}
+#endif
 	addCopyMenu(menu, byUser ? users : files);
 	return menu;
 }

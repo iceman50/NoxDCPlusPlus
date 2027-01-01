@@ -28,6 +28,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstring>
+#include <functional>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -36,6 +39,7 @@
 
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <wtsapi32.h>
 
 #include <QApplication>
@@ -43,6 +47,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QImage>
 #include <QLabel>
 #include <QLibraryInfo>
@@ -229,26 +234,226 @@ void taskbarSmoke(MainWindow* window, const Check& check, const Wait& wait) {
 	::DestroyWindow(standIn);
 }
 
-/** Explorer's menu for a file, without showing it. */
-void shellMenuSmoke(const Check& check) {
+/** A menu as the programs make them that put their items into the one of Explorer: with all that such a menu can have. */
+class TestMenu : public IContextMenu3 {
+public:
+	TestMenu() {
+		const auto bitmap = [](int depth, auto color) {
+			BITMAPINFO info = {};
+			info.bmiHeader.biSize = sizeof(info.bmiHeader);
+			info.bmiHeader.biWidth = 16;
+			info.bmiHeader.biHeight = -16;
+			info.bmiHeader.biPlanes = 1;
+			info.bmiHeader.biBitCount = static_cast<WORD>(depth);
+			void* bits = nullptr;
+			const auto result = ::CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+			for(int i = 0; bits && i < 16 * 16; ++i) {
+				const QRgb value = color(i % 16, i / 16);
+				memcpy(static_cast<char*>(bits) + i * depth / 8, &value, static_cast<size_t>(depth / 8));
+			}
+			return result;
+		};
+		const auto inside = [](int x, int y) { return x >= 4 && x < 12 && y >= 4 && y < 12; };
+		clear = bitmap(32, [&](int x, int y) { return inside(x, y) ? qRgba(0, 0, 128, 128) : 0; });
+		symbol = bitmap(32, [&](int x, int y) { return inside(x, y) ? 0xFF000000 : 0; });
+		solid = bitmap(24, [&](int x, int y) { return inside(x, y) ? qRgb(0, 128, 0) : qRgb(255, 255, 255); });
+	}
+	virtual ~TestMenu() {
+		::DeleteObject(clear);
+		::DeleteObject(solid);
+		::DeleteObject(symbol);
+	}
+
+	HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** to) override {
+		if(id != IID_IUnknown && id != IID_IContextMenu && id != IID_IContextMenu2 && id != IID_IContextMenu3) {
+			*to = nullptr;
+			return E_NOINTERFACE;
+		}
+		*to = static_cast<IContextMenu3*>(this);
+		AddRef();
+		return S_OK;
+	}
+	ULONG STDMETHODCALLTYPE AddRef() override { return ++references; }
+	ULONG STDMETHODCALLTYPE Release() override { return --references; }
+
+	HRESULT STDMETHODCALLTYPE QueryContextMenu(HMENU menu, UINT, UINT from, UINT, UINT) override {
+		const auto add = [&](UINT id, const wchar_t* text, UINT type, UINT state, HBITMAP picture, HMENU sub = nullptr) {
+			MENUITEMINFOW item = {};
+			item.cbSize = sizeof(item);
+			item.fMask = MIIM_FTYPE | MIIM_ID | MIIM_STATE | MIIM_DATA | (text ? MIIM_STRING : 0) | (picture ? MIIM_BITMAP : 0) | (sub ? MIIM_SUBMENU : 0);
+			item.fType = type;
+			item.fState = state;
+			item.wID = from + id;
+			item.dwTypeData = const_cast<wchar_t*>(text);
+			item.hbmpItem = picture;
+			item.hSubMenu = sub;
+			item.dwItemData = 1000 + id;
+			::InsertMenuItemW(menu, static_cast<UINT>(::GetMenuItemCount(menu)), TRUE, &item);
+		};
+		first = from;
+		add(0, L"&Open it\tCtrl+O", MFT_STRING, MFS_DEFAULT, clear);
+		add(1, nullptr, MFT_SEPARATOR, 0, nullptr);
+		add(2, L"Not now", MFT_STRING, MFS_GRAYED, solid);
+		add(3, L"This && that", MFT_STRING, MFS_CHECKED, nullptr);
+		later = ::CreatePopupMenu();
+		add(4, L"More", MFT_STRING, 0, symbol, later);
+		add(5, L"Drawn icon", MFT_STRING, 0, HBMMENU_CALLBACK);
+		add(6, nullptr, MFT_OWNERDRAW, 0, nullptr);
+		return MAKE_HRESULT(SEVERITY_SUCCESS, 0, 20);
+	}
+	HRESULT STDMETHODCALLTYPE InvokeCommand(CMINVOKECOMMANDINFO* what) override {
+		chosen.push_back(static_cast<int>(LOWORD(what->lpVerb)));
+		return S_OK;
+	}
+	HRESULT STDMETHODCALLTYPE GetCommandString(UINT_PTR id, UINT type, UINT*, char* text, UINT room) override {
+		if(id != 6 || type != GCS_HELPTEXTW) {
+			return E_NOTIMPL;
+		}
+		lstrcpynW(reinterpret_cast<wchar_t*>(text), L"Says what it is", static_cast<int>(room));
+		return S_OK;
+	}
+	HRESULT STDMETHODCALLTYPE HandleMenuMsg(UINT message, WPARAM wParam, LPARAM lParam) override { return HandleMenuMsg2(message, wParam, lParam, nullptr); }
+	HRESULT STDMETHODCALLTYPE HandleMenuMsg2(UINT message, WPARAM wParam, LPARAM lParam, LRESULT*) override {
+		if(message == WM_INITMENUPOPUP && reinterpret_cast<HMENU>(wParam) == later) {
+			place = LOWORD(lParam);
+			while(::DeleteMenu(later, 0, MF_BYPOSITION)) { }
+			++opened;
+			for(UINT i = 0; i < opened; ++i) {
+				::AppendMenuW(later, MF_STRING, first + 10 + i, L"One more");
+			}
+		} else if(message == WM_MEASUREITEM) {
+			auto* const size = reinterpret_cast<MEASUREITEMSTRUCT*>(lParam);
+			size->itemWidth = size->itemHeight = 16;
+		} else if(message == WM_DRAWITEM) {
+			// (To the left of its place, as some do.)
+			const auto* const what = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+			const RECT area = { what->rcItem.left - 16, what->rcItem.top, what->rcItem.left - 6, what->rcItem.top + 10 };
+			const auto brush = ::CreateSolidBrush(what->itemData == 1005 && what->itemID == first + 5 ? RGB(200, 0, 0) : RGB(0, 0, 0));
+			::FillRect(what->hDC, &area, brush);
+			::DeleteObject(brush);
+		}
+		return S_OK;
+	}
+
+	std::vector<int> chosen;
+	ULONG references = 1;
+	int place = -1;
+	UINT opened = 0;
+
+private:
+	HBITMAP clear = nullptr, solid = nullptr, symbol = nullptr;
+	HMENU later = nullptr;
+	UINT first = 0;
+};
+
+/** Explorer's menu for a file, as a menu of ours. */
+void shellMenuSmoke(const Check& check, const Wait& wait) {
+	// With items that are known.
+	{
+		TestMenu source;
+		auto menu = std::make_unique<QMenu>();
+		shellmenu::fill(menu.get(), &source, nullptr);
+		const auto items = menu->actions();
+		QStringList texts;
+		for(const auto* item: items) {
+			texts << (item->isSeparator() ? QStringLiteral("-") : item->text());
+		}
+		check(QStringLiteral("shell menu: it has the items of the other program, in their order"),
+			texts == QStringList({ QStringLiteral("&Open it\tCtrl+O"), QStringLiteral("-"), QStringLiteral("Not now"), QStringLiteral("This && that"), QStringLiteral("More"),
+				QStringLiteral("Drawn icon"), QStringLiteral("Says what it is") }), texts.join(QLatin1Char('|')));
+		if(items.size() == 7) {
+			check(QStringLiteral("shell menu: with the default one, what is off and what is checked"), menu->defaultAction() == items[0] && items[0]->isEnabled() && !items[2]->isEnabled()
+				&& items[3]->isCheckable() && items[3]->isChecked() && !items[0]->isCheckable(), QString());
+			const auto pixel = [&items](int item, int x, int y) { return items[item]->icon().pixmap(16, 16).toImage().convertToFormat(QImage::Format_ARGB32).pixelColor(x, y); };
+			const auto size = items[5]->icon().availableSizes().value(0);
+			check(QStringLiteral("shell menu: an icon keeps its transparency"), pixel(0, 0, 0).alpha() == 0 && pixel(0, 8, 8).alpha() == 128 && pixel(0, 8, 8).blue() > 250, pixel(0, 8, 8).name(QColor::HexArgb));
+			check(QStringLiteral("shell menu: one without any loses its background"), pixel(2, 0, 0).alpha() == 0 && pixel(2, 15, 8).alpha() == 0
+				&& items[2]->icon().pixmap(16, 16, QIcon::Normal).toImage().pixelColor(8, 8).alpha() == 255, pixel(2, 0, 0).name(QColor::HexArgb));
+			check(QStringLiteral("shell menu: and one that the program draws is the picture it draws"), size == QSize(10, 10)
+				&& items[5]->icon().pixmap(10, 10).toImage().pixelColor(5, 5) == QColor(200, 0, 0), QStringLiteral("%1x%2").arg(size.width()).arg(size.height()));
+			check(QStringLiteral("shell menu: an item without an icon has none"), items[3]->icon().isNull() && items[6]->icon().isNull(), QString());
+
+			auto* const sub = items[4]->menu();
+			const bool empty = sub && sub->isEmpty();
+			if(sub) {
+				Q_EMIT sub->aboutToShow();
+			}
+			const bool filled = sub && sub->actions().size() == 1 && sub->actions().front()->text() == QStringLiteral("One more") && source.place == 4;
+			if(sub) {
+				Q_EMIT sub->aboutToShow();
+			}
+			check(QStringLiteral("shell menu: a submenu is filled when it opens, with what there is then"), empty && filled && sub->actions().size() == 2, QString::number(source.place));
+
+			items[3]->trigger();
+			const bool notNow = source.chosen.empty();
+			if(sub && !sub->isEmpty()) {
+				sub->actions().front()->trigger();
+			}
+			menu.reset();
+			wait([&] { return source.chosen.size() == 2; }, 2000);
+			check(QStringLiteral("shell menu: what is chosen is done when the menu is gone"), notNow && source.chosen == std::vector<int>({ 3, 10 }), QString::number(source.chosen.size()));
+		}
+		menu.reset();
+		// A black symbol cannot be seen in a dark menu.
+		const auto symbol = [&source](const QColor& ink) {
+			QMenu other;
+			auto palette = other.palette();
+			palette.setColor(QPalette::Text, ink);
+			other.setPalette(palette);
+			shellmenu::fill(&other, &source, nullptr);
+			const auto image = other.actions().value(4)->icon().pixmap(16, 16).toImage();
+			return image.pixelColor(0, 0).alpha() == 0 ? image.pixelColor(8, 8) : QColor();
+		};
+		const auto inDark = symbol(QColor(240, 240, 240)), inLight = symbol(QColor(20, 20, 20));
+		check(QStringLiteral("shell menu: a black symbol has the color of the text in a dark menu, and stays black in a light one"), inDark == QColor(240, 240, 240) && inLight == QColor(Qt::black),
+			inDark.name() + QLatin1Char(' ') + inLight.name());
+		wait([] { return false; }, 10);
+		check(QStringLiteral("shell menu: and nothing of it is left"), source.references == 1, QString::number(source.references));
+	}
+
+	// The ones of Explorer.
 	TestFolder folder;
 	const auto path = systemPath(folder.filePath(QStringLiteral("a file \u00e4.txt")));
 	QFile file(path);
 	(void)file.open(QIODevice::WriteOnly);
 	file.write("text");
 	file.close();
-	check(QStringLiteral("shell menu: a file has one, and so has a folder"), shellmenu::count(path) > 0 && shellmenu::count(folder.path()) > 0,
-		QStringLiteral("%1 %2").arg(shellmenu::count(path)).arg(shellmenu::count(folder.path())));
-	check(QStringLiteral("shell menu: a file that is not there has none"), shellmenu::count(path + QStringLiteral(".no")) == -1, QString());
+	// (All of them, with their submenus.)
+	const std::function<QStringList(QMenu*, int)> open = [&open](QMenu* menu, int depth) {
+		QStringList texts;
+		Q_EMIT menu->aboutToShow();
+		for(const auto* item: menu->actions()) {
+			if(item->isSeparator()) {
+				continue;
+			}
+			texts << item->text() + (item->icon().isNull() ? QString() : QStringLiteral(" *"));
+			if(item->menu() && depth < 3) {
+				texts.back() += QStringLiteral(" (") + open(item->menu(), depth + 1).join(QStringLiteral(", ")) + QLatin1Char(')');
+			}
+		}
+		return texts;
+	};
 	QMenu menu;
 	shellmenu::add(&menu, {}, &menu);
 	const bool nothing = menu.isEmpty();
 	shellmenu::add(&menu, { path }, &menu);
-	const bool one = menu.actions().size() == 2 && menu.actions().last()->text() == QStringLiteral("Shell menu") && !menu.actions().last()->menu();
+	auto* const ofFile = menu.actions().last()->menu();
+	check(QStringLiteral("shell menu: it is a submenu, for a file of this computer"), nothing && menu.actions().size() == 2 && menu.actions().last()->text() == QStringLiteral("Shell menu") && ofFile, QString());
+	shellmenu::add(&menu, { systemPath(folder.path()) }, &menu);
+	auto* const ofFolder = menu.actions().last()->menu();
+	shellmenu::add(&menu, { path + QStringLiteral(".no") }, &menu);
+	auto* const ofNothing = menu.actions().last()->menu();
+	if(ofFile && ofFolder && ofNothing) {
+		const auto texts = open(ofFile, 0), folderTexts = open(ofFolder, 0), none = open(ofNothing, 0);
+		// (What is in it is a matter of the system; that there is more than one item is not.)
+		check(QStringLiteral("shell menu: a file has the items of Explorer"), texts.size() > 2, texts.join(QLatin1Char('|')));
+		check(QStringLiteral("shell menu: and so has a folder"), folderTexts.size() > 2, folderTexts.join(QLatin1Char('|')));
+		check(QStringLiteral("shell menu: a file that is not there says so"), none == QStringList(QStringLiteral("File not available")) && !ofNothing->actions().front()->isEnabled(), none.join(QLatin1Char('|')));
+	}
 	shellmenu::add(&menu, { path, QStringLiteral("C:\\this & that") }, &menu);
-	auto* sub = menu.actions().last()->menu();
-	check(QStringLiteral("shell menu: its item is there for a file of this computer, and a menu of them for several"),
-		nothing && one && sub && sub->actions().size() == 2 && sub->actions().last()->text() == QStringLiteral("C:\\this && that"), QString());
+	auto* const several = menu.actions().last()->menu();
+	check(QStringLiteral("shell menu: several files have a menu with one for each"), several && menu.actions().last()->text() == QStringLiteral("Shell menus") && several->actions().size() == 2
+		&& several->actions().last()->text() == QStringLiteral("C:\\this && that") && several->actions().last()->menu(), QString());
 }
 
 /** The title bar of the window, which Windows draws: dark when the program is. And what the colors are when Windows has a high contrast. */
@@ -534,7 +739,7 @@ void runSystemSmoke(MainWindow* window, const std::function<void (const QString&
 	}
 
 	taskbarSmoke(window, check, wait);
-	shellMenuSmoke(check);
+	shellMenuSmoke(check, wait);
 	frameSmoke(window, check, wait);
 
 	// What Qt looks for on the disk (its log rules, for one) is next to the program or in the settings of the user, never where it was built.

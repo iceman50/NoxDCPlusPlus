@@ -1369,6 +1369,12 @@ void transfersSection(MainWindow* window, HubWidget* hub, const QString& folder,
 	TransferUpdate down(first, dcpp::CONNECTION_TYPE_DOWNLOAD, QStringLiteral("tokD1"));
 	down.tth = dcpp::TTHValue(std::string(38, 'Q') + "A");
 	down.setFile(target);
+	const TestFolder unfinished;
+	down.tempPath = systemPath(unfinished.filePath(QStringLiteral("album.zip.dctmp")));
+	{
+		QFile part(down.tempPath);
+		(void)part.open(QIODevice::WriteOnly);
+	}
 	down.setStatus(true);
 	down.setStatusString(QStringLiteral("Downloading (0 B - 1000 B)"));
 	down.setTransferred(400, 480, 1000);
@@ -1476,6 +1482,9 @@ void transfersSection(MainWindow* window, HubWidget* hub, const QString& folder,
 				all = all && names.contains(text);
 			}
 			report.check(QStringLiteral("transfers: it has the items of the Windows menu"), all, names.join(QLatin1Char('|')));
+#ifdef Q_OS_WIN
+			report.check(QStringLiteral("transfers: a file that is not on this computer does not have the menu of Explorer"), !submenuNamed(menu.get(), QStringLiteral("Shell menu")));
+#endif
 			report.check(QStringLiteral("transfers: and the commands of the hub for users"),
 				submenuNamed(menu.get(), QStringLiteral("Test")) && itemNamed(submenuNamed(menu.get(), QStringLiteral("Test")), QStringLiteral("Greet")), names.join(QLatin1Char('|')));
 			report.check(QStringLiteral("transfers: what is for downloads is off for an upload"), !actionNamed(menu.get(), QStringLiteral("Set priority"))->isEnabled()
@@ -1492,6 +1501,9 @@ void transfersSection(MainWindow* window, HubWidget* hub, const QString& folder,
 		std::unique_ptr<QMenu> menu(transfers->makeMenu());
 		report.check(QStringLiteral("transfers: what is for downloads is on for a download"), menu && actionNamed(menu.get(), QStringLiteral("Set priority"))->isEnabled()
 			&& actionNamed(menu.get(), QStringLiteral("Force attempt"))->isEnabled() && actionNamed(menu.get(), QStringLiteral("Remove file from queue"))->isEnabled());
+#ifdef Q_OS_WIN
+		report.check(QStringLiteral("transfers: and what there is of the file has the menu of Explorer as a submenu"), menu && submenuNamed(menu.get(), QStringLiteral("Shell menu")));
+#endif
 	}
 	list->selectAll();
 	{
@@ -1903,6 +1915,9 @@ void finishedSection(MainWindow* window, HubWidget* hub, const QString& folder, 
 		report.check(QStringLiteral("finished: the menu of a file has the items of the Windows menu"), menu && names.contains(QStringLiteral("seen.txt")) && names.contains(QStringLiteral("View as text"))
 			&& names.contains(QStringLiteral("Open")) && names.contains(QStringLiteral("Open folder")) && names.contains(QStringLiteral("Remove")) && names.contains(QStringLiteral("Remove all"))
 			&& names.contains(QStringLiteral("Send private message")) && names.contains(QStringLiteral("Copy")), names.join(QLatin1Char('|')));
+#ifdef Q_OS_WIN
+		report.check(QStringLiteral("finished: and the one of Explorer as a submenu"), menu && submenuNamed(menu.get(), QStringLiteral("Shell menu")), names.join(QLatin1Char('|')));
+#endif
 		if(menu) {
 			report.check(QStringLiteral("finished: a file that is there can be viewed and opened"), actionNamed(menu.get(), QStringLiteral("View as text"))->isEnabled() && actionNamed(menu.get(), QStringLiteral("Open"))->isEnabled()
 				&& actionNamed(menu.get(), QStringLiteral("Open"))->font().bold());
@@ -1925,7 +1940,8 @@ void finishedSection(MainWindow* window, HubWidget* hub, const QString& folder, 
 	choose(files, findRow(files->model(), QStringLiteral("part.bin")));
 	{
 		std::unique_ptr<QMenu> menu(downloads->makeFilesMenu());
-		report.check(QStringLiteral("finished: a file that is gone cannot be viewed or opened"), menu && !actionNamed(menu.get(), QStringLiteral("View as text"))->isEnabled() && !actionNamed(menu.get(), QStringLiteral("Open"))->isEnabled());
+		report.check(QStringLiteral("finished: a file that is gone cannot be viewed or opened"), menu && !actionNamed(menu.get(), QStringLiteral("View as text"))->isEnabled() && !actionNamed(menu.get(), QStringLiteral("Open"))->isEnabled()
+			&& !submenuNamed(menu.get(), QStringLiteral("Shell menu")));
 	}
 	choose(files, findRow(files->model(), QFileInfo(listName).fileName()));
 	{
@@ -2582,6 +2598,40 @@ void fileListSection(MainWindow* window, HubWidget* hub, const QString& folder, 
 			report.check(QStringLiteral("file list: it is read"), waitFor([&] { return own->isLoaded() || !own->errorText().isEmpty(); }, 15000) && own->isLoaded(), own->errorText());
 			closeFrameTab(window, own);
 		}
+#ifdef Q_OS_WIN
+		// What is in it is on this computer: it has the menu of Explorer.
+		{
+			TestFolder shared;
+			auto* share = dcpp::ShareManager::getInstance();
+			const auto real = ss(systemFolder(shared.path()));
+			// (A folder that is added is read behind the program; the list has it after the refresh that follows.)
+			const auto refreshed = [share] {
+				const auto ready = [share] { return !share->hasPendingDirectories() && !share->isRefreshing(); };
+				waitFor(ready, 15000);
+				share->refresh(true, false);
+				waitFor(ready, 15000);
+			};
+			share->addDirectory(real, "Smoke share");
+			refreshed();
+			own = window->openOwnList();
+			QStringList names;
+			bool sub = false;
+			if(own && waitFor([&] { return own->isLoaded(); }, 15000)) {
+				own->selectDir(QStringLiteral("Smoke share\\"));
+				std::unique_ptr<QMenu> menu(own->makeDirMenu());
+				if(menu) {
+					names = actionTexts(menu.get());
+					sub = submenuNamed(menu.get(), QStringLiteral("Shell menu")) != nullptr;
+				}
+			}
+			report.check(QStringLiteral("file list: what is in our own list has the menu of Explorer as a submenu"), sub, names.join(QLatin1Char('|')));
+			if(own) {
+				closeFrameTab(window, own);
+			}
+			share->removeDirectory(real);
+			refreshed();
+		}
+#endif
 		removeQueuedLists();
 		useractions::getList(me, hubUrl, false);
 		report.check(QStringLiteral("file list: asking for our own list opens it, with no queue"), waitFor([&] { return window->fileListOf(me) != nullptr; }, 5000) && queuedLists().isEmpty());
@@ -4046,6 +4096,9 @@ void systemLogSection(MainWindow* window, const QString& folder, Report& report)
 		std::unique_ptr<QMenu> menu(frame->createMenu(where));
 		const auto items = actionTexts(menu.get());
 		report.check(QStringLiteral("system log: the menu of a path has Open and Open folder"), items.contains(QStringLiteral("Open")) && items.contains(QStringLiteral("Open folder")), items.join(QStringLiteral(" | ")));
+#ifdef Q_OS_WIN
+		report.check(QStringLiteral("system log: and the one of Explorer as a submenu"), submenuNamed(menu.get(), QStringLiteral("Shell menu")) != nullptr, items.join(QStringLiteral(" | ")));
+#endif
 		report.check(QStringLiteral("system log: a file that is not shared has no search for alternates"), !items.contains(QStringLiteral("Search for alternates")));
 		QString opened;
 		QObject::connect(frame, &SystemLogFrame::fileRequested, frame, [&opened](const QString& file) { opened = file; });
