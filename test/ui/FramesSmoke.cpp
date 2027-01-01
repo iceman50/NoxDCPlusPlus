@@ -1672,6 +1672,30 @@ void updatesSection(MainWindow* window, const QString& folder, Report& report) {
 	settings->set(SettingsManager::SKIPPED_VERSION, wasSkipped);
 	window->setUrlOpener([](const QUrl& url) { QDesktopServices::openUrl(url); });
 
+	// What an installed copy downloaded goes when the new version runs, and nothing else.
+	{
+		const QDir setups(qs(dcpp::Util::getPath(dcpp::Util::PATH_USER_LOCAL)) + QStringLiteral("Updates"));
+		const auto make = [&setups](const QStringList& names) {
+			return QDir().mkpath(setups.path()) && std::all_of(names.begin(), names.end(), [&setups](const QString& name) {
+				QFile file(setups.filePath(name));
+				return file.open(QIODevice::WriteOnly) && file.write("x") == 1;
+			});
+		};
+		const QStringList mine { QStringLiteral("NoxDCPlusPlus-0.0.1-x64-Setup.exe"), QStringLiteral("NoxDCPlusPlus-0.0.2-x64-Setup.exe.part") };
+		const auto other = QStringLiteral("Setup of the user.exe");
+		const bool made = make(mine + QStringList(other));
+		updates->giveBack(Updates::Plan { Updates::Way::Setup, setups.filePath(mine[0]), hash, info.version });
+		updates->removeLeftovers();
+		report.check(QStringLiteral("updates: a setup program that is ready stays"), made && setups.entryList(QDir::Files).size() == 3, setups.entryList(QDir::Files).join(QLatin1Char(' ')));
+		updates->take();
+		updates->removeLeftovers();
+		report.check(QStringLiteral("updates: one that was used is removed, and what the user put there is not"), setups.entryList(QDir::Files) == QStringList(other), setups.entryList(QDir::Files).join(QLatin1Char(' ')));
+		QFile::remove(setups.filePath(other));
+		const bool again = make(mine);
+		updates->removeLeftovers();
+		report.check(QStringLiteral("updates: and then its folder, too"), again && !QFileInfo::exists(setups.path()));
+	}
+
 	// The files: when one can't be put in its place, all of them go back.
 	const QDir place(QDir(folder).filePath(QStringLiteral("update-files")));
 	const auto write = [&place](const QString& name, const char* data) {

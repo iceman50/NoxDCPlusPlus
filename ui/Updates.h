@@ -79,6 +79,8 @@ public:
 	void download();
 	/** Stops what is under way and removes what was downloaded. */
 	void cancel();
+	/** Removes what an update that was installed has left: the files there were before it, and the setup program. Not while there is one under way. */
+	void removeLeftovers();
 	bool busy() const { return running; }
 	/** What was downloaded and is ready. */
 	const std::optional<Plan>& ready() const { return plan; }

@@ -1740,9 +1740,7 @@ void MainWindow::startUpdateChecks() {
 	}
 	// Not in the first moments, which the hubs need. What an update left is removed then, too: by now it is plain that the new version runs.
 	QTimer::singleShot(60 * 1000, this, [this] {
-		if(!updates->busy() && !updates->ready()) {
-			programfiles::removeLeftovers(programfiles::folder());
-		}
+		updates->removeLeftovers();
 		updates->check(false);
 	});
 	auto* hourly = new QTimer(this);

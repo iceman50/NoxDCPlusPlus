@@ -109,6 +109,11 @@ QString attempt(Work work) {
 	}
 }
 
+/** Where a setup program is downloaded to. */
+QString setupFolder() {
+	return qs(dcpp::Util::getPath(dcpp::Util::PATH_USER_LOCAL) + "Updates" PATH_SEPARATOR_STR);
+}
+
 #ifdef Q_OS_WIN
 /** Whether the setup program put this copy where it is. */
 bool installedBySetup() {
@@ -289,8 +294,7 @@ void Updates::download() {
 		unpacked = systemFolder(staging + QStringLiteral("files"));
 		next.path = unpacked;
 	} else {
-		const auto folder = next.way == Way::Setup ? dcpp::Util::getPath(dcpp::Util::PATH_USER_LOCAL) + "Updates" PATH_SEPARATOR_STR : dcpp::Util::getPath(dcpp::Util::PATH_DOWNLOADS);
-		next.path = file = qs(folder + wanted->fileName());
+		next.path = file = (next.way == Way::Setup ? setupFolder() : qs(dcpp::Util::getPath(dcpp::Util::PATH_DOWNLOADS))) + qs(wanted->fileName());
 	}
 
 	start([this, mine = round + 1, next, file, unpacked, wanted = *wanted, proxy = SettingsManager::getInstance()->get(SettingsManager::HTTP_PROXY)] {
@@ -361,6 +365,19 @@ void Updates::cancel() {
 		programfiles::removeLeftovers(programfiles::folder());
 	}
 	plan.reset();
+}
+
+void Updates::removeLeftovers() {
+	if(running || plan) {
+		return;
+	}
+	programfiles::removeLeftovers(programfiles::folder());
+	// (A setup program that is still open can't be removed: the next start does it. The folder goes when nothing else is in it.)
+	QDir folder(setupFolder());
+	for(const auto& name: folder.entryList({ QStringLiteral("NoxDCPlusPlus-*-Setup.exe"), QStringLiteral("NoxDCPlusPlus-*-Setup.exe.part") }, QDir::Files)) {
+		folder.remove(name);
+	}
+	QDir().rmdir(folder.path());
 }
 
 QString Updates::command() const {
