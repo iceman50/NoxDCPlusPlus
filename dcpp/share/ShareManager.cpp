@@ -644,6 +644,7 @@ bool ShareManager::addValidatedTempShare(const string& realPath, int64_t size, u
 		}
 		tempShares.push_back({ realPath, hubUrl, tth, size, timestamp, exactOnly, GET_TICK(), scope, hubKey });
 	}
+	++tempShareChanges;
 	l.unlock();
 	if(!exactOnly) {
 		fire(ShareManagerListener::TempSharesChanged());
@@ -686,6 +687,7 @@ bool ShareManager::removeTempShare(const string& realPath, const TTHValue& tth,
 		removed = tempShares.size() != oldSize;
 	}
 	if(removed) {
+		++tempShareChanges;
 		fire(ShareManagerListener::TempSharesChanged());
 	}
 	return removed;
@@ -701,7 +703,11 @@ bool ShareManager::removeTTHOnlyShare(const string& realPath, const TTHValue& tt
 		return item.exactOnly && item.tth == tth && Util::stricmp(item.realPath, realPath) == 0 &&
 			item.hubKey == hubKey;
 	}), tempShares.end());
-	return tempShares.size() != oldSize;
+	if(tempShares.size() == oldSize) {
+		return false;
+	}
+	++tempShareChanges;
+	return true;
 }
 
 size_t ShareManager::clearTempShares() noexcept {
@@ -730,6 +736,7 @@ size_t ShareManager::clearTempShares() noexcept {
 			_("Attachment preparation was canceled when temporary shares were cleared"));
 	}
 	if(count) {
+		++tempShareChanges;
 		fire(ShareManagerListener::TempSharesChanged());
 	}
 	return count;
@@ -948,6 +955,10 @@ void ShareManager::finishChatAttachment(PendingChatAttachment request, const TTH
 			}
 		}
 		if(callbackClaimed) {
+			// Whoever reads the message that the file is for may look for it at once. So the hub hears of it before the message can be sent.
+			if(!request.recipient) {
+				ClientManager::getInstance()->tempShareAdded(request.hubUrl);
+			}
 			ChatAttachmentInfo attachment { request.realPath, request.hubUrl, tth,
 				request.size, request.timestamp, true, request.recipient };
 			invokeChatAttachmentCallback(std::move(request), std::move(attachment), Util::emptyString);
@@ -1777,6 +1788,39 @@ size_t ShareManager::getSharedFiles(const string& hubUrl) const {
 	auto access = getShareAccess(hubUrl);
 	RLock l(cs);
 	return getTotals(access).files;
+}
+
+vector<const ShareManager::TempShareInfo*> ShareManager::getPublicTempShares(const string& hubUrl, const ShareAccess& access) const {
+	vector<const TempShareInfo*> ret;
+	if(tempShares.empty() || hubUrl.empty()) {
+		return ret;
+	}
+	const auto hubKey = Util::hubUrlKey(hubUrl);
+	const auto enabled = SETTING(ENABLE_RTF_TEMP_SHARES);
+	const auto tick = GET_TICK();
+	std::unordered_set<TTHValue> known;
+	for(const auto& item: tempShares) {
+		if(item.recipient || item.hubKey != hubKey || (!item.exactOnly && !enabled) || tempShareExpired(item, tick)) {
+			continue;
+		}
+		if(!findSharedFile(item.tth, access) && known.insert(item.tth).second) {
+			ret.push_back(&item);
+		}
+	}
+	return ret;
+}
+
+ShareManager::HubShare ShareManager::getHubShare(const string& hubUrl) const {
+	auto access = getShareAccess(hubUrl);
+	RLock l(cs);
+	const auto totals = getTotals(access);
+	HubShare ret { totals.size, totals.files, 0 };
+	for(const auto item: getPublicTempShares(hubUrl, access)) {
+		ret.size = Util::addSizes(ret.size, item->size);
+		++ret.files;
+		ret.temporary += std::hash<TTHValue>()(item->tth);
+	}
+	return ret;
 }
 
 ShareManager::Directory::Ptr ShareManager::buildTree(const string& realPath, optional<std::reference_wrapper<const string>> dirName,
@@ -3205,6 +3249,10 @@ void ShareManager::getBloom(ByteVector& v, size_t k, size_t m, size_t h, const s
 			bloom.add(other.first);
 		}
 	}
+	// A hub with this filter passes on a search for a TTH only when the filter has it.
+	for(const auto item: getPublicTempShares(hubUrl, access)) {
+		bloom.add(item->tth);
+	}
 	bloom.copy_to(v);
 }
 
@@ -4504,6 +4552,7 @@ void ShareManager::on(TimerManagerListener::Minute, uint64_t tick) noexcept {
 		tempChanged = std::count_if(tempShares.begin(), tempShares.end(), [](const TempShareInfo& item) { return !item.exactOnly; }) != before;
 	}
 	if(tempChanged) {
+		++tempShareChanges;
 		fire(ShareManagerListener::TempSharesChanged());
 	}
 	// Timed from the end of the last full refresh, and never sooner than that refresh took, so a

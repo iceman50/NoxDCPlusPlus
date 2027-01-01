@@ -828,7 +828,10 @@ void AdcHub::handle(AdcCommand::GET, AdcCommand& c) noexcept {
 			return;
 		}
 
-		size_t n = ShareManager::getInstance()->getSharedFiles(getHubUrl());
+		// The hub sized the filter for the count that it was told, which may be out of date by now.
+		const auto told = lastInfoMap.find("SF");
+		const size_t n = std::max<size_t>(ShareManager::getInstance()->getHubShare(getHubUrl()).files,
+			told == lastInfoMap.end() ? 0 : Util::toUInt32(told->second));
 
 		// Ideal size for m is n * k / ln(2), but we allow some slack
 		// When h >= 32, m can't go above 2^h anyway since it's stored in a size_t.
@@ -1517,8 +1520,15 @@ void AdcHub::infoImpl() {
 	addParam(lastInfoMap, c, "DE", get(HubSettings::Description));
 	addParam(lastInfoMap, c, "SL", Util::toString(SETTING(SLOTS)));
 	addParam(lastInfoMap, c, "FS", Util::toString(UploadManager::getInstance()->getFreeSlots()));
-	addParam(lastInfoMap, c, "SS", std::to_string(ShareManager::getInstance()->getShareSizeForHub(getHubUrl())));
-	addParam(lastInfoMap, c, "SF", std::to_string(ShareManager::getInstance()->getSharedFiles(getHubUrl())));
+	const auto share = ShareManager::getInstance()->getHubShare(getHubUrl());
+	if(share.temporary != toldTempShares) {
+		// A count from us is what makes the hub ask for our bloom filter again. Without the new one it doesn't pass on
+		// the searches for a new temporary share, so the count is sent even when it is the same as before.
+		toldTempShares = share.temporary;
+		lastInfoMap.erase("SF");
+	}
+	addParam(lastInfoMap, c, "SS", std::to_string(share.size));
+	addParam(lastInfoMap, c, "SF", std::to_string(share.files));
 	addParam(lastInfoMap, c, "EM", get(HubSettings::Email));
 	addParam(lastInfoMap, c, "HN", std::to_string(counts[COUNT_NORMAL]));
 	addParam(lastInfoMap, c, "HR", std::to_string(counts[COUNT_REGISTERED]));
@@ -1564,6 +1574,16 @@ void AdcHub::infoImpl() {
 
 	if(!c.getParameters().empty()) {
 		send(c);
+	}
+}
+
+void AdcHub::tempShareAdded() {
+	// At once: others look for a picture as soon as they see it in the chat. Of several that are added together the first one goes to the hub now, and the
+	// others within a second (see on(Second)).
+	const auto now = GET_TICK();
+	if(const auto told = tempShareTold.load(); told == 0 || now >= told + 1000) {
+		tempShareTold = now;
+		info();
 	}
 }
 
@@ -1808,6 +1828,11 @@ void AdcHub::on(Second s, uint64_t aTick) noexcept {
 	Client::on(s, aTick);
 	if(state == STATE_NORMAL && (aTick > (getLastActivity() + 120*1000))) {
 		send("\n", 1);
+	}
+	// What tempShareAdded left for later, and those that are gone.
+	if(const auto changes = ShareManager::getInstance()->getTempShareChanges(); changes != seenTempShareChanges) {
+		seenTempShareChanges = changes;
+		info();
 	}
 }
 

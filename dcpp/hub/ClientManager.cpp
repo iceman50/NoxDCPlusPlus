@@ -607,6 +607,16 @@ void ClientManager::infoUpdated(Holder h) {
 	}
 }
 
+void ClientManager::tempShareAdded(const string& hubUrl) {
+	const auto key = Util::hubUrlKey(hubUrl);
+	Lock l(cs);
+	for(auto client: clients) {
+		if(Util::hubUrlKey(client->getHubUrl()) == key) {
+			client->tempShareAdded();
+		}
+	}
+}
+
 void ClientManager::on(NmdcSearch, Client* aClient, const string& aSeeker, int aSearchType, int64_t aSize,
 									int aFileType, const string& aString) noexcept
 {

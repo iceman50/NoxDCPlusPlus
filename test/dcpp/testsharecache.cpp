@@ -1225,12 +1225,111 @@ TEST_F(ShareCacheTest, temporary_share_expiration_removes_only_chat_shares_at_de
 	const auto added = sm->tempShares.front().added;
 	sm->on(TimerManagerListener::Minute(), added + 119999);
 	EXPECT_EQ(sm->tempShares.size(), 2U);
+	const auto changes = sm->getTempShareChanges();
 	sm->on(TimerManagerListener::Minute(), added + 120000);
+	EXPECT_NE(changes, sm->getTempShareChanges());
 	ASSERT_EQ(sm->tempShares.size(), 1U);
 	EXPECT_TRUE(sm->tempShares.front().exactOnly);
 	EXPECT_TRUE(sm->getTempShares().empty());
 	EXPECT_FALSE(sm->validateChatAttachment(file.tth, file.size, route));
 	EXPECT_EQ(File::getSize(file.path), file.size);
+}
+
+// A hub with the bloom filter passes on a search for a TTH only to a user who says that they share something and whose
+// filter has the TTH. So both have to know of the temporary shares that answer such a search, and of no others.
+TEST_F(ShareCacheTest, a_hub_is_told_of_the_temporary_shares_that_everyone_there_can_find) {
+	auto sm = ShareManager::getInstance();
+	const string route = "adc://attachments.example.invalid";
+	const string otherRoute = "adc://other.example.invalid";
+	const auto inFilter = [&](const TTHValue& tth, const string& hubUrl) {
+		ByteVector bits;
+		sm->getBloom(bits, 8, 1024, 24, hubUrl);
+		HashBloom only;
+		only.reset(8, 1024, 24);
+		only.add(tth);
+		ByteVector expected;
+		only.copy_to(expected);
+		for(size_t i = 0; i < expected.size(); ++i) {
+			if((bits.at(i) & expected[i]) != expected[i]) return false;
+		}
+		return true;
+	};
+
+	// Someone who shares nothing else.
+	const auto nothing = sm->getHubShare(route);
+	EXPECT_EQ(0u, nothing.files);
+	EXPECT_EQ(0, nothing.size);
+	EXPECT_EQ(0u, nothing.temporary);
+	auto changes = sm->getTempShareChanges();
+	const auto picture = cacheFile(configPath + "picture.gif", "a picture in the chat");
+	ASSERT_TRUE(sm->addTempShare(picture.path, picture.size, picture.timestamp, picture.tth, "ADC://Attachments.example.invalid/"));
+	EXPECT_NE(changes, sm->getTempShareChanges());
+	auto told = sm->getHubShare(route);
+	EXPECT_EQ(1u, told.files);
+	EXPECT_EQ(picture.size, told.size);
+	EXPECT_NE(0u, told.temporary);
+	EXPECT_TRUE(inFilter(picture.tth, route));
+	EXPECT_EQ(0u, sm->getHubShare(otherRoute).files);
+	EXPECT_EQ(0u, sm->getHubShare(otherRoute).temporary);
+	EXPECT_FALSE(inFilter(picture.tth, otherRoute));
+	// What the user shares with everyone is the same as before.
+	EXPECT_EQ(0u, sm->getSharedFiles());
+	EXPECT_EQ(0u, sm->getSharedFiles(route));
+
+	// A hub doesn't hear of what is for one user only.
+	const auto secret = cacheFile(configPath + "secret.gif", "a picture in a private chat");
+	ASSERT_TRUE(sm->addTempShare(secret.path, secret.size, secret.timestamp, secret.tth, route, CID::generate()));
+	EXPECT_EQ(1u, sm->getHubShare(route).files);
+	EXPECT_EQ(told.temporary, sm->getHubShare(route).temporary);
+	EXPECT_FALSE(inFilter(secret.tth, route));
+
+	// The documents of the protocol answer a search for their TTH as well. One that is both counts once.
+	const auto document = cacheFile(configPath + "document.bbs", "a document");
+	ASSERT_TRUE(sm->addTTHOnlyShare(document.path, document.size, document.timestamp, document.tth, route));
+	ASSERT_TRUE(sm->addTTHOnlyShare(picture.path, picture.size, picture.timestamp, picture.tth, route));
+	EXPECT_EQ(2u, sm->getHubShare(route).files);
+	EXPECT_EQ(picture.size + document.size, sm->getHubShare(route).size);
+	EXPECT_TRUE(inFilter(document.tth, route));
+	changes = sm->getTempShareChanges();
+	EXPECT_TRUE(sm->removeTTHOnlyShare(picture.path, picture.tth, route));
+	EXPECT_NE(changes, sm->getTempShareChanges());
+	EXPECT_TRUE(sm->removeTTHOnlyShare(document.path, document.tth, route));
+
+	// What is in the share of the hub anyway counts once.
+	const auto shared = cacheFile(sharePath + "shared.gif", "a picture that is shared");
+	sm->shares[sharePath] = "Virtual";
+	sm->refresh(true, false, true);
+	ASSERT_TRUE(sm->isTTHShared(shared.tth));
+	EXPECT_EQ(2u, sm->getHubShare(route).files);
+	EXPECT_EQ(told.temporary, sm->getHubShare(route).temporary);
+	ASSERT_TRUE(sm->addTempShare(shared.path, shared.size, shared.timestamp, shared.tth, route));
+	EXPECT_EQ(2u, sm->getHubShare(route).files);
+	EXPECT_EQ(picture.size + shared.size, sm->getHubShare(route).size);
+	EXPECT_TRUE(inFilter(shared.tth, route));
+	EXPECT_TRUE(inFilter(picture.tth, route));
+
+	// Another picture of the same size in place of the first: same count and size, and another filter.
+	const auto another = cacheFile(configPath + "another.gif", "A PICTURE IN THE CHAT");
+	ASSERT_EQ(picture.size, another.size);
+	const auto before = sm->getHubShare(route);
+	ASSERT_TRUE(sm->removeTempShare(picture.path, picture.tth, route));
+	ASSERT_TRUE(sm->addTempShare(another.path, another.size, another.timestamp, another.tth, route));
+	const auto after = sm->getHubShare(route);
+	EXPECT_EQ(before.files, after.files);
+	EXPECT_EQ(before.size, after.size);
+	EXPECT_NE(before.temporary, after.temporary);
+
+	// Expired, turned off or cleared: gone.
+	SettingsManager::getInstance()->set(SettingsManager::ENABLE_RTF_TEMP_SHARES, false);
+	EXPECT_EQ(1u, sm->getHubShare(route).files);
+	EXPECT_FALSE(inFilter(another.tth, route));
+	SettingsManager::getInstance()->set(SettingsManager::ENABLE_RTF_TEMP_SHARES, true);
+	EXPECT_EQ(2u, sm->getHubShare(route).files);
+	changes = sm->getTempShareChanges();
+	EXPECT_NE(0u, sm->clearTempShares());
+	EXPECT_NE(changes, sm->getTempShareChanges());
+	EXPECT_EQ(1u, sm->getHubShare(route).files);
+	EXPECT_EQ(0u, sm->getHubShare(route).temporary);
 }
 
 TEST_F(ShareCacheTest, expiration_is_optional_and_readding_renews_the_lifetime) {

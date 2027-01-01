@@ -118,6 +118,12 @@ private:
 	std::atomic<bool> passwordResponseSent;
 	bool initialInfoAcknowledged;
 	bool infoPending;
+	/** The temporary shares that the hub knows our share with (ShareManager::HubShare::temporary). */
+	uint64_t toldTempShares = 0;
+	/** ShareManager::getTempShareChanges when the hub was last told; for the timer's thread only. */
+	uint64_t seenTempShareChanges = 0;
+	/** When the hub was last told of one that was added. */
+	std::atomic<uint64_t> tempShareTold { 0 };
 	Socket udp;
 	unordered_map<uint32_t, OnlineUser*> users; /** Map session id to OnlineUser */
 	StringMap lastInfoMap;
@@ -152,6 +158,8 @@ private:
 
 	void clearUsers();
 	void appendConnectivity(StringMap& lastInfoMap, AdcCommand& c, bool v4, bool v6);
+
+	void tempShareAdded() override;
 
 	void handle(AdcCommand::SUP, AdcCommand& c) noexcept;
 	void handle(AdcCommand::SID, AdcCommand& c) noexcept;

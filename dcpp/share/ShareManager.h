@@ -283,6 +283,18 @@ public:
 	size_t getSharedFiles() const noexcept;
 	size_t getSharedFiles(const string& hubUrl) const;
 
+	/** What a hub is told of our share, and what its bloom filter holds: the share profile of the hub and the
+	 * temporary shares that everyone there can find. */
+	struct HubShare {
+		int64_t size = 0;
+		size_t files = 0;
+		/** Tells one set of those temporary shares from another, also when count and size are the same. */
+		uint64_t temporary = 0;
+	};
+	HubShare getHubShare(const string& hubUrl) const;
+	/** Another number after every change of the temporary shares. */
+	uint64_t getTempShareChanges() const noexcept { return tempShareChanges; }
+
 	string getShareSizeString() const { return std::to_string(getShareSize()); }
 	string getShareSizeString(const string& aDir) const { return std::to_string(getShareSize(aDir)); }
 
@@ -616,6 +628,11 @@ private:
 	const Directory::File* findSharedFile(const TTHValue& tth, const ShareAccess& access) const;
 
 	vector<TempShareInfo> tempShares;
+	std::atomic<uint64_t> tempShareChanges { 0 };
+	/** The temporary shares that answer a search for their TTH from anyone on the hub, without those that its share
+	 * profile has as well, each TTH once. Attachments of private chats are not among them: a hub is never told of
+	 * those. Valid while cs is held. */
+	vector<const TempShareInfo*> getPublicTempShares(const string& hubUrl, const ShareAccess& access) const;
 	static bool tempShareExpired(const TempShareInfo& item, uint64_t tick) noexcept;
 	struct PendingChatAttachment {
 		uint64_t requestId;

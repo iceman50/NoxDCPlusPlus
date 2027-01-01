@@ -65,6 +65,8 @@ public:
 	virtual void password(const string& pwd) = 0;
 	/** Send new information about oneself. Thread-safe. */
 	void info(Holder h = nullptr);
+	/** A file is shared for a while with everyone on this hub. */
+	virtual void tempShareAdded() { }
 
 	virtual size_t getUserCount() const = 0;
 	/** The users now in the hub (the objects live as long as the hub is connected; use them on the hub's callbacks). */

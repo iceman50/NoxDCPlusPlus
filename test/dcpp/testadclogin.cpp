@@ -5,6 +5,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -18,6 +19,7 @@
 #undef private
 
 #include <dcpp/bbs/BBSManager.h>
+#include <dcpp/core/io/File.h>
 #include <dcpp/connectivity/ConnectivityManager.h>
 #include <dcpp/favorites/FavoriteManager.h>
 #include <dcpp/hash/HashManager.h>
@@ -196,6 +198,67 @@ TEST_F(AdcLoginTest, UnregisteredLoginDefersUpdatesAndReconnectSendsCompleteIden
 		hub.infoImpl();
 		EXPECT_EQ(3u, hub.outgoing.size());
 	}
+}
+
+// A picture that is added to the chat is shared for a while. A hub with the bloom filter asks for the filter when it is told a count, so it has to be
+// told one each time that what is shared changes: others can't find the picture otherwise.
+TEST_F(AdcLoginTest, AHubIsToldOfTemporaryShares) {
+	LoginHub hub;
+	hub.begin();
+	hub.acknowledge();
+	hub.infoImpl();
+	const auto before = hub.outgoing.size();
+	hub.infoImpl();
+	ASSERT_EQ(before, hub.outgoing.size());
+
+	auto* share = ShareManager::getInstance();
+	const auto add = [&](const string& name, const string& contents, const string& hubUrl, const CID& recipient = CID()) {
+		const auto path = configPath + name;
+		std::ofstream(path, std::ios::binary) << contents;
+		TigerTree tree(HashManager::MIN_BLOCK_SIZE);
+		tree.update(contents.data(), contents.size());
+		tree.finalize();
+		EXPECT_TRUE(HashManager::getInstance()->verifyFileTTH(path, contents.size(), tree.getRoot()));
+		EXPECT_TRUE(share->addTempShare(path, contents.size(), File(path, File::READ, File::OPEN).getLastModified(), tree.getRoot(), hubUrl, recipient));
+		return std::make_pair(path, tree.getRoot());
+	};
+	const auto first = add("first.gif", "the first", hub.getHubUrl());
+	hub.infoImpl();
+	ASSERT_EQ(before + 1, hub.outgoing.size());
+	expectParam(hub.outgoing.back(), "SF", "1");
+	expectParam(hub.outgoing.back(), "SS", "9");
+
+	// The filter that the hub asks for then.
+	const auto filter = [&](const string& bytes) {
+		hub.outgoing.clear();
+		hub.emulateCommand("IGET blom / 0 " + bytes + " BK8 BH24");
+		ASSERT_EQ(1u, hub.outgoing.size());
+		EXPECT_EQ(0u, hub.outgoing.back().find("HSND blom / 0 " + bytes)) << hub.outgoing.back();
+	};
+	filter("8");
+
+	// One in place of another: the count is the same, and is sent for the sake of the filter.
+	ASSERT_TRUE(share->removeTempShare(first.first, first.second, hub.getHubUrl()));
+	const auto second = add("second.gif", "a newone.", hub.getHubUrl());
+	hub.infoImpl();
+	ASSERT_EQ(2u, hub.outgoing.size());
+	expectParam(hub.outgoing.back(), "SF", "1");
+	EXPECT_EQ(string::npos, hub.outgoing.back().find(" SS"));
+	hub.infoImpl();
+	EXPECT_EQ(2u, hub.outgoing.size());
+
+	// Not for what another hub or one user only can have.
+	add("other.gif", "for others", "adc://other.example.invalid");
+	add("private.gif", "for one user", hub.getHubUrl(), CID::generate());
+	hub.infoImpl();
+	EXPECT_EQ(2u, hub.outgoing.size());
+
+	// The last one goes while the hub asks for the filter of the count that it knows.
+	ASSERT_TRUE(share->removeTempShare(second.first, second.second, hub.getHubUrl()));
+	filter("8");
+	hub.infoImpl();
+	ASSERT_EQ(2u, hub.outgoing.size());
+	expectParam(hub.outgoing.back(), "SF", "0");
 }
 
 // /showjoins and /favshowjoins choose for the window of the hub what the settings say for all of them, and those are read again

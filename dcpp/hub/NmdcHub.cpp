@@ -1302,7 +1302,7 @@ void NmdcHub::myInfo(bool alwaysSend) {
 	const auto flags = static_cast<char>(MYINFO_NORMAL | (useTls() ? MYINFO_TLS : 0) | (canTraverseNat() ? MYINFO_NAT : 0));
 	string myInfoC = uMin +
 		">$ $" + uploadSpeed + flags + "$" + fromUtf8(escape(get(HubSettings::Email))) + '$';
-	string myInfoD = std::to_string(ShareManager::getInstance()->getShareSizeForHub(getHubUrl())) + "$|";
+	string myInfoD = std::to_string(ShareManager::getInstance()->getHubShare(getHubUrl()).size) + "$|";
 	// we always send A and C; however, B (slots) and D (share size) can frequently change so we delay them if needed
  	if(lastMyInfoA != myInfoA || lastMyInfoC != myInfoC ||
 		alwaysSend || ((lastMyInfoB != myInfoB || lastMyInfoD != myInfoD) && lastUpdate + 15*60*1000 < GET_TICK())) {
