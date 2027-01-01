@@ -23,6 +23,8 @@
 #include <string>
 #include <vector>
 
+#include <dcpp/core/update/RemoteFile.h>
+
 namespace dcpp {
 
 using std::string;
@@ -35,19 +37,11 @@ using std::vector;
  * signature is found to be good, and the packages are known by the SHA-256 that is in it.
  */
 struct UpdateInfo {
-	struct Package {
+	struct Package : RemoteFile {
 		/** "windows" or "linux". */
 		string system;
 		/** "portable" or "installer"; "deb", "rpm" or "arch". */
 		string kind;
-		/** https:// */
-		string url;
-		/** In lower case. */
-		string sha256;
-		int64_t size = 0;
-
-		/** The last part of the address: letters, digits, and . _ + ~ - only, not beginning with a dot. */
-		string fileName() const;
 	};
 
 	/** x.y.z */

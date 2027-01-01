@@ -11,6 +11,7 @@
 // in this process; the windows reach it through the classes that include Core.h: CoreHost, HubSession, PrivateChats and UserActions.
 
 #include "AboutDialog.h"
+#include "BackgroundWork.h"
 #include "Core.h"
 #include "Convert.h"
 #include "CoreHost.h"
@@ -159,12 +160,14 @@ int main(int argc, char** argv) {
 	const QCommandLineOption smokeFramesPart(QStringLiteral("smoke-frames-part"), QString(), QStringLiteral("name"));
 	const QCommandLineOption smokeGeoUrl(QStringLiteral("smoke-geo-url"), QString(), QStringLiteral("address"));
 	const QCommandLineOption smokePlugin(QStringLiteral("smoke-plugin"), QString(), QStringLiteral("package"));
+	const QCommandLineOption smokePluginLists(QStringLiteral("smoke-plugin-lists"), QString(), QStringLiteral("address"));
+	const QCommandLineOption smokePluginKey(QStringLiteral("smoke-plugin-key"), QString(), QStringLiteral("key"));
 	const QCommandLineOption smokeImportAuto(QStringLiteral("smoke-import-auto"));
 	const QCommandLineOption smokeCrash(QStringLiteral("smoke-crash"), QString(), QStringLiteral("kind"));
 	const QCommandLineOption smokeUpdate(QStringLiteral("smoke-update"), QString(), QStringLiteral("address"));
 	const QCommandLineOption smokeUpdateKey(QStringLiteral("smoke-update-key"), QString(), QStringLiteral("key"));
 	const QCommandLineOption smokeUpdateReport(QStringLiteral("smoke-update-report"), QString(), QStringLiteral("file"));
-	for(const auto* option: { &smokeCrash, &smokeUpdate, &smokeUpdateKey, &smokeUpdateReport, &smokeImportAuto, &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeFramesPart, &smokeGeoUrl, &smokePlugin, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeRtf, &smokeDrop, &smokePicture, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
+	for(const auto* option: { &smokeCrash, &smokeUpdate, &smokeUpdateKey, &smokeUpdateReport, &smokeImportAuto, &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeFramesPart, &smokeGeoUrl, &smokePlugin, &smokePluginLists, &smokePluginKey, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeRtf, &smokeDrop, &smokePicture, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
 		parser.addOption(*option);
 	}
 	parser.process(QStringList(QApplication::applicationFilePath()) + nox::platform::arguments());
@@ -366,6 +369,8 @@ int main(int argc, char** argv) {
 		frameOptions.part = parser.value(smokeFramesPart);
 		frameOptions.geoServer = parser.value(smokeGeoUrl);
 		frameOptions.plugin = parser.value(smokePlugin);
+		frameOptions.pluginLists = parser.value(smokePluginLists);
+		frameOptions.pluginKey = parser.value(smokePluginKey);
 		settingsResult = nox::runFramesSmoke(window, parser.value(smokeFrames), frameOptions);
 	}
 
@@ -413,6 +418,7 @@ int main(int argc, char** argv) {
 	smoke.reset();
 	delete window;
 	window = nullptr;
+	nox::BackgroundWork::finish();
 	core.stop();
 	if(!importFolder.isEmpty()) {
 		const QStringList arguments { QStringLiteral("--config"), profile, QStringLiteral("--import"), importFolder, QStringLiteral("--replace") };

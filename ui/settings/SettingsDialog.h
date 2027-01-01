@@ -70,6 +70,9 @@ public:
 	void closeAndOpenExperimental(int page = 0);
 	bool experimentalWindowRequested() const { return openExperimental; }
 	int experimentalPage() const { return experimentalTab; }
+	/** The same for the window of the plugins that can be downloaded. */
+	void closeAndOpenPluginBrowser();
+	bool pluginBrowserRequested() const { return openPluginBrowser; }
 
 protected:
 	void showEvent(QShowEvent* event) override;
@@ -113,6 +116,7 @@ private:
 	/** The width makeRoom() has given the dialog. */
 	int widened = 0;
 	bool openExperimental = false;
+	bool openPluginBrowser = false;
 	int experimentalTab = 0;
 };
 

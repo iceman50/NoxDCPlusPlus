@@ -8,6 +8,7 @@ changed from June to December 2026. This file lists the major features; the hist
 ## Next release
 
 - An emoji button beside the message box of hubs and private chats, with a search by name, groups and the ones used last.
+- A plugin browser: plugins are found, installed and updated from a signed list, or from lists of others that you add. Nothing is installed before you have seen what it asks for.
 
 ## 0.1 (01-01-2027)
 

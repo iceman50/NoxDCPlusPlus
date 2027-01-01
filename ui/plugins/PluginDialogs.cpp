@@ -120,16 +120,20 @@ QPlainTextEdit* longText(const QString& text, int lines, QWidget* parent) {
 
 // ---- what a package is and asks for ------------------------------------------------------------------------
 
-PluginInfoDialog::PluginInfoDialog(QWidget* parent, const PluginPackageInfo& info) : QDialog(parent), info(info) {
+PluginInfoDialog::PluginInfoDialog(QWidget* parent, const PluginPackageInfo& info, const QString& origin) : QDialog(parent), info(info) {
 	setWindowTitle(info.updating ? tr("Updating a plugin") : tr("Adding a plugin"));
 	setObjectName(QStringLiteral("pluginInfoDialog"));
 	setMinimumWidth(480);
 
 	auto* column = new QVBoxLayout(this);
+	// What is said of it, which a small screen may not have the room for; the warning and the buttons are always there.
+	auto* page = new QWidget;
+	auto* groups = new QVBoxLayout(page);
+	groups->setContentsMargins(0, 0, 0, 0);
 
 	// Which plugin it is, and what it would replace.
 	{
-		auto* facts = new QGroupBox(info.updating ? tr("Updating a plugin") : tr("Adding a plugin"), this);
+		auto* facts = new QGroupBox(info.updating ? tr("Updating a plugin") : tr("Adding a plugin"), page);
 		auto* form = new QFormLayout(facts);
 		form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 		form->addRow(tr("Name: "), valueLabel(qs(info.name), facts));
@@ -144,12 +148,17 @@ PluginInfoDialog::PluginInfoDialog(QWidget* parent, const PluginPackageInfo& inf
 		}
 		form->addRow(tr("Author: "), valueLabel(qs(info.author), facts));
 		form->addRow(tr("Website: "), websiteLabel(info.website, facts));
-		column->addWidget(facts);
+		if(!origin.isEmpty()) {
+			auto* from = valueLabel(origin, facts);
+			from->setObjectName(QStringLiteral("pluginOrigin"));
+			form->addRow(tr("From: "), from);
+		}
+		groups->addWidget(facts);
 	}
 
 	// What it asks to be allowed to do; each can be refused.
 	{
-		auto* asks = new QGroupBox(tr("It asks to be allowed to"), this);
+		auto* asks = new QGroupBox(tr("It asks to be allowed to"), page);
 		auto* list = new QVBoxLayout(asks);
 		const auto before = info.updating ? PluginManager::getInstance()->getPlugin(info.uuid).granted : 0;
 		size_t count = 0;
@@ -171,12 +180,12 @@ PluginInfoDialog::PluginInfoDialog(QWidget* parent, const PluginPackageInfo& inf
 		if(boxes.empty()) {
 			list->addWidget(new QLabel(tr("Nothing beyond reading what it is told about."), asks));
 		}
-		column->addWidget(asks);
+		groups->addWidget(asks);
 	}
 
 	// What can be checked about the package.
 	{
-		auto* details = new QGroupBox(tr("Details"), this);
+		auto* details = new QGroupBox(tr("Details"), page);
 		auto* form = new QFormLayout(details);
 		form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 		// In two lines: a hash in one would not fit.
@@ -195,8 +204,12 @@ PluginInfoDialog::PluginInfoDialog(QWidget* parent, const PluginPackageInfo& inf
 		if(!info.settings.empty()) {
 			form->addRow(tr("Settings: "), valueLabel(tr("%1 of its own").arg(info.settings.size()), details));
 		}
-		column->addWidget(details);
+		groups->addWidget(details);
 	}
+	groups->addStretch(1);
+	auto* scroller = new FormArea(page, this);
+	scroller->setObjectName(QStringLiteral("pluginInfoScroll"));
+	column->addWidget(scroller, 1);
 
 	{
 		auto* warning = new QLabel(tr("A plugin is a program: install only plugins you trust.") + QLatin1Char('\n') +
@@ -225,6 +238,7 @@ PluginInfoDialog::PluginInfoDialog(QWidget* parent, const PluginPackageInfo& inf
 	cancel->setAutoDefault(true);
 	cancel->setDefault(true);
 	cancel->setFocus();
+	fitToScreen(this, 480);
 }
 
 uint64_t PluginInfoDialog::approved() const {

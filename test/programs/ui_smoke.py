@@ -16,6 +16,7 @@ The parts of the test have hubs and profiles of their own and run at the same ti
 import argparse
 import concurrent.futures
 import hashlib
+import importlib.util
 import json
 import mmap
 import os
@@ -29,6 +30,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 # The test folder is in the source tree: it must not get a __pycache__.
@@ -74,6 +76,67 @@ def geoip_server(folder):
         tar.addfile(entry, io.BytesIO(database))
     return program.https_server(folder, {"/GeoLite2-Country.mmdb": database, "/GeoLite2-Country.tar.gz": archive.getvalue(),
                                          "/not-a-database.mmdb": b"this is not a country database\n" * 100})
+
+
+def plugin_server(folder, package):
+    """A local HTTPS server that has lists of plugins for the plugin browser, made with the tool that people make theirs with, and the package of the
+    example plugin. Returns (server, certificate file, the public key of its plugins.xml), or nothing of it without the openssl program."""
+    if not program.openssl() or not package:
+        return None, None, None
+    os.makedirs(folder)
+    place = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "sdk", "dcapi2", "tools", "make-plugin-list.py")
+    spec = importlib.util.spec_from_file_location("make_plugin_list", place)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    tool.openssl = program.openssl
+    files = {}
+    server, ca = program.https_server(folder, files)
+    address = "https://127.0.0.1:%d/" % server.server_address[1]
+
+    hello, later = tool.Path(folder) / "hello.dcext2", tool.Path(folder) / "hello-1.1.0.dcext2"
+    shutil.copyfile(package, hello)
+    with zipfile.ZipFile(hello) as source, zipfile.ZipFile(later, "w", zipfile.ZIP_DEFLATED) as out:
+        for item in source.infolist():
+            out.writestr(item.filename, source.read(item).replace(b"<Version>1.0.0<", b"<Version>1.1.0<") if item.filename == "info.xml" else source.read(item))
+    data = hello.read_bytes()
+    size, digest = 'Size="%d"' % len(data), hashlib.sha256(data).hexdigest()
+    first, second = tool.entry(hello, address)[1], tool.entry(later, address)[1]
+    here, elsewhere = ("pe-x64", "elf-x64") if program.WINDOWS else ("elf-x64", "pe-x64")
+
+    def variant(number, name, **changes):
+        """The entry of the example, as that of another plugin."""
+        text = first.replace("3f5c1b78-6a2e-4d49-9a1f-8c2b7e5d0a14", "3f5c1b78-6a2e-4d49-9a1f-8c2b7e5d0b%02d" % number).replace("<Name>Hello<", "<Name>%s<" % name)
+        for what, value in changes.items():
+            old = {"platform": "<Platform>%s<" % here, "api": "<ApiVersion>2.0<", "digest": digest, "size": size, "file": "hello.dcext2", "scheme": "https://127", "version": "<Version>1.0.0<"}[what]
+            assert old in text, old
+            text = text.replace(old, value)
+        return text
+
+    def made(name, *entries):
+        return ('<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n<PluginList Format="1">\n\t<Name>%s</Name>\n\t<Date>2027-01-01</Date>\n%s\n</PluginList>\n'
+                % (name, "\n".join(entries))).encode("utf-8")
+
+    def slow(handler):
+        """Sends half of the package, and then nothing more."""
+        handler.send_response(200)
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data[:len(data) // 2])
+        handler.wfile.flush()
+        time.sleep(30)
+
+    key = tool.Path(folder) / "plugins-key.pem"
+    key.write_bytes(tool.run("genpkey", "-algorithm", "ed25519"))
+    official = tool.sign(made("Plugins of the test", first, variant(1, "Elsewhere", platform="<Platform>%s<" % elsewhere), variant(2, "Future", api="<ApiVersion>3.0<")), key)
+    files.update({
+        "/hello.dcext2": data, "/hello-1.1.0.dcext2": later.read_bytes(), "/slow.dcext2": slow,
+        "/plugins.xml": official, "/changed.xml": official.replace(b"a count of chat messages", b"a count of chat massages"),
+        "/others/plugins.xml": made("Plugins of somebody", second, variant(3, "Another file", digest="0" * 64), variant(4, "Too short", size='Size="%d"' % (len(data) - 100)),
+                                    variant(6, "Not there", file="nothing.dcext2"), variant(7, "Slow", file="slow.dcext2"), variant(8, "Not secure", scheme="http://127"),
+                                    variant(9, "No version", version="<Version><")),
+        "/asks.xml": made("Plugins that ask", first.replace("\t\t\t<Capability>chat.write</Capability>\n", ""), variant(5, "Liar")),
+        "/page.html": b"<!DOCTYPE html><html><body>Not a list</body></html>"})
+    return server, ca, tool.public_half(key)
 
 
 def has_sanitizers(exe):
@@ -698,12 +761,23 @@ def the_windows(trial, part=""):
         geo_args = ["--smoke-geo-url", "https://127.0.0.1:%d" % geo_server.server_address[1]] if geo_server else []
         trial.check(geo_server is not None or program.WINDOWS or part not in ("", "commands"), "the local server of the country database is up (openssl and the test database are there)")
         plugin_args = ["--smoke-plugin", trial.plugin] if trial.plugin else []
+        list_server, list_ca, list_key = plugin_server(os.path.join(trial.root, "plugin-lists"), trial.plugin) if part in ("", "parts") else (None, None, None)
+        trial.check(list_server is not None or part not in ("", "parts"), "the local server of the plugin browser is up (openssl is there)")
+        if list_server:
+            plugin_args += ["--smoke-plugin-lists", "https://127.0.0.1:%d/" % list_server.server_address[1], "--smoke-plugin-key", list_key]
+        # (One file for the certificates of both.)
+        trusted = os.path.join(trial.root, "trusted.pem") if geo_ca or list_ca else None
+        if trusted:
+            with open(trusted, "w", encoding="ascii") as out:
+                for each in filter(None, (geo_ca, list_ca)):
+                    with open(each, encoding="ascii") as source:
+                        out.write(source.read())
         trial.check(bool(trial.plugin), "the package of the example plugin is there (the build packs it as test/hello.dcext2)")
         done = trial.run(folder, "--smoke-frames", shots, "--smoke-hublist", "http://127.0.0.1:%d/hublist.xml" % server.server_address[1],
                       "--smoke-frames-hub", url, *(["--smoke-frames-part", part] if part else []), *geo_args, *plugin_args,
-                      timeout=180, env_extra={"SSL_CERT_FILE": geo_ca} if geo_ca else None)
-        if geo_server:
-            geo_server.shutdown()
+                      timeout=180, env_extra={"SSL_CERT_FILE": trusted} if trusted else None)
+        for each in filter(None, (geo_server, list_server)):
+            each.shutdown()
         path = os.path.join(shots, "frames.json")
         report = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
         if not report:

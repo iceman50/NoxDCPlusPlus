@@ -23,9 +23,8 @@
 #include <filesystem>
 #include <set>
 
-#include <openssl/evp.h>
-
 #include <dcpp/core/classes/Exception.h>
+#include <dcpp/core/crypto/Sha256.h>
 #include <dcpp/core/io/File.h>
 #include <dcpp/core/io/compress/Archive.h>
 #include <dcpp/core/io/FsPath.h>
@@ -116,43 +115,6 @@ const char* PluginPackage::hostPlatform() noexcept {
 #  error Unsupported platform for plugins
 # endif
 #endif
-}
-
-string PluginPackage::sha256Hex(const void* data, size_t size) {
-	unsigned char digest[EVP_MAX_MD_SIZE];
-	unsigned int length = 0;
-	if(EVP_Digest(data, size, digest, &length, EVP_sha256(), nullptr) != 1) throw Exception("SHA-256 failed");
-	static const char digits[] = "0123456789abcdef";
-	string hex;
-	for(unsigned i = 0; i < length; ++i) { hex += digits[digest[i] >> 4]; hex += digits[digest[i] & 15]; }
-	return hex;
-}
-
-string PluginPackage::sha256FileHex(const string& path) {
-	File input(path, File::READ, File::OPEN);
-	auto* context = EVP_MD_CTX_new();
-	if(!context) throw Exception("Out of memory");
-	try {
-		if(EVP_DigestInit_ex(context, EVP_sha256(), nullptr) != 1) throw Exception("SHA-256 failed");
-		std::vector<char> buffer(1024 * 1024);
-		for(;;) {
-			size_t count = buffer.size();
-			count = input.read(buffer.data(), count);
-			if(count == 0) break;
-			if(EVP_DigestUpdate(context, buffer.data(), count) != 1) throw Exception("SHA-256 failed");
-		}
-		unsigned char digest[EVP_MAX_MD_SIZE];
-		unsigned int length = 0;
-		if(EVP_DigestFinal_ex(context, digest, &length) != 1) throw Exception("SHA-256 failed");
-		EVP_MD_CTX_free(context);
-		static const char digits[] = "0123456789abcdef";
-		string hex;
-		for(unsigned i = 0; i < length; ++i) { hex += digits[digest[i] >> 4]; hex += digits[digest[i] & 15]; }
-		return hex;
-	} catch(...) {
-		EVP_MD_CTX_free(context);
-		throw;
-	}
 }
 
 PluginPackageInfo PluginPackage::parseManifest(const string& manifest, const string& displayName) {
@@ -366,7 +328,7 @@ PluginPackageInfo PluginPackage::read(const string& path) {
 	}
 	const auto& binary = contents->files.at(info.binary);
 	if(binary.empty()) throw Exception("The plugin binary is empty");
-	info.sha256 = sha256Hex(binary.data(), binary.size());
+	info.sha256 = Sha256::of(binary.data(), binary.size());
 	info.binarySize = binary.size();
 	info.contents = std::move(contents);
 	return info;

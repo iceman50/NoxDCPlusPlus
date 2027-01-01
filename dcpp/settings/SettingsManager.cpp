@@ -105,6 +105,7 @@ const string SettingsManager::settingTags[] =
 	"SharingSkiplistExtensions", "SharingSkiplistRegEx", "SharingSkiplistPaths", "WhitelistOpenURIs",
 	"ACFrameOrder", "ACFrameWidths", "MaxMindAccountID", "MaxMindLicenseKey", "GeoIPDownloadURL",
 	"NmdcEncoding", "LockPassword", "LastDownloadToFolder", "IgnoredUsersListText", "SkippedVersion", "RecentEmoji",
+	"PluginsFrameOrder", "PluginsFrameWidths", "PluginLists",
 	"SENTRY",
 	// Ints
 	"IncomingConnections", "IncomingConnections6", "OutgoingConnections", "InPort", "InPort6", 
@@ -131,7 +132,7 @@ const string SettingsManager::settingTags[] =
 	"BalloonMainChat", "BalloonPM", "BalloonPMWindow", "BalloonFinishedDL", "BalloonFinishedFL",
 	"ADLSearchFrameSort", "DirectoryListingFrameSort", "FinishedDLFilesSort",
 	"FinishedDLUsersSort", "FinishedULFilesSort", "FinishedULUsersSort", "HubFrameSort",
-	"PublicHubsFrameSort", "QueueFrameSort", "SearchFrameSort", "TransfersSort", "UsersFrameSort",
+	"PublicHubsFrameSort", "QueueFrameSort", "SearchFrameSort", "TransfersSort", "UsersFrameSort", "PluginsFrameSort",
 	"AwayIdle", "AutoRefreshTime", "AutoSearchLimit", "BufferSize", "DownloadSlots",
 	"HubLastLogLines", "MagnetAction", "MaxCommandLength", "MaxCompression", "MaxDownloadSpeed",
 	"MaxFilelistSize", "MaxHashSpeed", "HashingThreads", "MaxMessageLines", "MaxPMWindows", "MinMessageLines",
@@ -196,7 +197,7 @@ const string SettingsManager::settingTags[] =
 	"SENTRY",
 	// Floats
 	"BBSFramePanedPos", "BBSFrameContentPanedPos", "FileListPanedPos", "HubPanedPos", "QueuePanedPos", "SearchPanedPos",
-	"TransfersPanedPos", "UsersPanedPos", "StatsPanedPos",
+	"TransfersPanedPos", "UsersPanedPos", "StatsPanedPos", "PluginsPanedPos",
 	"SENTRY"
 };
 
@@ -509,6 +510,7 @@ SettingsManager::SettingsManager() {
 	setDefault(TRANSFERS_PANED_POS, .7);
 	setDefault(USERS_PANED_POS, .7);
 	setDefault(STATS_PANED_POS, .5);
+	setDefault(PLUGINS_PANED_POS, .55);
 	setDefault(KEEP_FINISHED_FILES, false);
 	setDefault(MIN_MESSAGE_LINES, 1);
 	setDefault(MAX_MESSAGE_LINES, 10);

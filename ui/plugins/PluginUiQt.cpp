@@ -198,7 +198,10 @@ void PluginUiQt::showLog(quint64 viewId) {
 }
 
 void PluginUiQt::pluginsChanged() {
-	// The Plugins menu is made when it is opened: nothing to refresh.
+	// (The Plugins menu is made when it is opened.)
+	if(interfaceUp()) {
+		postToInterface([] { window.load()->pluginsChanged(); });
+	}
 }
 
 void PluginUiQt::notify(const std::string& title, const std::string& text) {

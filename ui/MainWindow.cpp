@@ -45,6 +45,7 @@
 #include "frames/SystemLogFrame.h"
 #include "frames/UsersFrame.h"
 #include "settings/HashProgressDialog.h"
+#include "plugins/PluginBrowserFrame.h"
 #include "plugins/PluginLogFrame.h"
 #include "plugins/PluginUiQt.h"
 #include "frames/Frame.h"
@@ -1369,6 +1370,10 @@ Frame* MainWindow::openFrame(const QString& id) {
 		connect(notepad, &NotepadFrame::searchRequested, this, [this](const QString& text, int type, const QString& hub) { openSearchFor(text, hub, type); });
 		connect(notepad, &NotepadFrame::linkRequested, this, [this](const QUrl& url) { openLink(url, QString()); });
 		frame = notepad;
+	} else if(id == QLatin1String(PluginBrowserFrame::id)) {
+		auto* browser = new PluginBrowserFrame(tabs);
+		connect(browser, &PluginBrowserFrame::linkRequested, this, [this](const QUrl& url) { openLink(url, QString()); });
+		frame = browser;
 	} else if(id == QLatin1String(AboutConfigFrame::id)) {
 		frame = new AboutConfigFrame(tabs);
 	} else if(id == QLatin1String(SystemLogFrame::id)) {
@@ -2053,12 +2058,16 @@ void MainWindow::openSettingsPage(const QString& page) {
 			experimental->showPage(static_cast<ExperimentalFrame::Page>(dialog.experimentalPage()));
 		}
 	}
+	if(dialog.pluginBrowserRequested()) {
+		openFrame(QString::fromLatin1(PluginBrowserFrame::id));
+	}
 }
 
 void MainWindow::fillPluginMenu(QMenu* menu) {
 	menu->clear();
 	// The submenus of the last filling are children of the menu: they go with what they were made for.
 	qDeleteAll(menu->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly));
+	menu->addAction(tr("Browse..."), this, [this] { openFrame(QString::fromLatin1(PluginBrowserFrame::id)); });
 	menu->addAction(tr("Add"), this, [this] { PluginActions::addPlugin(this); });
 	menu->addAction(tr("Configure"), this, [this] { openSettingsPage(QStringLiteral("PluginPage")); });
 
@@ -2107,6 +2116,14 @@ void MainWindow::closeFrame(Frame* frame) {
 	const int tab = tabs->indexOf(frame);
 	if(tab >= 0) {
 		closeTab(tab, false);
+	}
+}
+
+void MainWindow::pluginsChanged() {
+	for(auto* frame: frames()) {
+		if(auto* browser = qobject_cast<PluginBrowserFrame*>(frame)) {
+			browser->pluginsChanged();
+		}
 	}
 }
 

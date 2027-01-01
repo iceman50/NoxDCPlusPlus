@@ -62,6 +62,8 @@ public:
 	// Existing background jobs use the same transport/parser as HttpManager.
 	// The sink may throw to stop the transfer. No asynchronous events are fired.
 	void downloadBlocking(const string& source, const Options& options, const DataCallback& sink);
+	/** The same for a text: what comes, which is at most options.maxBody bytes. */
+	string downloadText(const string& source, const Options& options);
 	static Url parseUrl(const string& value);
 	static string resolveRedirect(const string& source, const string& location);
 

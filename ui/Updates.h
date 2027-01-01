@@ -17,12 +17,12 @@
 
 #pragma once
 
+#include "BackgroundWork.h"
+
 #include <dcpp/core/update/UpdateInfo.h>
 
-#include <atomic>
-#include <functional>
 #include <optional>
-#include <thread>
+#include <string>
 #include <utility>
 
 #include <QObject>
@@ -81,7 +81,7 @@ public:
 	void cancel();
 	/** Removes what an update that was installed has left: the files there were before it, and the setup program. Not while there is one under way. */
 	void removeLeftovers();
-	bool busy() const { return running; }
+	bool busy() const { return work.running(); }
 	/** What was downloaded and is ready. */
 	const std::optional<Plan>& ready() const { return plan; }
 	/** Gives away what is ready, for main(): cancel() leaves it alone from now on. Or takes it back. */
@@ -107,23 +107,12 @@ Q_SIGNALS:
 	void downloaded(const QString& error);
 
 private:
-	/** Does this on a thread of its own; there is never more than one. */
-	void start(std::function<void ()> work);
-	/** Calls this in the thread of the window. */
-	void tell(std::function<void ()> what);
-	void stop();
-
 	std::string address, key;
 	std::optional<Way> pretendedWay;
 	std::string system, kind;
 	std::optional<dcpp::UpdateInfo> info;
 	std::optional<Plan> plan;
-	std::thread worker;
-	std::atomic<bool> cancelled { false };
-	/** Something is under way (as the thread of the window sees it). */
-	bool running = false;
-	/** What a thread says that was stopped since is not listened to. */
-	unsigned round = 0;
+	BackgroundWork work;
 };
 
 } // namespace nox

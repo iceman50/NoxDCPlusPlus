@@ -28,6 +28,10 @@ struct FramesSmokeOptions {
 	QString geoServer;
 	/** A plugin package (.dcext2) to install, use and remove: the SDK's example plugin, which the build packs for the test. */
 	QString plugin;
+	/** The address (https://127.0.0.1:port/) of a local server that has lists of plugins for the plugin browser; empty for none. */
+	QString pluginLists;
+	/** The public key that its plugins.xml is signed for. */
+	QString pluginKey;
 	/** Which part of it to do, so that several copies of the program can do them at the same time: "commands", "parts", "tools" or "lists".
 	 * Empty for all of them, one after the other. */
 	QString part;

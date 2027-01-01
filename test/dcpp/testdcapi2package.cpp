@@ -28,6 +28,7 @@
 #include <dcpp/connection/socket/Socket.h>
 #include <dcpp/connectivity/ConnectivityManager.h>
 #include <dcpp/core/crypto/CryptoManager.h>
+#include <dcpp/core/crypto/Sha256.h>
 #include <dcpp/core/io/File.h>
 #include <dcpp/core/io/compress/Archive.h>
 #include <dcpp/core/io/FsPath.h>
@@ -615,11 +616,11 @@ INSTANTIATE_TEST_SUITE_P(NumericLocales, Dcapi2NumericLocale, testing::Values(
 // ---- reading a package -------------------------------------------------------------------------------------------
 
 TEST_F(Dcapi2Package, ReadingAPackageHashesTheBinaryAndTheFilesAreWrittenBelowAFolder) {
-	EXPECT_EQ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", PluginPackage::sha256Hex("abc", 3));
-	EXPECT_EQ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", PluginPackage::sha256Hex("", 0));
+	EXPECT_EQ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", Sha256::of("abc", 3));
+	EXPECT_EQ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", Sha256::of("", 0));
 	const auto abc = fromFsPath(directory / "abc.txt");
 	File(abc, File::WRITE, File::CREATE | File::TRUNCATE).write(string("abc"));
-	EXPECT_EQ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", PluginPackage::sha256FileHex(abc));
+	EXPECT_EQ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", Sha256::ofFile(abc));
 
 	Options options;
 	options.binary = string("bin/") + binaryName();
@@ -629,7 +630,7 @@ TEST_F(Dcapi2Package, ReadingAPackageHashesTheBinaryAndTheFilesAreWrittenBelowAF
 	const auto info = PluginPackage::read(path);
 	EXPECT_EQ(path, info.path);
 	EXPECT_EQ(manifestText(options), info.manifest);
-	EXPECT_EQ(PluginPackage::sha256Hex("BINARY", 6), info.sha256);
+	EXPECT_EQ(Sha256::of("BINARY", 6), info.sha256);
 	EXPECT_EQ(6u, info.binarySize);
 	EXPECT_EQ(options.binary, info.binary);
 	ASSERT_EQ(2u, info.files.size());
@@ -834,7 +835,7 @@ TEST_F(Dcapi2Lifecycle, TheReviewedBytesAreWhatGetsInstalled) {
 	EXPECT_NO_THROW(manager->install(info, info.requested));
 	EXPECT_TRUE(manager->isRunning(fixtureId));
 	EXPECT_EQ(binary, File(manager->getPlugin(fixtureId).path, File::READ, File::OPEN).read());
-	EXPECT_EQ(PluginPackage::sha256Hex(binary.data(), binary.size()), manager->getPlugin(fixtureId).sha256);
+	EXPECT_EQ(Sha256::of(binary.data(), binary.size()), manager->getPlugin(fixtureId).sha256);
 	EXPECT_THROW(manager->install(info, info.requested), Exception) << "the same version is already installed";
 	EXPECT_EQ(1u, manager->getPluginList().size());
 }

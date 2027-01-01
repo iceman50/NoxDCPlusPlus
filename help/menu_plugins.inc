@@ -1,5 +1,8 @@
 	<ul>
 		<li>
+		"Browse..." opens the <placeholder><a href="window_plugin_browser.html">Plugin Browser</a></placeholder>, which shows plugins on the web and installs them.
+		</li>
+		<li>
 		"Add" displays a file selection dialog to install a new plugin from a .dcext2 package.
 		</li>
 		<li>

@@ -38,7 +38,8 @@ class PluginInfoDialog : public QDialog {
 	Q_OBJECT
 
 public:
-	PluginInfoDialog(QWidget* parent, const dcpp::PluginPackageInfo& info);
+	/** @param origin where the package was downloaded from, in words for the user */
+	PluginInfoDialog(QWidget* parent, const dcpp::PluginPackageInfo& info, const QString& origin = QString());
 
 	/** The abilities that are checked now. */
 	uint64_t approved() const;

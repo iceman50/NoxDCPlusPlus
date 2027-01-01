@@ -301,6 +301,14 @@ void HttpConnection::downloadBlocking(const string& source, const Options& optio
 	perform(source, options, sink, {}, false, false);
 }
 
+string HttpConnection::downloadText(const string& source, const Options& options) {
+	string text;
+	downloadBlocking(source, options, [&text](const HttpConnection&, const uint8_t* data, size_t length) {
+		text.append(reinterpret_cast<const char*>(data), length);
+	});
+	return text;
+}
+
 void HttpConnection::perform(string source, const Options& options, const DataCallback& sink, string body, bool post, bool reportRedirects) {
 	const auto began = Clock::now();
 	auto lastProgress = began;

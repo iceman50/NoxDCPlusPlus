@@ -494,6 +494,11 @@ void SettingsDialog::closeAndOpenExperimental(int page) {
 	accept();
 }
 
+void SettingsDialog::closeAndOpenPluginBrowser() {
+	openPluginBrowser = true;
+	accept();
+}
+
 void SettingsDialog::done(int result) {
 	// the size and page are kept however the dialog ends
 	auto settings = SettingsManager::getInstance();

@@ -425,8 +425,9 @@ def openssl():
 
 
 def https_server(folder, files):
-    """A server on this computer that has these files: their bytes, or where they are, by their path ("/name"). Returns it with the file of the
-    certificate that a program has to trust for it (SSL_CERT_FILE), which is made for it in the folder."""
+    """A server on this computer that has these files: their bytes, or where they are, or what answers for them (a function, which gets the handler of the
+    request), by their path ("/name"). Returns it with the file of the certificate that a program has to trust for it (SSL_CERT_FILE), which is made for it
+    in the folder."""
     def command(*args):
         subprocess.run([openssl(), *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
@@ -442,6 +443,8 @@ def https_server(folder, files):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             body = files.get(self.path.split("?")[0])
+            if callable(body):
+                return body(self)
             size = 0 if body is None else len(body) if isinstance(body, bytes) else os.path.getsize(body)
             self.send_response(404 if body is None else 200)
             self.send_header("Content-Type", "application/octet-stream")

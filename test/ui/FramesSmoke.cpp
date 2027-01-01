@@ -108,6 +108,7 @@
 #include "experimental/StatsTab.h"
 #include "experimental/ThemesTab.h"
 #include "experimental/WebServerTab.h"
+#include "plugins/PluginBrowserFrame.h"
 #include "plugins/PluginDialogs.h"
 #include "plugins/PluginLogFrame.h"
 #include "plugins/PluginUiQt.h"
@@ -1593,8 +1594,8 @@ void updatesSection(MainWindow* window, const QString& folder, Report& report) {
 	info.notes = "- <b>Faster</b>\n- safer";
 	const std::string hash(64, 'a');
 	// (Nothing listens there.)
-	info.packages.push_back({ "linux", "deb", "https://127.0.0.1:1/noxdcpp_99.1.2-1_amd64.deb", hash, 30000000 });
-	info.packages.push_back({ "windows", "portable", "https://127.0.0.1:1/NoxDCPlusPlus-99.1.2-x64-Portable.zip", hash, 100000000 });
+	info.packages.push_back({ { "https://127.0.0.1:1/noxdcpp_99.1.2-1_amd64.deb", hash, 30000000 }, "linux", "deb" });
+	info.packages.push_back({ { "https://127.0.0.1:1/NoxDCPlusPlus-99.1.2-x64-Portable.zip", hash, 100000000 }, "windows", "portable" });
 	const auto dialog = [window]() -> UpdateDialog* {
 		auto* found = window->findChild<UpdateDialog*>();
 		return found && found->isVisible() ? found : nullptr;
@@ -8774,13 +8775,13 @@ void menusSection(MainWindow* window, HubWidget* hub, const QString& folder, Rep
 		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	}
 
-	// File > Plugins: Add and Configure, then a submenu for each plugin there is.
+	// File > Plugins: Browse, Add and Configure, then a submenu for each plugin there is.
 	auto* plugins = submenuNamed(file, QStringLiteral("Plugins"));
 	if(plugins) {
 		Q_EMIT plugins->aboutToShow();
 	}
-	report.check(QStringLiteral("menus: the Plugins menu starts with Add and Configure"),
-		plugins && actionTexts(plugins).mid(0, 2) == QStringList({ QStringLiteral("Add"), QStringLiteral("Configure") }), plugins ? actionTexts(plugins).join(QLatin1Char('|')) : QString());
+	report.check(QStringLiteral("menus: the Plugins menu starts with Browse, Add and Configure"),
+		plugins && actionTexts(plugins).mid(0, 3) == QStringList({ QStringLiteral("Browse..."), QStringLiteral("Add"), QStringLiteral("Configure") }), plugins ? actionTexts(plugins).join(QLatin1Char('|')) : QString());
 
 	// File > Import DC++ settings: the folder is checked, and the user is asked.
 	TestFolder empty, dcFolder;
@@ -9304,6 +9305,15 @@ void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, 
 		const auto& boxes = dialog.abilities();
 		report.check(QStringLiteral("plugins: the dialog for a plugin that is new is titled so and has a check box for each ability it asks for, all checked"),
 			dialog.windowTitle() == QStringLiteral("Adding a plugin") && boxes.size() == 6 && dialog.approved() == info.requested && dialog.installButton()->text() == QStringLiteral("Install the plugin"));
+		auto many = info;
+		size_t count = 0;
+		const auto* table = dcpp::pluginCapabilities(count);
+		for(size_t i = 0; i < count; ++i) {
+			many.requested |= table[i].bit;
+		}
+		const PluginInfoDialog large(window, many);
+		report.check(QStringLiteral("plugins: with all abilities there are it still fits a small screen, as what it says can be scrolled"),
+			large.abilities().size() == static_cast<int>(count) && large.minimumSizeHint().height() <= 480 && large.minimumSizeHint().width() <= 900, QStringLiteral("%1x%2").arg(large.minimumSizeHint().width()).arg(large.minimumSizeHint().height()));
 		report.check(QStringLiteral("plugins: it starts on Cancel, so that no key press installs the plugin"),
 			dialog.cancelButton()->isDefault() && !dialog.installButton()->isDefault() && dialog.focusWidget() == dialog.cancelButton());
 		auto* description = dialog.findChild<QPlainTextEdit*>(QStringLiteral("pluginDescription"));
@@ -9340,7 +9350,7 @@ void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, 
 	openPluginsMenu();
 	auto* helloMenu = submenuNamed(pluginsMenu, QStringLiteral("Hello"));
 	report.check(QStringLiteral("plugins: the Plugins menu lists the plugins in the order they are called, each with its submenu"),
-		actionTexts(pluginsMenu) == QStringList({ QStringLiteral("Add"), QStringLiteral("Configure"), QString(), QStringLiteral("Smoke probe"), QStringLiteral("Hello") }), actionTexts(pluginsMenu).join(QLatin1Char('|')));
+		actionTexts(pluginsMenu) == QStringList({ QStringLiteral("Browse..."), QStringLiteral("Add"), QStringLiteral("Configure"), QString(), QStringLiteral("Smoke probe"), QStringLiteral("Hello") }), actionTexts(pluginsMenu).join(QLatin1Char('|')));
 	report.check(QStringLiteral("plugins: the submenu of the example has its settings open, and its own item"),
 		helloMenu && enabled(helloMenu, QStringLiteral("Settings...")) && !enabled(helloMenu, QStringLiteral("Enable")) && enabled(helloMenu, QStringLiteral("Disable")) &&
 		itemNamed(helloMenu, QStringLiteral("Hello: how much was said?")), helloMenu ? actionTexts(helloMenu).join(QLatin1Char('|')) : QString());
@@ -9452,11 +9462,12 @@ void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, 
 		auto* upButton = page.findChild<QPushButton*>(QStringLiteral("pluginMoveUp"));
 		auto* downButton = page.findChild<QPushButton*>(QStringLiteral("pluginMoveDown"));
 		auto* removeButton = page.findChild<QPushButton*>(QStringLiteral("pluginRemove"));
+		auto* browseButton = page.findChild<QPushButton*>(QStringLiteral("pluginBrowse"));
 		auto* website = page.findChild<QLabel*>(QStringLiteral("pluginWebsite"));
 		auto* details = page.findChild<QPlainTextEdit*>(QStringLiteral("pluginDetails"));
-		report.check(QStringLiteral("plugins page: it has the list, the seven buttons and the box for the information"),
-			list && addButton && settingsButton && enableButton && disableButton && upButton && downButton && removeButton && website && details);
-		if(!(list && addButton && settingsButton && enableButton && disableButton && upButton && downButton && removeButton && website && details)) {
+		report.check(QStringLiteral("plugins page: it has the list, the eight buttons and the box for the information"),
+			list && addButton && browseButton && settingsButton && enableButton && disableButton && upButton && downButton && removeButton && website && details);
+		if(!(list && addButton && browseButton && settingsButton && enableButton && disableButton && upButton && downButton && removeButton && website && details)) {
 			return;
 		}
 		const auto row = [&](int index) {
@@ -9465,8 +9476,8 @@ void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, 
 		};
 		report.check(QStringLiteral("plugins page: it lists the plugins with what each is doing"),
 			list->topLevelItemCount() == 2 && row(0) == QStringLiteral("Smoke probe|Running") && row(1) == QStringLiteral("Hello|Running"), row(0) + QLatin1Char(' ') + row(1));
-		report.check(QStringLiteral("plugins page: with nothing chosen it says so, and only Add can be used"),
-			details->toPlainText() == QStringLiteral("No plugin has been selected") && addButton->isEnabled() && !settingsButton->isEnabled() && !enableButton->isEnabled() &&
+		report.check(QStringLiteral("plugins page: with nothing chosen it says so, and only Add and Browse can be used"),
+			details->toPlainText() == QStringLiteral("No plugin has been selected") && addButton->isEnabled() && browseButton->isEnabled() && !settingsButton->isEnabled() && !enableButton->isEnabled() &&
 			!disableButton->isEnabled() && !upButton->isEnabled() && !downButton->isEnabled() && !removeButton->isEnabled());
 		list->setCurrentItem(list->topLevelItem(1));
 		const auto text = details->toPlainText();
@@ -9492,7 +9503,7 @@ void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, 
 		report.check(QStringLiteral("plugins page: and at the top it does nothing more"), row(0) == QStringLiteral("Hello|Running") && list->currentItem() == list->topLevelItem(0));
 		openPluginsMenu();
 		report.check(QStringLiteral("plugins page: the Plugins menu follows the order"),
-			actionTexts(pluginsMenu) == QStringList({ QStringLiteral("Add"), QStringLiteral("Configure"), QString(), QStringLiteral("Hello"), QStringLiteral("Smoke probe") }), actionTexts(pluginsMenu).join(QLatin1Char('|')));
+			actionTexts(pluginsMenu) == QStringList({ QStringLiteral("Browse..."), QStringLiteral("Add"), QStringLiteral("Configure"), QString(), QStringLiteral("Hello"), QStringLiteral("Smoke probe") }), actionTexts(pluginsMenu).join(QLatin1Char('|')));
 		downButton->click();
 		report.check(QStringLiteral("plugins page: Move Down puts it back"),
 			row(1) == QStringLiteral("Hello|Running") && manager->getPluginList() == std::vector<std::string>({ probeUuid, helloUuid }) && list->currentItem() == list->topLevelItem(1));
@@ -9602,11 +9613,341 @@ void pluginsSection(MainWindow* window, HubWidget* hub, const QString& package, 
 	openPluginsMenu();
 	report.check(QStringLiteral("plugins: when a plugin ends its tabs are closed and its items are gone from every menu"),
 		lastTab.isNull() && !PluginUiQt::hasMenuItems(DCAPI2_MENU_HUB) && !PluginUiQt::hasMenuItems(DCAPI2_MENU_USER) && !PluginUiQt::hasMenuItems(DCAPI2_MENU_PLUGINS) &&
-		actionTexts(pluginsMenu) == QStringList({ QStringLiteral("Add"), QStringLiteral("Configure") }), actionTexts(pluginsMenu).join(QLatin1Char('|')));
+		actionTexts(pluginsMenu) == QStringList({ QStringLiteral("Browse..."), QStringLiteral("Add"), QStringLiteral("Configure") }), actionTexts(pluginsMenu).join(QLatin1Char('|')));
 	{
 		QMenu menu;
 		hub->fillTabMenu(&menu);
 		report.check(QStringLiteral("plugins: and from the menu of the hub"), !itemNamed(&menu, QStringLiteral("Probe: this hub")) && !submenuNamed(&menu, QStringLiteral("Smoke probe")));
+	}
+}
+
+/** The plugin browser: the list of NoxDC++ (one that the test has made and signed), lists of others, what is refused, and the example plugin installed
+ * from a list, brought up to date from another, and removed. The server of the test (ui_smoke.py) has what it needs. */
+void pluginBrowserSection(MainWindow* window, const FramesSmokeOptions& options, const QString& folder, Report& report) {
+	auto* manager = dcpp::PluginManager::getInstance();
+	auto* settings = dcpp::SettingsManager::getInstance();
+	const std::string helloUuid = "{3f5c1b78-6a2e-4d49-9a1f-8c2b7e5d0a14}";
+	const auto downloads = qs(dcpp::Util::getPath(dcpp::Util::PATH_USER_LOCAL)) + QStringLiteral("PluginDownloads");
+	const auto& server = options.pluginLists;
+
+	// What a user can give as the address of a list.
+	{
+		QString problem;
+		const auto address = [&problem](const char* typed) {
+			problem.clear();
+			return PluginBrowserFrame::listAddress(QString::fromLatin1(typed), problem);
+		};
+		report.check(QStringLiteral("plugin browser: an address can come without https://, and with blanks around it"),
+			address("  example.org/plugins.xml ") == QStringLiteral("https://example.org/plugins.xml") && problem.isEmpty());
+		const auto latest = QStringLiteral("https://github.com/some-one/Their.Plugins/releases/latest/download/plugins.xml");
+		report.check(QStringLiteral("plugin browser: the page of a project on GitHub stands for the list of its latest release"),
+			address("https://github.com/some-one/Their.Plugins") == latest && address("github.com/some-one/Their.Plugins/") == latest && address("https://github.com/some-one/Their.Plugins.git") == latest,
+			address("https://github.com/some-one/Their.Plugins"));
+		report.check(QStringLiteral("plugin browser: and any other address there is as it is"),
+			address("https://github.com/a/b/releases/download/v1/plugins.xml") == QStringLiteral("https://github.com/a/b/releases/download/v1/plugins.xml"));
+		report.check(QStringLiteral("plugin browser: an address that is not https:// is refused"),
+			address("http://example.org/plugins.xml").isEmpty() && problem.contains(QStringLiteral("https://")) && address("file:///c:/plugins.xml").isEmpty() && address("adc://example.org").isEmpty(), problem);
+		report.check(QStringLiteral("plugin browser: and so is one that is none"), address("https://").isEmpty() && !problem.isEmpty() && address("https:///plugins.xml").isEmpty(), problem);
+		report.check(QStringLiteral("plugin browser: the address of a package is none of a list, and the user is told what to do with it"),
+			address("https://example.org/hello.dcext2?raw=1").isEmpty() && problem.contains(QStringLiteral("File > Plugins > Add")), problem);
+	}
+	if(server.isEmpty()) {
+		return;
+	}
+
+	PluginCleanup cleanup;
+	cleanup.steps.push_back([&] {
+		settings->set(dcpp::SettingsManager::PLUGIN_LISTS, std::string());
+		PluginBrowserFrame::pretend(server + QStringLiteral("plugins.xml"), options.pluginKey.toStdString());
+		if(!manager->getPlugin(helloUuid).uuid.empty()) {
+			manager->removePlugin(helloUuid);
+		}
+	});
+	settings->set(dcpp::SettingsManager::PLUGIN_LISTS, std::string());
+	PluginBrowserFrame::pretend(server + QStringLiteral("plugins.xml"), options.pluginKey.toStdString());
+
+	QString opened;
+	setExternalOpener([&opened](const QUrl& url) { opened = url.toString(); });
+	const auto whitelist = settings->get(dcpp::SettingsManager::WHITELIST_OPEN_URIS);
+	settings->set(dcpp::SettingsManager::WHITELIST_OPEN_URIS, "https:");
+	cleanup.steps.push_back([&] {
+		setExternalOpener(nullptr);
+		settings->set(dcpp::SettingsManager::WHITELIST_OPEN_URIS, whitelist);
+	});
+
+	// File > Plugins > Browse.
+	QMenu* pluginsMenu = nullptr;
+	for(auto* menu: window->menuBar()->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly)) {
+		if(auto* found = submenuNamed(menu, QStringLiteral("Plugins"))) {
+			pluginsMenu = found;
+		}
+	}
+	if(pluginsMenu) {
+		Q_EMIT pluginsMenu->aboutToShow();
+	}
+	auto* browse = pluginsMenu ? itemNamed(pluginsMenu, QStringLiteral("Browse...")) : nullptr;
+	if(browse) {
+		browse->trigger();
+	}
+	auto* frame = window->findChild<PluginBrowserFrame*>();
+	report.check(QStringLiteral("plugin browser: File > Plugins > Browse opens it"), browse && frame && window->tabView()->currentWidget() == frame);
+	if(!frame) {
+		return;
+	}
+	auto* status = frame->findChild<StatusMessage*>();
+	auto* warning = frame->findChild<QFrame*>(QStringLiteral("pluginListWarning"));
+	auto* go = frame->findChild<QPushButton*>(QStringLiteral("pluginGo"));
+	auto* name = frame->findChild<QLabel*>(QStringLiteral("pluginName"));
+	auto* state = frame->findChild<QLabel*>(QStringLiteral("pluginState"));
+	auto* text = frame->findChild<QPlainTextEdit*>(QStringLiteral("pluginText"));
+	auto* website = frame->findChild<QLabel*>(QStringLiteral("pluginWebsite"));
+	auto* addButton = frame->findChild<QPushButton*>(QStringLiteral("pluginListAdd"));
+	auto* removeButton = frame->findChild<QPushButton*>(QStringLiteral("pluginListRemove"));
+	auto* refreshButton = frame->findChild<QPushButton*>(QStringLiteral("pluginListRefresh"));
+	report.check(QStringLiteral("plugin browser: it has its controls"), status && warning && go && name && state && text && website && addButton && removeButton && refreshButton);
+	if(!(status && warning && go && name && state && text && website && addButton && removeButton && refreshButton)) {
+		return;
+	}
+	// (Without the time.)
+	const auto lastOf = [](const StatusMessage* message) { return message->history().isEmpty() ? QString() : message->history().last().section(QStringLiteral("] "), 1); };
+	const auto said = [status, lastOf] { return lastOf(status); };
+	const auto idle = [frame] { return waitFor([frame] { return !frame->busy(); }, 20000); };
+	const auto* model = frame->view()->model();
+	const auto rows = [model] {
+		QStringList found;
+		for(int i = 0; i < model->rowCount(); ++i) {
+			found << model->index(i, 0).data().toString() + QLatin1Char(' ') + model->index(i, 1).data().toString() + QStringLiteral(": ") + model->index(i, 2).data().toString();
+		}
+		return found;
+	};
+	const auto select = [&](const QString& wanted) {
+		for(int i = 0; i < model->rowCount(); ++i) {
+			if(model->index(i, 0).data().toString() == wanted) {
+				frame->view()->setCurrentIndex(model->index(i, 0));
+				return true;
+			}
+		}
+		return false;
+	};
+	const auto show = [&](const QString& address) {
+		const int index = frame->listBox()->findData(address);
+		frame->listBox()->setCurrentIndex(index);
+		if(index >= 0) {
+			frame->load();
+		}
+		return index >= 0 && idle();
+	};
+	// (The folder is only there while something is in it.)
+	const auto clean = [&downloads] { return !QDir(downloads).exists() || QDir(downloads).isEmpty(); };
+
+	// ---- the list of NoxDC++ -----------------------------------------------------------------------------------------
+	report.check(QStringLiteral("plugin browser: it gets the list by itself"), idle() && said().startsWith(QStringLiteral("The list of plugins was loaded")), said());
+	report.check(QStringLiteral("plugin browser: the plugins of it, and what each is to this copy of the program"),
+		rows() == QStringList({ QStringLiteral("Elsewhere 1.0.0: Not for this system"), QStringLiteral("Future 1.0.0: For another version of NoxDC++"), QStringLiteral("Hello 1.0.0: Not installed") }), rows().join(QStringLiteral(" | ")));
+	report.check(QStringLiteral("plugin browser: the list of NoxDC++ has no warning, and can't be taken out"), !warning->isVisible() && !removeButton->isEnabled() && frame->listBox()->count() == 1);
+	report.check(QStringLiteral("plugin browser: with no plugin selected it says what the list is, and nothing can be installed"),
+		name->text() == QStringLiteral("Plugins of the test") && !go->isEnabled() && text->toPlainText().contains(QStringLiteral("Select a plugin")), name->text());
+	select(QStringLiteral("Hello"));
+	report.check(QStringLiteral("plugin browser: a plugin has its details, with what it asks for and where it comes from"),
+		name->text() == QStringLiteral("Hello") && state->text() == QStringLiteral("Not installed") && go->isEnabled() && go->text() == QStringLiteral("Install...") &&
+		text->toPlainText().contains(QStringLiteral("Author: NoxDC++")) && text->toPlainText().contains(QStringLiteral("From: 127.0.0.1")) && text->toPlainText().contains(QStringLiteral("It asks to be allowed to:\n- ")) &&
+		text->toPlainText().contains(QStringLiteral("The example plugin of the DCAPI2 SDK")), text->toPlainText());
+	Q_EMIT website->linkActivated(QStringLiteral("https://github.com/iceman50/Plugin-DCAPI2"));
+	report.check(QStringLiteral("plugin browser: its website opens in the browser of the user"), website->text().contains(QStringLiteral("href=\"https://github.com/iceman50/Plugin-DCAPI2\"")) &&
+		opened == QStringLiteral("https://github.com/iceman50/Plugin-DCAPI2"), website->text() + QLatin1Char(' ') + opened);
+	shoot(window, folder, QStringLiteral("frames-plugin-browser.png"));
+	for(const char* other: { "Elsewhere", "Future" }) {
+		select(QString::fromLatin1(other));
+		frame->install();
+		report.check(QStringLiteral("plugin browser: %1 can't be installed").arg(QString::fromLatin1(other)), name->text() == QString::fromLatin1(other) && !go->isEnabled() && !frame->busy());
+	}
+
+	frame->listFilter()->textBox()->setText(QStringLiteral("for this sys"));
+	report.check(QStringLiteral("plugin browser: the filter leaves those that have the text"), waitFor([&] { return model->rowCount() == 1; }, 3000) && rows().value(0).startsWith(QStringLiteral("Elsewhere")), rows().join(QStringLiteral(" | ")));
+	frame->listFilter()->clear();
+	report.check(QStringLiteral("plugin browser: and without it all are there again"), waitFor([&] { return model->rowCount() == 3; }, 3000));
+
+	// The menu of the right button has what the button does.
+	select(QStringLiteral("Hello"));
+	{
+		QStringList items;
+		const PopupDriver driver([&](QMenu* popup) {
+			items = actionTexts(popup);
+			popup->close();
+		});
+		Q_EMIT frame->view()->customContextMenuRequested(frame->view()->visualRect(frame->view()->currentIndex()).center());
+		report.check(QStringLiteral("plugin browser: the menu of a plugin installs it, opens its website and copies"),
+			items.contains(QStringLiteral("Install...")) && items.contains(QStringLiteral("Open the website")) && items.contains(QStringLiteral("Copy")), items.join(QLatin1Char('|')));
+	}
+
+	// ---- to install ---------------------------------------------------------------------------------------------------
+	const auto origin = std::make_shared<QString>();
+	const auto title = std::make_shared<QString>();
+	const auto answer = [origin, title, folder](const char* button) {
+		origin->clear();
+		title->clear();
+		driveModal(QStringLiteral("pluginInfoDialog"), [origin, title, folder, button](QDialog* dialog) {
+			settle();
+			dialog->grab().save(QDir(folder).filePath(QStringLiteral("frames-plugin-browser-%1.png").arg(QLatin1String(button))));
+			*title = dialog->windowTitle();
+			if(const auto* from = dialog->findChild<QLabel*>(QStringLiteral("pluginOrigin"))) {
+				*origin = from->text();
+			}
+			dialog->findChild<QPushButton*>(QLatin1String(button))->click();
+		});
+	};
+	answer("pluginCancel");
+	go->click();
+	const bool started = frame->busy() && go->text() == QStringLiteral("Cancel");
+	idle();
+	settle();
+	report.check(QStringLiteral("plugin browser: Install downloads the package, and asks as it does for a file"), started && *title == QStringLiteral("Adding a plugin") && *origin == QStringLiteral("the list of NoxDC++"), *title + QLatin1Char(' ') + *origin);
+	report.check(QStringLiteral("plugin browser: with Cancel there nothing is installed, and nothing is left of the download"),
+		manager->getPlugin(helloUuid).uuid.empty() && clean() && said() == QStringLiteral("Hello was not installed") && go->text() == QStringLiteral("Install...") && go->isEnabled(), said());
+	answer("pluginInstall");
+	go->click();
+	idle();
+	settle();
+	report.check(QStringLiteral("plugin browser: and with Install it is, and runs"), manager->getPlugin(helloUuid).state == dcpp::PluginState::Running && clean() && said() == QStringLiteral("Hello 1.0.0 was installed"), said());
+	report.check(QStringLiteral("plugin browser: which the list shows"), waitFor([&] { return rows().contains(QStringLiteral("Hello 1.0.0: Installed")); }, 5000) && state->text() == QStringLiteral("Installed") && !go->isEnabled(), rows().join(QStringLiteral(" | ")));
+
+	// ---- lists of others ----------------------------------------------------------------------------------------------
+	const auto other = server + QStringLiteral("others/plugins.xml");
+	{
+		const ParamAnswer typed(QStringLiteral("http://127.0.0.1/plugins.xml"));
+		const BoxAnswer told(true);
+		addButton->click();
+		report.check(QStringLiteral("plugin browser: a list that isn't on https:// can't be added"), typed.asked() && told.asked() && told.text().contains(QStringLiteral("https://")) && frame->listBox()->count() == 1, told.text());
+	}
+	{
+		const ParamAnswer typed(other);
+		const BoxAnswer no(false);
+		addButton->click();
+		report.check(QStringLiteral("plugin browser: before another list is added the user is told that NoxDC++ has not checked it"),
+			typed.asked() && no.asked() && no.text().contains(QStringLiteral("NoxDC++ has not checked the list at 127.0.0.1")) && no.text().contains(QStringLiteral("trust")), no.text());
+		report.check(QStringLiteral("plugin browser: and with No it is not added"), frame->listBox()->count() == 1 && settings->get(dcpp::SettingsManager::PLUGIN_LISTS).empty());
+	}
+	{
+		const ParamAnswer typed(other);
+		const BoxAnswer yes(true);
+		addButton->click();
+		report.check(QStringLiteral("plugin browser: with Yes it is there, and is kept"), idle() && frame->listBox()->count() == 2 && frame->listBox()->currentData().toString() == other && qs(settings->get(dcpp::SettingsManager::PLUGIN_LISTS)) == other);
+	}
+	report.check(QStringLiteral("plugin browser: it has a warning for as long as it is shown"), warning->isVisible() && removeButton->isEnabled());
+	report.check(QStringLiteral("plugin browser: entries that are not valid are left out, and the user is told how many"), said().endsWith(QStringLiteral("not valid: 2")), said());
+	report.check(QStringLiteral("plugin browser: a later version of an installed plugin is an update"), rows().contains(QStringLiteral("Hello 1.1.0: Update (1.0.0 is installed)")), rows().join(QStringLiteral(" | ")));
+	select(QStringLiteral("Hello"));
+	shoot(window, folder, QStringLiteral("frames-plugin-browser-other.png"));
+
+	const auto refused = [&](const QString& wanted, const char* why, const char* what) {
+		const bool there = select(wanted);
+		const BoxAnswer told(true);
+		go->click();
+		idle();
+		settle();
+		report.check(QStringLiteral("plugin browser: %1 is refused").arg(QString::fromLatin1(what)),
+			there && told.asked() && told.text().startsWith(QStringLiteral("Cannot install the plugin:")) && told.text().contains(QString::fromLatin1(why)) && clean() && said().startsWith(wanted + QStringLiteral(" was not installed: ")),
+			told.text() + QStringLiteral(" / ") + said());
+	};
+	refused(QStringLiteral("Another file"), "is not the package that was announced", "a package that is not the one of the list, byte by byte,");
+	refused(QStringLiteral("Too short"), "", "a package that is larger than the list says");
+	refused(QStringLiteral("Not there"), "404", "a package that is not there");
+	report.check(QStringLiteral("plugin browser: none of them was installed"), manager->getPluginList() == std::vector<std::string>({ helloUuid }));
+
+	// A download that takes long can be stopped.
+	if(select(QStringLiteral("Slow"))) {
+		go->click();
+		waitFor([&] { return QDir(downloads).exists() && !QDir(downloads).isEmpty(); }, 10000);
+		const bool under = frame->busy() && go->text() == QStringLiteral("Cancel");
+		go->click();
+		report.check(QStringLiteral("plugin browser: a download can be canceled, which is so at once"), under && !frame->busy() && said() == QStringLiteral("The download was canceled") && go->text() == QStringLiteral("Install..."), said());
+		report.check(QStringLiteral("plugin browser: and nothing is left of it"), waitFor(clean, 10000));
+	} else {
+		report.check(QStringLiteral("plugin browser: the list has the plugin whose download takes long"), false);
+	}
+
+	// The update.
+	select(QStringLiteral("Hello"));
+	report.check(QStringLiteral("plugin browser: the button of an update says so"), go->isEnabled() && go->text() == QStringLiteral("Update..."));
+	answer("pluginInstall");
+	go->click();
+	idle();
+	settle();
+	report.check(QStringLiteral("plugin browser: an update says where it comes from, too"), *title == QStringLiteral("Updating a plugin") && *origin == QStringLiteral("127.0.0.1, a list that NoxDC++ has not checked"), *title + QLatin1Char(' ') + *origin);
+	report.check(QStringLiteral("plugin browser: and replaces the version there was"), manager->getPlugin(helloUuid).version == "1.1.0" && waitFor([&] { return rows().contains(QStringLiteral("Hello 1.1.0: Installed")); }, 5000), rows().join(QStringLiteral(" | ")) + said());
+	show(server + QStringLiteral("plugins.xml"));
+	report.check(QStringLiteral("plugin browser: a list with an earlier version does not offer that"), rows().contains(QStringLiteral("Hello 1.0.0: 1.1.0 is installed")), rows().join(QStringLiteral(" | ")));
+	manager->removePlugin(helloUuid);
+	report.check(QStringLiteral("plugin browser: a plugin that is removed can be installed again"), waitFor([&] { return rows().contains(QStringLiteral("Hello 1.0.0: Not installed")); }, 5000), rows().join(QStringLiteral(" | ")));
+
+	// A package that asks for more than its entry says: the list is what the user has read.
+	const auto add = [&](const QString& address) {
+		const ParamAnswer typed(address);
+		const BoxAnswer yes(true);
+		addButton->click();
+		idle();
+	};
+	add(server + QStringLiteral("asks.xml"));
+	refused(QStringLiteral("Hello"), "more than the list says", "a package that asks to be allowed more than the list says");
+	refused(QStringLiteral("Liar"), "another plugin", "a package that is another plugin than the list says");
+	report.check(QStringLiteral("plugin browser: neither was installed"), manager->getPlugin(helloUuid).uuid.empty());
+
+	// ---- what is no list ----------------------------------------------------------------------------------------------
+	add(server + QStringLiteral("page.html"));
+	report.check(QStringLiteral("plugin browser: a page that is no list has no plugins, and the user is told"), model->rowCount() == 0 && said().startsWith(QStringLiteral("The list of plugins could not be loaded: ")), said());
+	add(server + QStringLiteral("nothing.xml"));
+	report.check(QStringLiteral("plugin browser: and so is an address with nothing there"), model->rowCount() == 0 && said().endsWith(QStringLiteral("There is no plugin list at this address")), said());
+	add(server + QStringLiteral("plugins.xml"));
+	report.check(QStringLiteral("plugin browser: the address of the list of NoxDC++ is that list, and not one more"), frame->listBox()->currentIndex() == 0 && frame->listBox()->count() == 5 && !warning->isVisible() && model->rowCount() == 3, QString::number(frame->listBox()->count()));
+	for(const char* each: { "asks.xml", "page.html", "nothing.xml", "others/plugins.xml" }) {
+		show(server + QString::fromLatin1(each));
+		removeButton->click();
+	}
+	report.check(QStringLiteral("plugin browser: lists that were added can be taken out, and then the one of NoxDC++ is shown"),
+		idle() && frame->listBox()->count() == 1 && settings->get(dcpp::SettingsManager::PLUGIN_LISTS).empty() && model->rowCount() == 3 && !warning->isVisible(), QString::number(frame->listBox()->count()));
+
+	// The list of NoxDC++ is what it was signed as, or it is none.
+	closeFrameTab(window, frame);
+	const auto official = [&](const QString& address, const std::string& key) {
+		PluginBrowserFrame::pretend(address, key);
+		auto* opened = qobject_cast<PluginBrowserFrame*>(window->openFrame(QString::fromLatin1(PluginBrowserFrame::id)));
+		waitFor([opened] { return !opened->busy(); }, 20000);
+		const auto result = QString::number(opened->view()->model()->rowCount()) + QLatin1Char(' ') + lastOf(opened->findChild<StatusMessage*>());
+		closeFrameTab(window, opened);
+		return result;
+	};
+	const auto key = options.pluginKey.toStdString();
+	auto result = official(server + QStringLiteral("changed.xml"), key);
+	report.check(QStringLiteral("plugin browser: a list of NoxDC++ that somebody has changed is refused"), result.startsWith(QStringLiteral("0 The list of plugins could not be loaded: ")) && result.contains(QStringLiteral("sign")), result);
+	result = official(server + QStringLiteral("others/plugins.xml"), key);
+	report.check(QStringLiteral("plugin browser: and so is one that is not signed"), result.startsWith(QStringLiteral("0 The list of plugins could not be loaded: ")), result);
+	result = official(server + QStringLiteral("plugins.xml"), dcpp::PluginCatalog::PUBLIC_KEY);
+	report.check(QStringLiteral("plugin browser: and one that is signed with another key"), result.startsWith(QStringLiteral("0 The list of plugins could not be loaded: ")), result);
+	// (Closed while it is at it.)
+	PluginBrowserFrame::pretend(server + QStringLiteral("plugins.xml"), key);
+	frame = qobject_cast<PluginBrowserFrame*>(window->openFrame(QString::fromLatin1(PluginBrowserFrame::id)));
+	report.check(QStringLiteral("plugin browser: it can be closed while it gets the list"), frame && frame->busy());
+	closeFrameTab(window, frame);
+	settle();
+
+	// The page of the plugins in the settings leads to it.
+	QTimer::singleShot(500, window, [] {
+		auto* dialog = qobject_cast<SettingsDialog*>(QApplication::activeModalWidget());
+		if(auto* button = dialog ? dialog->findChild<QPushButton*>(QStringLiteral("pluginBrowse")) : nullptr) {
+			button->click();
+		} else if(dialog) {
+			dialog->reject();
+		}
+	});
+	Q_EMIT pluginsMenu->aboutToShow();
+	if(auto* configure = itemNamed(pluginsMenu, QStringLiteral("Configure"))) {
+		configure->trigger();
+	}
+	frame = window->findChild<PluginBrowserFrame*>();
+	report.check(QStringLiteral("plugin browser: the page of the plugins in the settings closes the settings and opens it"), frame && window->tabView()->currentWidget() == frame);
+	if(frame) {
+		waitFor([frame] { return !frame->busy(); }, 20000);
+		closeFrameTab(window, frame);
 	}
 }
 
@@ -14997,6 +15338,7 @@ void hubSection(MainWindow* window, const QString& folder, const FramesSmokeOpti
 		webWindowsSection(window, hub, report);
 		menusSection(window, hub, folder, report);
 		pluginsSection(window, hub, options.plugin, folder, report);
+		pluginBrowserSection(window, options, folder, report);
 		importSection(report);
 		lockSection(window, hub, report);
 		idleSection(window, report);
@@ -15058,6 +15400,8 @@ void hubSection(MainWindow* window, const QString& folder, const FramesSmokeOpti
 
 int runFramesSmoke(MainWindow* window, const QString& folder, const FramesSmokeOptions& options) {
 	QDir().mkpath(folder);
+	// (Never the list on the web.)
+	PluginBrowserFrame::pretend(options.pluginLists.isEmpty() ? QStringLiteral("https://127.0.0.1:1/plugins.xml") : options.pluginLists + QStringLiteral("plugins.xml"), options.pluginKey.toStdString());
 	Report report;
 	NameWatcher names;
 	names.look(window);
@@ -15077,7 +15421,7 @@ int runFramesSmoke(MainWindow* window, const QString& folder, const FramesSmokeO
 		// The least size of each page: the window cannot be smaller than the largest of them, and has to fit a small screen
 		// (1366 x 768, or 1280 x 720 of a larger one at 150 %), also with a font that is a third larger than the one of this test.
 		for(const auto* id: { FavHubsFrame::id, PublicHubsFrame::id, UsersFrame::id, QueueFrame::id, FinishedFrame::idOf(false), FinishedFrame::idOf(true),
-			ADLSearchFrame::id, SystemLogFrame::id, StatsFrame::id, NotepadFrame::id, ExperimentalFrame::id })
+			ADLSearchFrame::id, SystemLogFrame::id, StatsFrame::id, NotepadFrame::id, PluginBrowserFrame::id, ExperimentalFrame::id })
 		{
 			window->openFrame(QString::fromLatin1(id));
 		}

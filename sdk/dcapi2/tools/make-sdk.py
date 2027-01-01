@@ -47,6 +47,7 @@ FILES = [
     ("sdk/dcapi2/examples/hello/info.xml", "examples/hello/info.xml"),
     ("sdk/dcapi2/examples/hello/CMakeLists.txt", "examples/hello/CMakeLists.txt"),
     ("sdk/dcapi2/tools/dcext2-pack.py", "tools/dcext2-pack.py"),
+    ("sdk/dcapi2/tools/make-plugin-list.py", "tools/make-plugin-list.py"),
     ("schemas/dcext2.xsd", "schemas/dcext2.xsd"),
     ("docs/dcapi2-sdk.md", "README.md"),
     ("docs/dcapi2-guide.md", "docs/dcapi2-guide.md"),

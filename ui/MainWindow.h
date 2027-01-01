@@ -238,6 +238,8 @@ public:
 	void closeFrame(Frame* frame);
 	/** What a plugin says (DCAPI2 notify): a balloon of the notifications, with the tray's message or the status bar's. */
 	void pluginNotice(const QString& title, const QString& text);
+	/** A plugin was installed, removed, started or stopped. */
+	void pluginsChanged();
 
 	/** What asks before the program exits, when the settings say so. The real ones are dialogs; the self-test puts its own. The
 	password is null when the question was canceled. */

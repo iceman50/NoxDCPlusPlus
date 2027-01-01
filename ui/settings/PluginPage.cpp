@@ -14,6 +14,7 @@
 #include "Convert.h"
 #include "Icons.h"
 #include "MenuTitle.h"
+#include "SettingsDialog.h"
 #include "plugins/PluginUiQt.h"
 
 #include <dcpp/plugins/PluginManager.h>
@@ -118,6 +119,15 @@ details(nullptr)
 		disable->setObjectName(QStringLiteral("pluginDisable"));
 		connect(disable, &QPushButton::clicked, this, [this] { handleDisable(); });
 		buttons->addWidget(disable, 0, 3);
+
+		auto* browse = makeButton(tr("&Browse..."), "IDH_SETTINGS_PLUGINS_BROWSE", this);
+		browse->setObjectName(QStringLiteral("pluginBrowse"));
+		connect(browse, &QPushButton::clicked, this, [this] {
+			if(auto* dialog = qobject_cast<SettingsDialog*>(window())) {
+				dialog->closeAndOpenPluginBrowser();
+			}
+		});
+		buttons->addWidget(browse, 1, 0);
 
 		moveUp = makeButton(tr("Move &Up"), "IDH_SETTINGS_PLUGINS_MOVE_UP", this);
 		moveUp->setObjectName(QStringLiteral("pluginMoveUp"));

@@ -66,9 +66,6 @@ public:
 
 	/** Write the package's files into an empty folder (every path is checked first). Throws Exception. */
 	static void writeFiles(const PluginPackageInfo& info, const string& folder);
-
-	static string sha256Hex(const void* data, size_t size);
-	static string sha256FileHex(const string& path);
 };
 
 } // namespace dcpp

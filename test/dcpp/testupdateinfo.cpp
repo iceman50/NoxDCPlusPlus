@@ -8,49 +8,16 @@
  */
 
 #include "testbase.h"
+#include "signer.h"
 
 #include <dcpp/core/classes/Exception.h>
 #include <dcpp/core/update/UpdateInfo.h>
 
-#include <memory>
 #include <string>
-
-#include <openssl/evp.h>
 
 using namespace dcpp;
 
 namespace {
-
-std::string base64(const unsigned char* data, size_t size) {
-	std::string text((size + 2) / 3 * 4 + 1, '\0');
-	text.resize(static_cast<size_t>(EVP_EncodeBlock(reinterpret_cast<unsigned char*>(&text[0]), data, static_cast<int>(size))));
-	return text;
-}
-
-/** A key of the test, and what it signs. */
-class Signer {
-public:
-	Signer() : key(EVP_PKEY_Q_keygen(nullptr, nullptr, "ED25519"), EVP_PKEY_free) { }
-
-	std::string publicKey() const {
-		unsigned char raw[32];
-		size_t size = sizeof(raw);
-		EXPECT_EQ(EVP_PKEY_get_raw_public_key(key.get(), raw, &size), 1);
-		return base64(raw, size);
-	}
-
-	std::string sign(const std::string& text) const {
-		std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
-		unsigned char raw[64];
-		size_t size = sizeof(raw);
-		EXPECT_EQ(EVP_DigestSignInit(context.get(), nullptr, nullptr, nullptr, key.get()), 1);
-		EXPECT_EQ(EVP_DigestSign(context.get(), raw, &size, reinterpret_cast<const unsigned char*>(text.data()), text.size()), 1);
-		return text + "<!-- signature: " + base64(raw, size) + " -->\n";
-	}
-
-private:
-	std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key;
-};
 
 const std::string HASH(64, 'a');
 

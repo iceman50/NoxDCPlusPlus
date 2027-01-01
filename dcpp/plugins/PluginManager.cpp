@@ -26,6 +26,7 @@ stopping them. What happens while they run is in PluginDispatch.cpp and PluginHo
 #include <filesystem>
 #include <thread>
 
+#include <dcpp/core/crypto/Sha256.h>
 #include <dcpp/core/io/File.h>
 #include <dcpp/core/io/FsPath.h>
 #include <dcpp/core/io/xml/SimpleXML.h>
@@ -73,11 +74,6 @@ void logPlugins(const string& text, LogMessage::Severity severity = LogMessage::
 }
 
 string pluginsRoot() { return Util::getPath(Util::PATH_USER_LOCAL) + "Plugins2" PATH_SEPARATOR_STR; }
-
-/** The hash of a binary as the registry keeps it: 64 hexadecimal digits in lower case. */
-bool hashText(const string& text) {
-	return text.size() == 64 && std::all_of(text.begin(), text.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
-}
 
 /** The name of the folder of the files of a binary: the start of its hash, so that the same bytes land in the same place. */
 string packageFolderName(const string& sha256) { return sha256.substr(0, 24); }
@@ -303,7 +299,7 @@ bool PluginManager::loadRegistry() {
 			// What the user reads about a plugin has to be what the checks of the manifest let through; the folder is where the hash
 			// says it is.
 			const bool complete = !session->uuid.empty() && validPluginVersion(session->version) && plainFileName(binary) &&
-				hashText(session->sha256) && !session->name.empty() &&
+				Sha256::valid(session->sha256) && !session->name.empty() &&
 				validPluginLabel(session->name.data(), session->name.size()) && validPluginLabel(session->author.data(), session->author.size()) &&
 				validPluginLabel(session->description.data(), session->description.size(), true) &&
 				(session->website.empty() || validPluginWebsite(session->website)) &&
@@ -498,7 +494,7 @@ void PluginManager::startSession(dcapi2_session& session) {
 
 	// The binary must be what was approved when it was installed.
 	string hash;
-	try { hash = PluginPackage::sha256FileHex(session.path); }
+	try { hash = Sha256::ofFile(session.path); }
 	catch(const Exception& e) { fail("The plugin file cannot be read: " + e.getError()); }
 	if(hash != session.sha256) fail("The plugin file changed since it was installed; install it again");
 
@@ -782,7 +778,7 @@ PluginPackageInfo PluginManager::inspect(const string& packagePath) {
 void PluginManager::install(const PluginPackageInfo& info, uint64_t approved) {
 	if(shutdown) throw Exception("The plugin manager is ending");
 	Changing change(changing);
-	if(!info.contents || !validPluginUuid(info.uuid) || !hashText(info.sha256)) throw Exception("The package was not read");
+	if(!info.contents || !validPluginUuid(info.uuid) || !Sha256::valid(info.sha256)) throw Exception("The package was not read");
 	const auto granted = approved & info.requested;
 
 	auto* existing = find(info.uuid);
