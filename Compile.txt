@@ -172,7 +172,9 @@ Linux, both from the same sources and with the same script, build.py.
 
     c. Developing plugins
 
-        The plugin SDK (the DCAPI2 interface) is in sdk/dcapi2, and
-        sdk/dcapi2/tools/make-sdk.py puts together a folder with everything a plugin
-        author needs. See dcpp/plugins/dcapi2.h for the interface and the other files in
-        dcpp/plugins for the implementation.
+        DCAPI2, the plugin API, is a project of its own, with everything a plugin author
+        needs: <https://github.com/iceman50/Plugin-DCAPI2>. NoxDC++ has copies of the
+        files that it is built and tested with: dcpp/plugins/dcapi2.h,
+        schemas/dcext2.xsd, and the helpers and tools in sdk/dcapi2. Change them there;
+        scripts/update-dcapi2.py brings the copies up to date. What NoxDC++ does with
+        them is in the other files in dcpp/plugins.

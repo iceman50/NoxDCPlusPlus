@@ -101,9 +101,10 @@ class PluginList(unittest.TestCase):
 
     def test_the_official_one_needs_the_key(self):
         good = self.package("good.dcext2", ONE, "One")
-        done = self.run_tool("--official", "v9", good, NOX_PLUGINS_KEY=str(self.folder / "none.pem"))
+        done = self.run_tool("--official", "v9", good, DCAPI2_PLUGINS_KEY=str(self.folder / "none.pem"))
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("is not there", done.stdout)
+        self.assertIn("--key is needed", self.run_tool("--official", "v9", good, DCAPI2_PLUGINS_KEY="").stdout)
         try:
             tool().openssl()
         except SystemExit:

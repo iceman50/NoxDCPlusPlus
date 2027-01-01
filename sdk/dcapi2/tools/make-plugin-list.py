@@ -15,23 +15,23 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Makes plugins.xml: a list of plugins that the plugin browser of NoxDC++ shows, and installs from.
+"""Makes plugins.xml: a list of plugins that programs with DCAPI2 can show, and install from.
 
     python tools/make-plugin-list.py --download https://example.org/plugins/ --name "My plugins" PACKAGE...
 
 PACKAGE is a .dcext2 file, or a folder that has some. What the list says of a plugin comes from its package: the manifest, the size and the SHA-256.
 Put plugins.xml and the packages on a server that has https://, the packages where --download says (the names of the files are added to it), and give
-people the address of plugins.xml: they add it in File > Plugins > Browse. NoxDC++ tells them that it has not checked your list, and shows what a
-plugin asks to be allowed to do before it installs one. Make the list again whenever a package changes: one that is not the same byte by byte is
+people the address of plugins.xml: they add it in the plugin browser of their program. It tells them that nobody has checked your list, and shows what
+a plugin asks to be allowed to do before it installs one. Make the list again whenever a package changes: one that is not the same byte by byte is
 refused.
 
-The list of NoxDC++ itself is signed, with a key that only its author has:
+The list of the DCAPI2 plugins themselves is signed, with a key that only their author has:
 
-    python tools/make-plugin-list.py --official v1.00             of the packages in dist/, for the release with that tag
-    python tools/make-plugin-list.py --new-key                    the key that signs it: needed once, for all lists
+    python tools/make-plugin-list.py --official v1.00 --key FILE  of the packages in dist/, for the release with that tag
+    python tools/make-plugin-list.py --new-key --key FILE         the key that signs it: needed once, for all lists
 
-The key is in .noxdc-release/plugins-key.pem in the home folder, or where the environment variable NOX_PLUGINS_KEY says. It is not the one that signs
-the new versions of the program. Never put it into the sources or on a server, and keep a copy of it in a safe place."""
+Instead of --key the environment variable DCAPI2_PLUGINS_KEY can say where the key is. Never put it into the sources or on a server, and keep a copy of
+it in a safe place."""
 
 import argparse
 import base64
@@ -50,7 +50,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 REPOSITORY = "https://github.com/iceman50/Plugin-DCAPI2"
-# The public half of the key that signs the list of NoxDC++, which the program has too (PUBLIC_KEY in dcpp/plugins/PluginCatalog.cpp).
+# The public half of the key that signs the list of this repository. Programs that come with that list have it too.
 PUBLIC_KEY = "NTlEZGopWDlunbyl7UaDPJfIdcsdH80As40SoBCpz60="
 # What goes from the manifest into the list as it is, and whether it has to be there.
 FIELDS = (("UUID", True), ("Name", True), ("Version", True), ("ApiVersion", True), ("Author", False), ("Description", False), ("Website", False))
@@ -87,7 +87,7 @@ def new_key(key):
     made = run("genpkey", "-algorithm", "ed25519")
     with open(os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
         file.write(made)
-    print("The key is %s: keep a copy of it in a safe place.\nThe public half, for PUBLIC_KEY in this tool and in PluginCatalog.cpp of NoxDC++:\n%s" % (key, public_half(key)))
+    print("The key is %s: keep a copy of it in a safe place.\nThe public half, for PUBLIC_KEY in this tool and for the programs that come with the list:\n%s" % (key, public_half(key)))
 
 
 def sign(text, key):
@@ -160,12 +160,14 @@ def main():
     parser.add_argument("--name", help="what the list is called")
     parser.add_argument("--website", help="where a person reads about the plugins: https://...")
     parser.add_argument("-o", "--output", type=Path, help="the file to write (plugins.xml beside the first package)")
-    parser.add_argument("--official", metavar="TAG", help="the signed list of NoxDC++, for the release with this tag")
+    parser.add_argument("--official", metavar="TAG", help="the signed list of this repository, for the release with this tag")
     parser.add_argument("--new-key", action="store_true", help="make the key that signs that list")
-    parser.add_argument("--key", type=Path, default=Path(os.environ.get("NOX_PLUGINS_KEY") or Path.home() / ".noxdc-release" / "plugins-key.pem"), help="the file with the key")
+    parser.add_argument("--key", type=Path, default=os.environ.get("DCAPI2_PLUGINS_KEY") or None, help="the file with the key that signs")
     # (To try it with a key of one's own.)
     parser.add_argument("--any-key", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if (args.official or args.new_key) and not args.key:
+        parser.error("--key is needed: the file with the key that signs the list")
     if args.new_key:
         return new_key(args.key)
 
@@ -178,7 +180,7 @@ def main():
         if public_half(args.key) != PUBLIC_KEY and not args.any_key:
             sys.exit("%s is not the key that the programs know (PUBLIC_KEY in this tool)" % args.key)
         download = download or "%s/releases/download/%s/" % (REPOSITORY, args.official)
-        name = name or "NoxDC++ plugins"
+        name = name or "DCAPI2 plugins"
         website = website or REPOSITORY
         places = places or sorted((HERE.parent / "dist").glob("dcapi2-sdk-*/plugins"))[-1:]
     if not places:
