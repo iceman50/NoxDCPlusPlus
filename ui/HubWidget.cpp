@@ -81,6 +81,10 @@ HubWidget::HubWidget(const QString& url, QWidget* parent) : QWidget(parent) {
 	chat = new ChatView(this);
 	chat->setAccessibleName(tr("Chat"));
 	chat->setRoute([this] { return ChatView::Route { this->url(), QString() }; });
+	chat->offerPictures([this](const QString& nick) {
+		const auto* row = model->findByNick(nick);
+		return row ? row->cid : QString();
+	});
 	// A double click on the name of a user in the chat does what one on the list of users does.
 	chat->setNickHandler([this](const QString& nick) {
 		const auto* row = model->findByNick(nick);
@@ -1068,6 +1072,9 @@ void HubWidget::onRedirect(const QString& target, bool downgrade) {
 }
 
 void HubWidget::onAnchor(const QUrl& url) {
+	if(ChatView::isPictureOffer(url)) {
+		return;
+	}
 	if(url.scheme() == QLatin1String("redirect")) {
 		redirect(url.toString().mid(static_cast<qsizetype>(QStringLiteral("redirect:").size())));
 		return;

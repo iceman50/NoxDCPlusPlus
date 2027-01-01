@@ -7285,6 +7285,120 @@ void chatPicturesSection(const QString& folder, Report& report) {
 	report.check(QStringLiteral("chat pictures: nor in the one of the hub"), isLink(), view.toPlainText());
 	share->clearTempShares();
 
+	// Somebody else sends the link of one: it is offered below the message, and nothing is downloaded before the user wants it.
+	{
+		auto* queue = dcpp::QueueManager::getInstance();
+		auto* settings = dcpp::SettingsManager::getInstance();
+		const auto savedFolder = settings->get(dcpp::SettingsManager::DOWNLOAD_DIRECTORY);
+		const auto downloads = systemFolder(directory.filePath(QStringLiteral("downloads")));
+		settings->set(dcpp::SettingsManager::DOWNLOAD_DIRECTORY, ss(downloads));
+		ChatView chat;
+		chat.resize(600, 400);
+		chat.setRoute([&where] { return where; });
+		QStringList asked;
+		chat.offerPictures([&asked](const QString& nick) {
+			asked << nick;
+			return qs(std::string(38, 'D') + "A");
+		});
+		const auto say = [&chat](const std::string& text, ChatLine::Kind kind = ChatLine::Message) {
+			ChatLine line;
+			line.kind = kind;
+			line.nick = QStringLiteral("Emma");
+			line.text = qs(text);
+			chat.add(line);
+		};
+		// What can be clicked on below the messages, and what it says.
+		const auto offersIn = [&chat] {
+			QList<std::pair<QString, QUrl>> found;
+			for(auto block = chat.document()->begin(); block.isValid(); block = block.next()) {
+				for(auto i = block.begin(); !i.atEnd(); ++i) {
+					const auto format = i.fragment().charFormat();
+					if(ChatView::isPictureOffer(QUrl(format.anchorHref()))) {
+						found.append({ i.fragment().text(), QUrl(format.anchorHref()) });
+					}
+				}
+			}
+			return found;
+		};
+		const auto click = [&chat](const QUrl& link) {
+			Q_EMIT chat.anchorClicked(link);
+			waitFor([&chat] { return !chat.zoomPending(); }, 2000);
+		};
+		chat.show();
+		const auto other = std::string(38, 'E') + "A";
+		const auto link = "magnet:?xt=urn:tree:tiger:" + other + "&xl=12345&dn=the%20cat.gif";
+		say("look " + link + " at it, and once more " + link);
+		auto offers = offersIn();
+		report.check(QStringLiteral("offered pictures: a link to one has an offer below the message, once"), offers.size() == 1 && offers[0].first == QStringLiteral("Download and show the cat.gif (12.06 KiB)"),
+			chat.toPlainText());
+		report.check(QStringLiteral("offered pictures: nothing is downloaded before a click"), queue->getTargets(dcpp::TTHValue(other)).empty() && asked.isEmpty());
+		if(offers.size() == 1) {
+			click(offers[0].second);
+			const auto targets = queue->getTargets(dcpp::TTHValue(other));
+			report.check(QStringLiteral("offered pictures: a click downloads it to the download folder"), targets.size() == 1 && qs(targets.front()) == downloads + QStringLiteral("the cat.gif"),
+				targets.empty() ? QString() : qs(targets.front()));
+			report.check(QStringLiteral("offered pictures: the sender is asked for it"), asked == QStringList(QStringLiteral("Emma")), asked.join(QLatin1Char(' ')));
+			report.check(QStringLiteral("offered pictures: the chat says so, and doesn't offer it again"), offersIn().isEmpty() && chat.toPlainText().contains(QStringLiteral("Downloading the cat.gif...")), chat.toPlainText());
+			if(!targets.empty()) {
+				queue->remove(targets.front());
+			}
+			waitFor([&] { return !offersIn().isEmpty(); }, 3000);
+			report.check(QStringLiteral("offered pictures: it is offered again when it was taken out of the queue"), offersIn().size() == 1, chat.toPlainText());
+		}
+		// Names that say something else than what they are, and files that no chat would show.
+		chat.clearChat();
+		say("magnet:?xt=urn:tree:tiger:" + other + "&xl=12345&dn=movie.mkv");
+		say("magnet:?xt=urn:tree:tiger:" + other + "&xl=12345&dn=cat.gif.exe");
+		say("magnet:?xt=urn:tree:tiger:" + other + "&xl=99999999&dn=large.gif");
+		say("magnet:?xt=urn:tree:tiger:" + other + "&xl=0&dn=empty.gif");
+		say("magnet:?xt=urn:tree:tiger:" + other + "&dn=nosize.gif");
+		report.check(QStringLiteral("offered pictures: nothing else is offered"), offersIn().isEmpty(), chat.toPlainText());
+		say("nox-picture:" + other + " nox-picture://" + other);
+		for(const auto& made: offersIn()) {
+			Q_EMIT chat.anchorClicked(made.second);
+		}
+		Q_EMIT chat.anchorClicked(QUrl(QStringLiteral("nox-picture:") + qs(other)));
+		report.check(QStringLiteral("offered pictures: nor taken from a link that somebody made"), queue->getTargets(dcpp::TTHValue(other)).empty());
+		chat.clearChat();
+		say("magnet:?xt=urn:tree:tiger:" + other + "&xl=5&dn=..%2F..%2Fevil.gif");
+		offers = offersIn();
+		if(offers.size() == 1) {
+			click(offers[0].second);
+		}
+		const auto targets = queue->getTargets(dcpp::TTHValue(other));
+		report.check(QStringLiteral("offered pictures: a name can't lead out of the download folder"), targets.size() == 1 && qs(targets.front()) == downloads + QStringLiteral("evil.gif"), targets.empty() ? chat.toPlainText() : qs(targets.front()));
+		for(const auto& target: targets) {
+			queue->remove(target);
+		}
+		std::string many;
+		for(int i = 0; i < 20; ++i) {
+			many += " magnet:?xt=urn:tree:tiger:" + std::string(38, 'A') + static_cast<char>('A' + i) + "&xl=5&dn=a.gif";
+		}
+		chat.clearChat();
+		say(many);
+		report.check(QStringLiteral("offered pictures: a message has a few of them, not hundreds"), offersIn().size() == 5, QString::number(offersIn().size()));
+
+		// One whose file is here: below the message of a plain link when the user wants to see it, and in the text where the message has it there.
+		chat.clearChat();
+		const auto here = attach(path, dcpp::CID());
+		say("/me's own " + here, ChatLine::ThirdPerson);
+		offers = offersIn();
+		report.check(QStringLiteral("offered pictures: one that is here needs no download"), offers.size() == 1 && offers[0].first == QStringLiteral("Show a.png") && imagesIn(chat.document()).isEmpty(), chat.toPlainText());
+		if(offers.size() == 1) {
+			click(offers[0].second);
+			report.check(QStringLiteral("offered pictures: and is there after a click"), imagesIn(chat.document()).size() == 1 && offersIn().isEmpty() && queue->getTargets(dcpp::TTHValue(here.substr(here.find("tiger:") + 6, 39))).empty(),
+				chat.toPlainText());
+			say("again: " + here);
+			report.check(QStringLiteral("offered pictures: also below the next message with it"), imagesIn(chat.document()).size() == 2, chat.toPlainText());
+		}
+		chat.clearChat();
+		chat.addMarkup("<span id=\"message\"><span id=\"nick\">&lt;Emma&gt;</span> <span id=\"text\">" + dcpp::RichText::parse("![sea](" + here + ") ![cat](" + link + ")", 4096).html + "</span></span>");
+		report.check(QStringLiteral("offered pictures: what the message shows is not there twice"), imagesIn(chat.document()).size() == 1 && offersIn().size() == 1, chat.toPlainText());
+		chat.grab().save(QDir(folder).filePath(QStringLiteral("chat-offer.png")));
+		share->clearTempShares();
+		settings->set(dcpp::SettingsManager::DOWNLOAD_DIRECTORY, savedFolder);
+	}
+
 	// The file of a download, once it is there.
 	const auto target = systemPath(directory.filePath(QStringLiteral("downloaded.png")));
 	const auto tth = dcpp::TTHValue(uri.substr(uri.find("tiger:") + 6, 39));

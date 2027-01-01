@@ -205,7 +205,9 @@ public:
 		const auto name = trimmed(name_);
 		if(name == "rtfimage") {
 			const auto source = getAttrib(attribs, "src", 0);
-			startPicture(simple, options.media ? options.media(source) : QImage(), mediaName(source));
+			const auto image = options.media ? options.media(source) : QImage();
+			addMagnet(source, !image.isNull());
+			startPicture(simple, image, mediaName(source));
 			return;
 		}
 
@@ -273,6 +275,7 @@ public:
 		if(name == "a") {
 			const auto link = getAttrib(attribs, "href", 0);
 			if(!link.empty()) {
+				addMagnet(link, false);
 				applyConfiguredStyle(context, SettingsManager::LINK_FONT, SettingsManager::LINK_COLOR, SettingsManager::LINK_BG_COLOR);
 				if(options.links) {
 					context.format.setAnchor(true);
@@ -349,6 +352,9 @@ public:
 			return;
 		}
 		auto& context = contexts.back();
+		if(context.semanticId == "nick" && writer.isEmpty()) {
+			writer = nickIn(shown);
+		}
 		if(context.timestampIconPending) {
 			// A message that was sent earlier says when, with a check mark in front of the time.
 			context.timestampIconPending = false;
@@ -392,7 +398,63 @@ public:
 		}
 	}
 
+	/** After the last tag: what there is to see or to click on for the links to pictures in the message. */
+	void finish() {
+		if(!options.below || !options.links) {
+			return;
+		}
+		endTable();
+		for(const auto& magnet: magnets) {
+			if(magnet.shown) {
+				continue;
+			}
+			const auto line = options.below(magnet.uri, writer);
+			if(line.image.isNull() && line.text.isEmpty()) {
+				continue;
+			}
+			contexts.push_back(contexts.front());
+			cursor.insertText(QString(QChar::LineSeparator), contexts.back().format);
+			if(!line.link.isEmpty()) {
+				applyConfiguredStyle(contexts.back(), SettingsManager::LINK_FONT, SettingsManager::LINK_COLOR, SettingsManager::LINK_BG_COLOR);
+				contexts.back().format.setAnchor(true);
+				contexts.back().format.setAnchorHref(line.link);
+				if(fontOf(SettingsManager::LINK_FONT).empty()) {
+					contexts.back().format.setFontUnderline(true);
+				}
+			}
+			if(!line.image.isNull()) {
+				insertImage(line.image, mediaName(magnet.uri), 0, line.text);
+			} else {
+				cursor.insertText(line.text, contexts.back().format);
+			}
+			contexts.pop_back();
+		}
+	}
+
 private:
+	/** A message has one or two of them; one with hundreds is no message. */
+	static constexpr size_t maxMagnets = 5;
+	struct MagnetLink {
+		string uri;
+		/** Its picture is in the text. */
+		bool shown;
+	};
+
+	void addMagnet(const string& uri, bool shown) {
+		if(!options.below || uri.compare(0, 8, "magnet:?") != 0) {
+			return;
+		}
+		for(auto& magnet: magnets) {
+			if(magnet.uri == uri) {
+				magnet.shown |= shown;
+				return;
+			}
+		}
+		if(magnets.size() < maxMagnets) {
+			magnets.push_back({ uri, shown });
+		}
+	}
+
 	struct Context {
 		QTextCharFormat format;
 		QString link;
@@ -422,6 +484,10 @@ private:
 	/** How large emoji are, in percent of the text. */
 	int emojiSize;
 	std::vector<Context> contexts;
+	/** The magnet links in the message, each one once. */
+	std::vector<MagnetLink> magnets;
+	/** Who wrote the message. */
+	QString writer;
 	unsigned suppressDepth = 0;
 	std::vector<Picture> pictures;
 
@@ -650,6 +716,14 @@ QColor readable(const QColor& color, const QColor& ground) {
 	return color;
 }
 
+QString nickIn(const QString& shown) {
+	const auto name = shown.trimmed();
+	if(name.size() > 2 && name.startsWith(QLatin1Char('<')) && name.endsWith(QLatin1Char('>'))) {
+		return name.mid(1, name.size() - 2);
+	}
+	return name.startsWith(QLatin1String("* ")) ? name.mid(2).trimmed() : name;
+}
+
 QString mediaName(const std::string& uri) {
 	return QStringLiteral("nox-media:") + qs(uri);
 }
@@ -669,6 +743,7 @@ void insertMarkup(QTextCursor& cursor, const std::string& markup, const MarkupOp
 	Parser parser(cursor, options, std::move(tableRows));
 	try {
 		SimpleXMLReader(&parser).parse(markup);
+		parser.finish();
 	} catch(const SimpleXMLException& e) {
 		cursor.insertText(qs(e.getError()));
 	}

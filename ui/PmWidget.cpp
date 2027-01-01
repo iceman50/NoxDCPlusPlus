@@ -57,6 +57,7 @@ PmWidget::PmWidget(const QString& cid, const QString& hub, const QString& nick, 
 	chat = new ChatView(this);
 	chat->setAccessibleName(tr("Chat"));
 	chat->setRoute([this] { return ChatView::Route { hubUrl, userCid }; });
+	chat->offerPictures([this](const QString&) { return userCid; });
 	// A double click on the name of the other user: their file list, as the setting says (the other choices of it are
 	// about a hub, where the user is among others).
 	chat->setNickHandler([this](const QString&) {
@@ -129,7 +130,11 @@ PmWidget::PmWidget(const QString& cid, const QString& hub, const QString& nick, 
 	connect(typingTimer, &QTimer::timeout, this, [this] { updateTyping(false); });
 	connect(input, &ChatInput::textEdited, this, [this] { updateTyping(); });
 	input->installEventFilter(this);
-	connect(chat, &QTextBrowser::anchorClicked, this, &PmWidget::linkActivated);
+	connect(chat, &QTextBrowser::anchorClicked, this, [this](const QUrl& url) {
+		if(!ChatView::isPictureOffer(url)) {
+			Q_EMIT linkActivated(url);
+		}
+	});
 	connect(rtfButton, &QPushButton::clicked, this, &PmWidget::openRichEditor);
 
 	// Who is online, and where, changes without a signal that reaches here: look now and then.

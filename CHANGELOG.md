@@ -27,6 +27,7 @@ changed from June to December 2026. This file lists the major features; the hist
 - Rich text (RTF0): Markdown with tables, links and pictures, an editor and a live preview.
 - Emoji in color and in the size you choose, and animated GIF pictures that move while they are in view.
 - Files dropped into a chat are shared with that hub or user only, for as long as you choose.
+- Pictures that others link to can be downloaded and shown in the chat with one click.
 - Direct encrypted private messages (CCPM) on ADC and NMDC hubs, with typing and seen notices, automatic reconnects and an outbox for users who are offline.
 - Private messages that reach only their recipient (DMSG).
 - Bulletin boards (BBS0): posts and replies that stay on the hub, with a window to read, write and subscribe.

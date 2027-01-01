@@ -15,6 +15,7 @@
 #include "ChatPictures.h"
 #include "Convert.h"
 #include "LinkActions.h"
+#include "PictureDownloads.h"
 #include "settings/Dialogs.h"
 #include "settings/Icons.h"
 #include "theme/Appearance.h"
@@ -52,7 +53,11 @@
 #include <dcpp/message/ChatMessage.h>
 #include <dcpp/plugins/PluginManager.h>
 #include <dcpp/message/Tagger.h>
+#include <dcpp/hub/ClientManager.h>
+#include <dcpp/message/RichText.h>
 #include <dcpp/settings/SettingsManager.h>
+#include <dcpp/user/HintedUser.h>
+#include <dcpp/user/User.h>
 #include <dcpp/util/Util.h>
 
 namespace nox {
@@ -261,15 +266,107 @@ MarkupOptions ChatView::markupOptions() {
 		return emoticonImage(name, size, dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::EMOTICON_BIT_DEPTH));
 	};
 	// A picture whose file is on this computer is in the line itself; others are links.
-	options.media = [this](const std::string& uri) {
-		const auto where = route ? route() : Route();
-		const auto picture = chatPicture(uri, ss(where.hub), where.cid.isEmpty() ? dcpp::CID() : dcpp::CID(ss(where.cid)));
-		if(!picture.animation.isEmpty()) {
-			animate(mediaName(uri), picture.animation, picture.image.size());
-		}
-		return picture.image;
-	};
+	options.media = [this](const std::string& uri) { return pictureOf(uri); };
+	if(userFinder) {
+		options.below = [this](const std::string& uri, const QString& nick) { return pictureLine(uri, nick); };
+	}
 	return options;
+}
+
+/** The links of the offers start with it. */
+static const QLatin1String pictureScheme("nox-picture:");
+
+static size_t maxLinkLength() {
+	return static_cast<size_t>(std::max(1, dcpp::SettingsManager::getInstance()->get(dcpp::SettingsManager::CHAT_LINK_MAX_LENGTH)));
+}
+
+void ChatView::offerPictures(std::function<QString (const QString&)> findUser) {
+	userFinder = std::move(findUser);
+	auto* downloads = PictureDownloads::instance();
+	if(!downloads) {
+		return;
+	}
+	connect(downloads, &PictureDownloads::changed, this, [this](const QString& tth) {
+		if(offers.contains(tth)) {
+			redrawSoon();
+		}
+	});
+	// (Only an offer that is in this chat: a message can have any text in its links.)
+	connect(this, &QTextBrowser::anchorClicked, this, [this](const QUrl& link) {
+		if(isPictureOffer(link) && offers.contains(link.path())) {
+			openPicture(link.path());
+		}
+	});
+}
+
+bool ChatView::isPictureOffer(const QUrl& link) {
+	return link.scheme() + QLatin1Char(':') == pictureScheme;
+}
+
+PictureLine ChatView::pictureLine(const std::string& uri, const QString& nick) {
+	const auto* downloads = PictureDownloads::instance();
+	dcpp::RichText::Attachment attachment;
+	if(!downloads || !dcpp::RichText::parseMagnetUri(uri, maxLinkLength(), attachment) || !PictureDownloads::canShow(attachment)) {
+		return PictureLine();
+	}
+	const auto key = qs(attachment.tth);
+	auto& known = offers[key];
+	known.uri = uri;
+	if(auto& nicks = known.nicks; !nick.isEmpty() && !nicks.contains(nick) && nicks.size() < 10) {
+		nicks << nick;
+	}
+	const auto name = PictureDownloads::nameOf(attachment);
+	const auto state = downloads->state(attachment.tth);
+	if(state == PictureDownloads::State::Loading) {
+		return { QImage(), tr("Downloading %1...").arg(name), QString() };
+	}
+	if(state == PictureDownloads::State::Here) {
+		if(const auto image = pictureOf(uri); !image.isNull()) {
+			return { image, name, qs(uri) };
+		}
+		if(!downloads->file(attachment.tth).isEmpty()) {
+			return { QImage(), tr("%1 is not a picture that can be shown here").arg(name), QString() };
+		}
+	}
+	const auto offer = pictureOf(uri).isNull() ? tr("Download and show %1 (%2)").arg(name, qs(dcpp::Util::formatBytes(attachment.size))) : tr("Show %1").arg(name);
+	return { QImage(), offer, pictureScheme + key };
+}
+
+void ChatView::openPicture(const QString& tth) {
+	auto* downloads = PictureDownloads::instance();
+	const auto offer = offers.value(tth);
+	dcpp::RichText::Attachment attachment;
+	if(!downloads || !dcpp::RichText::parseMagnetUri(offer.uri, maxLinkLength(), attachment)) {
+		return;
+	}
+	if(!pictureOf(offer.uri).isNull()) {
+		downloads->show(attachment.tth);
+		return;
+	}
+	const auto where = route ? route() : Route();
+	dcpp::HintedUser from;
+	for(const auto& nick: offer.nicks) {
+		const auto cid = userFinder(nick);
+		const auto user = cid.isEmpty() ? dcpp::UserPtr() : dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(cid)));
+		if(user && user != dcpp::ClientManager::getInstance()->getMe()) {
+			from = dcpp::HintedUser(user, ss(where.hub));
+			break;
+		}
+	}
+	try {
+		downloads->fetch(attachment, from, ss(where.hub));
+	} catch(const dcpp::Exception& e) {
+		addNote(ChatLine::Error, tr("%1 can't be downloaded: %2").arg(PictureDownloads::nameOf(attachment), qs(e.getError())));
+	}
+}
+
+QImage ChatView::pictureOf(const std::string& uri) {
+	const auto where = route ? route() : Route();
+	const auto picture = chatPicture(uri, ss(where.hub), where.cid.isEmpty() ? dcpp::CID() : dcpp::CID(ss(where.cid)));
+	if(!picture.animation.isEmpty()) {
+		animate(mediaName(uri), picture.animation, picture.image.size());
+	}
+	return picture.image;
 }
 
 void ChatView::animate(const QString& name, const QString& path, const QSize& size) {
@@ -426,6 +523,7 @@ void ChatView::redraw() {
 	clear();
 	document()->clear();
 	stopAnimations();
+	offers.clear();
 	{
 		// (In one piece, so that the chat is laid out once for all of it.)
 		QTextCursor all(document());
@@ -457,6 +555,7 @@ void ChatView::clearChat() {
 	total = Extent();
 	clear();
 	stopAnimations();
+	offers.clear();
 }
 
 QMimeData* ChatView::createMimeDataFromSelection() const {
@@ -530,7 +629,7 @@ QMenu* ChatView::createMenu(const QPoint& at) {
 
 void ChatView::addLinkMenu(QMenu* menu) {
 	const auto link = anchorAt(menuPoint);
-	if(link.isEmpty()) {
+	if(link.isEmpty() || isPictureOffer(QUrl(link))) {
 		return;
 	}
 	menu->addSeparator();
@@ -581,14 +680,7 @@ QString ChatView::nickAt(const QPoint& point) const {
 	if(!found) {
 		return QString();
 	}
-	name = name.trimmed();
-	if(name.size() > 2 && name.startsWith(QLatin1Char('<')) && name.endsWith(QLatin1Char('>'))) {
-		return name.mid(1, name.size() - 2);
-	}
-	if(name.startsWith(QLatin1String("* "))) {
-		return name.mid(2).trimmed();
-	}
-	return name;
+	return nickIn(name);
 }
 
 void ChatView::mouseDoubleClickEvent(QMouseEvent* event) {

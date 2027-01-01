@@ -100,10 +100,10 @@ public:
 		std::filesystem::remove_all(configPath);
 	}
 
-	void addMagnet(const string& hubUrl) {
+	void addMagnet(const string& hubUrl, const HintedUser& from = HintedUser()) {
 		uint8_t data[TTHValue::BYTES] = { 42 };
 		root = TTHValue(data);
-		QueueManager::getInstance()->addMagnet(configPath + "magnet.bin", 4096, root, hubUrl);
+		QueueManager::getInstance()->addMagnet(configPath + "magnet.bin", 4096, root, hubUrl, from);
 	}
 
 	StringList searched() const { return { root.toBase32() }; }
@@ -127,6 +127,21 @@ TEST_F(MagnetSearchTest, a_magnet_from_no_hub_is_searched_for_in_every_hub)
 	addMagnet(Util::emptyString);
 	EXPECT_EQ(searched(), hubs[0]->searches);
 	EXPECT_EQ(searched(), hubs[1]->searches);
+}
+
+// What a user shares with us alone answers no search: only that user can be asked for it.
+TEST_F(MagnetSearchTest, a_magnet_from_a_user_has_that_user_as_its_first_source)
+{
+	const auto user = ClientManager::getInstance()->getUser(CID::generate());
+	addMagnet("dchub://two.example", HintedUser(user, "dchub://two.example"));
+	EXPECT_EQ(searched(), hubs[1]->searches);
+	bool found = false;
+	QueueManager::getInstance()->lockedOperation([&](const QueueItem::StringMap& queue) {
+		for(const auto& entry: queue) {
+			found = found || (entry.second->getTTH() == root && entry.second->isSource(user));
+		}
+	});
+	EXPECT_TRUE(found);
 }
 
 TEST_F(MagnetSearchTest, a_magnet_from_a_hub_that_is_gone_is_queued_but_not_searched_for_elsewhere)

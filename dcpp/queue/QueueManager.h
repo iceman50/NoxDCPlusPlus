@@ -95,8 +95,9 @@ public:
 	void add(const string& aTarget, int64_t aSize, const TTHValue& root, const HintedUser& aUser,
 		int aFlags = 0, bool addBad = true);
 	/** Queue known magnet metadata without inventing a source user. The search for its first
-	sources goes to the hub at hubUrl, or to every hub when that is empty. */
-	void addMagnet(const string& target, int64_t size, const TTHValue& root, const string& hubUrl = Util::emptyString);
+	sources goes to the hub at hubUrl, or to every hub when that is empty.
+	@param from Who sent the link, when that is known: the first one to ask. What was shared with us alone can't be found by a search. */
+	void addMagnet(const string& target, int64_t size, const TTHValue& root, const string& hubUrl = Util::emptyString, const HintedUser& from = HintedUser());
 
 	/** Add a user's filelist to the queue. */
 	void addList(const HintedUser& HintedUser, int aFlags, const string& aInitialDir = Util::emptyString);

@@ -26,6 +26,7 @@
 #include "MenuTitle.h"
 #include "Notifications.h"
 #include "Paths.h"
+#include "PictureDownloads.h"
 #include "PlainText.h"
 #include "Platform.h"
 #include "SessionEnd.h"
@@ -227,6 +228,7 @@ MainWindow::MainWindow(CoreHost* core, QWidget* parent) : QMainWindow(parent), c
 	connect(lockWidget, &LockPanel::submitted, this, &MainWindow::tryUnlock);
 	setCentralWidget(centralStack);
 
+	pictureDownloads = std::make_unique<PictureDownloads>();
 	chats = std::make_unique<PrivateChats>();
 	connect(chats.get(), &PrivateChats::direct, this, &MainWindow::onDirectMessage);
 	connect(chats.get(), &PrivateChats::directFailed, this, [this](const QString& cid, const QString& token, const QString& reason) {
@@ -673,7 +675,8 @@ PmWidget* MainWindow::openPrivate(const QString& cid, const QString& hub, const 
 	auto* chat = new PmWidget(cid, hub, nick, tabs);
 	connect(chat, &PmWidget::changed, this, [this, chat] { updateTab(chat); });
 	connect(chat, &PmWidget::activity, this, [this, chat] { markTab(chat, dcpp::SettingsManager::BOLD_PM); });
-	connect(chat, &PmWidget::linkActivated, this, &MainWindow::onLink);
+	// (What the other user shares with this one alone can only be had from that user, not by a search.)
+	connect(chat, &PmWidget::linkActivated, this, [this, chat](const QUrl& url) { openLink(url, QString(), chat->cid(), chat->hub()); });
 	connect(chat, &PmWidget::searchRequested, this, &MainWindow::openSearch);
 	// Locked once the chat has finished with the command, so it can't take the focus back.
 	connect(chat, &PmWidget::lockRequested, this, [this] { QTimer::singleShot(0, this, [this] { lock(); }); });
@@ -1374,7 +1377,7 @@ Frame* MainWindow::openFrame(const QString& id) {
 	return frame;
 }
 
-void MainWindow::openMagnet(const QString& link, const QString& hub) {
+void MainWindow::openMagnet(const QString& link, const QString& hub, const QString& sender, const QString& senderHub) {
 	auto* settings = dcpp::SettingsManager::getInstance();
 	dcpp::Magnet::Metadata metadata;
 	if(!dcpp::Magnet::parseUri(ss(link), metadata)) {
@@ -1393,6 +1396,8 @@ void MainWindow::openMagnet(const QString& link, const QString& hub) {
 		|| (stored == dcpp::SettingsManager::MAGNET_AUTO_DOWNLOAD && !metadata.canDownload());
 	auto action = stored == dcpp::SettingsManager::MAGNET_AUTO_DOWNLOAD ? MagnetDialog::Action::Download : MagnetDialog::Action::Search;
 	bool remember = false;
+	const auto user = sender.isEmpty() ? dcpp::UserPtr() : dcpp::ClientManager::getInstance()->findUser(dcpp::CID(ss(sender)));
+	const auto from = user && user != dcpp::ClientManager::getInstance()->getMe() ? dcpp::HintedUser(user, ss(senderHub)) : dcpp::HintedUser();
 	for(;;) {
 		if(ask) {
 			MagnetDialog dialog(this, metadata, target, !hub.isEmpty());
@@ -1405,7 +1410,7 @@ void MainWindow::openMagnet(const QString& link, const QString& hub) {
 		}
 		try {
 			if(action == MagnetDialog::Action::Download) {
-				dcpp::QueueManager::getInstance()->addMagnet(ss(target), metadata.size, dcpp::TTHValue(metadata.hash), ss(hub));
+				dcpp::QueueManager::getInstance()->addMagnet(ss(target), metadata.size, dcpp::TTHValue(metadata.hash), ss(hub), from);
 			} else if(action == MagnetDialog::Action::Search) {
 				if(!metadata.hash.empty()) {
 					openSearchFor(qs(metadata.hash), hub, dcpp::SearchManager::TYPE_TTH);
@@ -1432,13 +1437,13 @@ void MainWindow::onLink(const QUrl& url) {
 	openLink(url, QString());
 }
 
-void MainWindow::openLink(const QUrl& url, const QString& hub) {
+void MainWindow::openLink(const QUrl& url, const QString& hub, const QString& sender, const QString& senderHub) {
 	const auto scheme = url.scheme().toLower();
 	if(scheme == QLatin1String("adc") || scheme == QLatin1String("adcs") || scheme == QLatin1String("dchub")
 		|| scheme == QLatin1String("nmdcs") || scheme == QLatin1String("dchubs")) {
 		openHub(url.toString());
 	} else if(scheme == QLatin1String("magnet")) {
-		openMagnet(url.toString(QUrl::FullyEncoded), hub);
+		openMagnet(url.toString(QUrl::FullyEncoded), hub, sender, senderHub);
 	} else {
 		// A web page, a mail address, the scheme of another program: opened as the whitelist of the settings says, or after a question.
 		openExternal(this, url);

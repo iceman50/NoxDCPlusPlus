@@ -20,6 +20,7 @@
 
 #include "AnimatedPicture.h"
 #include "Convert.h"
+#include "PictureDownloads.h"
 #include "theme/EmoticonImages.h"
 
 #include <algorithm>
@@ -63,6 +64,12 @@ dcpp::StringList placesOf(const dcpp::RichText::Attachment& attachment, const st
 	}
 	for(const auto& target: dcpp::QueueManager::getInstance()->getTargets(root)) {
 		add(target);
+	}
+	// One that the user asked for in a chat, also when the finished downloads were cleared since.
+	if(const auto* downloads = PictureDownloads::instance()) {
+		if(const auto file = downloads->file(attachment.tth); !file.isEmpty()) {
+			add(ss(file));
+		}
 	}
 	auto* finished = dcpp::FinishedManager::getInstance();
 	const auto lock = finished->lock();

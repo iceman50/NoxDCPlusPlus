@@ -143,6 +143,8 @@ int main(int argc, char** argv) {
 	const QCommandLineOption smokeListTo(QStringLiteral("smoke-list-to"), QString(), QStringLiteral("folder"));
 	const QCommandLineOption smokeListSize(QStringLiteral("smoke-list-size"), QString(), QStringLiteral("bytes"), QStringLiteral("-1"));
 	const QCommandLineOption smokeRtf(QStringLiteral("smoke-rtf"), QString(), QStringLiteral("text"));
+	const QCommandLineOption smokeDrop(QStringLiteral("smoke-drop"), QString(), QStringLiteral("file"));
+	const QCommandLineOption smokePicture(QStringLiteral("smoke-picture"), QString(), QStringLiteral("where"));
 	const QCommandLineOption smokeShot(QStringLiteral("smoke-shot"), QString(), QStringLiteral("file"));
 	const QCommandLineOption smokeShotExtra(QStringLiteral("smoke-shot-extra"), QString(), QStringLiteral("prefix"));
 	const QCommandLineOption smokeReport(QStringLiteral("smoke-report"), QString(), QStringLiteral("file"));
@@ -157,7 +159,7 @@ int main(int argc, char** argv) {
 	const QCommandLineOption smokePlugin(QStringLiteral("smoke-plugin"), QString(), QStringLiteral("package"));
 	const QCommandLineOption smokeImportAuto(QStringLiteral("smoke-import-auto"));
 	const QCommandLineOption smokeCrash(QStringLiteral("smoke-crash"), QString(), QStringLiteral("kind"));
-	for(const auto* option: { &smokeCrash, &smokeImportAuto, &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeFramesPart, &smokeGeoUrl, &smokePlugin, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeRtf, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
+	for(const auto* option: { &smokeCrash, &smokeImportAuto, &smokeHub, &smokeSettings, &smokeFrames, &smokeHubList, &smokeFramesHub, &smokeFramesPart, &smokeGeoUrl, &smokePlugin, &smokeWindows, &smokeSay, &smokePm, &smokePeer, &smokeMenu, &smokeDirect, &smokeExpect, &smokeReply, &smokeType, &smokeLinger, &smokeUsers, &smokeList, &smokeListBrowse, &smokeListPick, &smokeListGet, &smokeListTo, &smokeListSize, &smokeRtf, &smokeDrop, &smokePicture, &smokeShot, &smokeShotExtra, &smokeReport, &smokeTimeout }) {
 		parser.addOption(*option);
 	}
 	parser.process(QStringList(QApplication::applicationFilePath()) + nox::platform::arguments());
@@ -374,6 +376,8 @@ int main(int argc, char** argv) {
 		options.listTo = parser.value(smokeListTo);
 		options.listSize = parser.value(smokeListSize).toLongLong();
 		options.rtf = parser.value(smokeRtf);
+		options.drop = parser.value(smokeDrop);
+		options.picture = parser.value(smokePicture);
 		options.lingerSeconds = parser.value(smokeLinger).toInt();
 		options.minUsers = parser.value(smokeUsers).toInt();
 		options.shotPath = parser.value(smokeShot);

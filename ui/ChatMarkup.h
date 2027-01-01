@@ -42,6 +42,14 @@ namespace nox {
 name with its <> or its star), so that a double click on it can find the user. */
 constexpr int nickFormatProperty = QTextFormat::UserProperty + 1;
 
+/** What is below a message for the magnet link of a picture that the message itself doesn't show: the picture, or a text. */
+struct PictureLine {
+	QImage image;
+	QString text;
+	/** What a click on it asks for; empty for what can't be clicked on. */
+	QString link;
+};
+
 struct MarkupOptions {
 	/** What text looks like where nothing says otherwise: the view's font, the color of its text and of its ground. */
 	QFont font;
@@ -54,12 +62,18 @@ struct MarkupOptions {
 	std::function<QImage (const std::string& name, int size)> icon;
 	/** What a magnet link of a picture shows in the line, when the file is at hand; null leaves the link as text. */
 	std::function<QImage (const std::string& uri)> media;
+	/** Asked at the end of a message for each magnet link in it whose picture is not in its text, with the name of the user who wrote it (empty for
+	 * the user of this program). Nothing in the answer: there is nothing below the message. */
+	std::function<PictureLine (const std::string& uri, const QString& nick)> below;
 	/** Whether the links can be clicked (CLICKABLE_CHAT_LINKS). */
 	bool links = true;
 	/** How large the text is drawn compared with the fonts it asks for, in percent; the emoticons and icons in a line go
 	 * with it. 100 draws what the settings say. */
 	int zoom = 100;
 };
+
+/** The name of the user in what a message shows of it: without its <> or its star. */
+QString nickIn(const QString& shown);
 
 /** The name that the picture of a magnet link has in the document. */
 QString mediaName(const std::string& uri);

@@ -13,7 +13,9 @@
 #include "HubWidget.h"
 #include "Language.h"
 #include "MainWindow.h"
+#include "ChatDrops.h"
 #include "ChatInput.h"
+#include "ChatView.h"
 #include "PmWidget.h"
 #include "StatusRow.h"
 #include "RichTextEditorDialog.h"
@@ -41,7 +43,10 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QTextBlock>
+#include <QTextDocument>
 #include <QTreeView>
+#include <QUrl>
 
 namespace nox {
 
@@ -175,6 +180,12 @@ void Smoke::poll() {
 		if(!options.listNick.isEmpty() && !pollList()) {
 			return;
 		}
+		if(!options.drop.isEmpty() && !pollDrop(chat)) {
+			return;
+		}
+		if(!options.picture.isEmpty() && !pollPicture(chat)) {
+			return;
+		}
 		step = 7;
 		lingerFrom = clock.elapsed();
 	}
@@ -211,6 +222,70 @@ bool Smoke::pollRtf(PmWidget* chat) {
 	// What the editor sent comes back through the hub, as the chat shows it (the Markdown is made into the formatting).
 	const auto& shown = inChat ? chat->chatText() : hub->chatText();
 	return shown.contains(QStringLiteral("rtfbold"));
+}
+
+bool Smoke::pollDrop(PmWidget* chat) {
+	const bool inChat = !options.peer.isEmpty();
+	if(inChat && !chat) {
+		return false;
+	}
+	ChatInput* input = inChat ? chat->inputBox() : hub->inputBox();
+	if(dropStage == 0) {
+		if((inChat ? chat->chatDrops() : hub->chatDrops())->dropFiles({ options.drop })) {
+			dropStage = 1;
+		}
+		return false;
+	}
+	if(dropStage == 1) {
+		// The link is in the box once the share has the hash of the file.
+		const auto text = input->text();
+		if(!text.contains(QStringLiteral("magnet:?"))) {
+			return false;
+		}
+		dropStage = 2;
+		pictureReport[QStringLiteral("sent")] = text;
+		input->clear();
+		if(inChat) {
+			chat->submit(text);
+		} else {
+			hub->submit(text);
+		}
+	}
+	return true;
+}
+
+bool Smoke::pollPicture(PmWidget* chat) {
+	const bool inChat = options.picture == QStringLiteral("private");
+	if(inChat && !chat) {
+		return false;
+	}
+	// A chat that is not in front draws what is new when it gets there.
+	if(inChat && !chat->isVisible()) {
+		window->showPage(chat);
+	}
+	auto* view = inChat ? chat->chatView() : hub->chatView();
+	QString image;
+	for(auto block = view->document()->begin(); block.isValid(); block = block.next()) {
+		for(auto i = block.begin(); !i.atEnd(); ++i) {
+			const auto format = i.fragment().charFormat();
+			if(format.isImageFormat() && format.toImageFormat().name().startsWith(QStringLiteral("nox-media:"))) {
+				image = format.toImageFormat().name();
+			} else if(!pictureAsked && ChatView::isPictureOffer(QUrl(format.anchorHref()))) {
+				pictureAsked = true;
+				pictureReport[QStringLiteral("offer")] = i.fragment().text();
+				pictureReport[QStringLiteral("before")] = QJsonArray::fromStringList(view->toPlainText().split(QLatin1Char('\n')));
+				Q_EMIT view->anchorClicked(QUrl(format.anchorHref()));
+				return false;
+			}
+		}
+	}
+	if(image.isEmpty()) {
+		return false;
+	}
+	const auto size = view->document()->resource(QTextDocument::ImageResource, QUrl(image)).value<QImage>().size();
+	pictureReport[QStringLiteral("size")] = QStringLiteral("%1x%2").arg(size.width()).arg(size.height());
+	pictureReport[QStringLiteral("after")] = QJsonArray::fromStringList(view->toPlainText().split(QLatin1Char('\n')));
+	return true;
 }
 
 void Smoke::driveRichEditor() {
@@ -460,6 +535,7 @@ void Smoke::finish(bool ok, const QString& why) {
 		report[QStringLiteral("hubsText")] = window->hubsText();
 		report[QStringLiteral("menu")] = menuReport;
 		report[QStringLiteral("rtf")] = rtfReport;
+		report[QStringLiteral("picture")] = pictureReport;
 		report[QStringLiteral("fileList")] = listReport;
 		report[QStringLiteral("log")] = QJsonArray::fromStringList(window->logText().split(QLatin1Char('\n')));
 

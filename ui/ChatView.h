@@ -21,6 +21,7 @@
 
 #include <QHash>
 #include <QImage>
+#include <QStringList>
 #include <QTextBrowser>
 
 class QMenu;
@@ -30,6 +31,7 @@ namespace nox {
 
 class AnimatedPicture;
 struct MarkupOptions;
+struct PictureLine;
 
 class ChatView : public QTextBrowser {
 	Q_OBJECT
@@ -43,6 +45,9 @@ public:
 	};
 	/** Asked for each line that is drawn: a chat can go on in another hub. */
 	void setRoute(std::function<Route ()> where) { route = std::move(where); }
+	/** Offers to download the pictures that others send a magnet link of, below their messages, and shows those there that the user asked for.
+	 * @param findUser The CID of the user with a name in this chat, or an empty text. */
+	void offerPictures(std::function<QString (const QString& nick)> findUser);
 
 	void add(const ChatLine& line);
 	/** A line in the markup the core makes for messages (its vocabulary is in ChatMarkup.h), as it is, in the styles of the settings. */
@@ -58,6 +63,8 @@ public:
 	void setMaxLines(int lines);
 	/** The text as HTML, with the addresses that the program can open made into links (and line breaks made `<br>`). */
 	static QString linked(const QString& text);
+	/** Whether a link that was clicked is the offer of a picture, which the chat sees to by itself. */
+	static bool isPictureOffer(const QUrl& link);
 
 	/** Looks for a text upward from the end of the chat, and selects what it finds; the same text again finds the one above that,
 	and after the first one the last again. The chat gets the focus. False when the text is nowhere in the chat (textNotFound()). */
@@ -121,6 +128,12 @@ private:
 	MarkupOptions markupOptions();
 	/** Lets the picture with this name in the document move, as the file of it says. */
 	void animate(const QString& name, const QString& path, const QSize& size);
+	/** What a message has below it for a link to a picture. */
+	PictureLine pictureLine(const std::string& uri, const QString& nick);
+	/** The user clicked on the offer for a picture. */
+	void openPicture(const QString& tth);
+	/** The picture of a link whose file is on this computer; one that moves does so from now on. */
+	QImage pictureOf(const std::string& uri);
 	void stopAnimations();
 	/** The paragraphs that are in a part of the view, from the top to the bottom. */
 	void forBlocksIn(const QRect& part, const std::function<void (const QTextBlock& block, const QRect& place)>& what) const;
@@ -154,6 +167,14 @@ private:
 	/** With more looks of text than this in its document, the chat is drawn anew. */
 	qsizetype formatLimit;
 	std::function<Route ()> route;
+	std::function<QString (const QString&)> userFinder;
+	/** A link to a picture that has something below its message, and the names of those who wrote it. */
+	struct Offer {
+		std::string uri;
+		QStringList nicks;
+	};
+	/** By the TTH of the picture. */
+	QHash<QString, Offer> offers;
 	QPoint menuPoint;
 	std::function<void (QMenu*)> menuFiller;
 	std::function<QMenu* (const QPoint&)> menuBuilder;

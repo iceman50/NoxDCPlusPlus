@@ -47,6 +47,11 @@ struct SmokeOptions {
 	/** The RTF... button, in the chat of the hub (or in the private chat with `peer`): once the button is there, a draft is
 	typed in the box, the editor is opened with it, `rtf` is put in as the text and sent, and the step waits until the chat shows it. */
 	QString rtf;
+	/** A file to drop on the chat of the hub (or on the private chat with `peer`), and to send. */
+	QString drop;
+	/** Where somebody else sends a picture, "hub" or "private": the offer below the message is clicked on, and the step waits until the chat shows the
+	picture. */
+	QString picture;
 	QString shotPath;
 	/** With the private chat and the user menu shown, as two more pictures: <prefix>-pm.png and <prefix>-menu.png. */
 	QString extraShotPrefix;
@@ -73,6 +78,9 @@ private:
 	bool pollList();
 	/** The step of the RTF... button; true when it is done. */
 	bool pollRtf(PmWidget* chat);
+	/** The steps of a file that is dropped, and of a picture of somebody else; true when they are done. */
+	bool pollDrop(PmWidget* chat);
+	bool pollPicture(PmWidget* chat);
 	/** Fills in the editor that the button opened, and sends. */
 	void driveRichEditor();
 
@@ -85,6 +93,9 @@ private:
 
 	QJsonObject menuReport;
 	QJsonObject rtfReport;
+	QJsonObject pictureReport;
+	int dropStage = 0;
+	bool pictureAsked = false;
 	int rtfStage = 0;
 	int rtfTries = 0;
 	bool rtfBusy = false;

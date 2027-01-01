@@ -415,11 +415,11 @@ def free_port():
 
 
 def profile(folder, nick, settings="", more=""):
-    """Writes the settings file of a new profile."""
+    """Writes the settings file of a new profile. Without the countries of the users, unless the settings say so: their database would be downloaded."""
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "NoxDCPlusPlus.xml"), "w", encoding="utf-8") as out:
         out.write('<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n<NoxDCPlusPlus><Settings><Nick type="string">%s</Nick>'
-                  '<ConfigVersion type="string">0.1.1</ConfigVersion>%s</Settings>%s</NoxDCPlusPlus>\n' % (nick, settings, more))
+                  '<ConfigVersion type="string">0.1.1</ConfigVersion>%s<GetUserCountry type="int">0</GetUserCountry></Settings>%s</NoxDCPlusPlus>\n' % (nick, settings, more))
 
 
 def active():
@@ -436,17 +436,23 @@ HUB = os.environ.get("ADCHPPD", os.path.expanduser("~") + "/adchpp-trial/build/e
 HUB_ETC = os.environ.get("ADCHPP_ETC", os.path.join(os.path.dirname(HUB), "config") if WINDOWS else os.path.expanduser("~") + "/adchpp-trial/etc")
 
 
-class AdchHub:
-    """A hub of ADCH++ on 127.0.0.1, without plugins, with its files in a folder of the test; `url` is its address."""
+def hub_plugins():
+    """The plugins that were built with the hub program."""
+    names = os.listdir(os.path.dirname(HUB)) if os.path.isdir(os.path.dirname(HUB)) else []
+    return [name[3:-3] if name.startswith("lib") else name[:-4] for name in names if name.endswith((".dll", ".so"))]
 
-    def __init__(self, folder):
+
+class AdchHub:
+    """A hub of ADCH++ on 127.0.0.1, with the plugins that are named, and its files in a folder of the test; `url` is its address."""
+
+    def __init__(self, folder, plugins=()):
         shutil.copytree(HUB_ETC, folder)
         port = free_port()
         path = os.path.join(folder, "adchpp.xml")
         with open(path, encoding="utf-8") as source:
             xml = source.read()
         xml = re.sub(r"<Servers>.*?</Servers>", '<Servers><Server Port="%d" BindAddress4="127.0.0.1"/></Servers>' % port, xml, count=1, flags=re.S)
-        xml = re.sub(r"<Plugins>.*?</Plugins>", "<Plugins/>", xml, count=1, flags=re.S)
+        xml = re.sub(r"<Plugins>.*?</Plugins>", "<Plugins>%s</Plugins>" % "".join("<Plugin>%s</Plugin>" % name for name in plugins), xml, count=1, flags=re.S)
         with open(path, "w", encoding="utf-8") as out:
             out.write(xml)
         os.makedirs(os.path.join(folder, "logs"), exist_ok=True)

@@ -56,6 +56,7 @@ class MainToolBar;
 class MessageOutboxDialog;
 class PluginLogFrame;
 class PmWidget;
+class PictureDownloads;
 class PrivateChats;
 class PrivateSendNotifications;
 class SearchFrame;
@@ -121,8 +122,9 @@ public:
 	FileListFrame* fileListOf(const QString& cid) const;
 	/** Opens a text viewer for a file (one for each call); `temporary` is for a file that is deleted when the window closes. */
 	TextFrame* openText(const QString& file, bool temporary);
-	/** What a link asks for; `hub` is the hub it was seen in, which a search from a magnet link is limited to. */
-	void openLink(const QUrl& url, const QString& hub);
+	/** What a link asks for; `hub` is the hub it was seen in, which a search from a magnet link is limited to.
+	 * @param sender The CID of the user who sent it in a private chat, and the hub of that chat: a file of a magnet link is asked for there first. */
+	void openLink(const QUrl& url, const QString& hub, const QString& sender = QString(), const QString& senderHub = QString());
 	/** Whether an argument of the command line is a link that this program opens (a hub or a magnet link). */
 	static bool isLink(const QString& argument);
 	/** The whole path of the package of a plugin (.dcext2) that an argument names, by its path or its address; empty when it is none. */
@@ -362,7 +364,8 @@ private:
 	/** Opens a search window; `hub` is the hub it is limited to (all the hubs for none). */
 	void openSearch(const QString& text, const QString& hub);
 	/** Asks what to do with a magnet link (unless the choice was remembered) and does it. */
-	void openMagnet(const QString& url, const QString& hub);
+	/** @param sender The CID of the user who sent the link in a private chat, and the hub of that chat. */
+	void openMagnet(const QString& url, const QString& hub, const QString& sender = QString(), const QString& senderHub = QString());
 	/** Adds the tab of a frame; `activate` shows it. */
 	void addFrame(Frame* frame, bool activate = true);
 	void connectFileList(FileListFrame* frame);
@@ -421,6 +424,7 @@ private:
 	void setSaveTimer();
 
 	CoreHost* core;
+	std::unique_ptr<PictureDownloads> pictureDownloads;
 	std::unique_ptr<PrivateChats> chats;
 	std::unique_ptr<FavoriteEvents> favoriteEvents;
 	std::unique_ptr<QueueListener> queueListener;
