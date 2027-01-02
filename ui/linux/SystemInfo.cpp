@@ -22,10 +22,12 @@
 #include <QStorageInfo>
 #include <QSysInfo>
 
+#include <dlfcn.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <set>
 #include <thread>
 
@@ -149,6 +151,135 @@ qint64 statusNumber(const QString& text, const QString& key) {
 QString kilobytesOf(const QString& text, const QString& key) {
 	const auto value = statusNumber(text, key);
 	return value >= 0 ? qs(Util::formatBytes(value * 1024)) : QStringLiteral("Unavailable");
+}
+
+/** What is used of DXCore, the library with which WSL lists the graphics adapters of Windows. Its objects start with a pointer to a
+table of functions, which are here in the order of Microsoft's dxcore_interface.h up to the last one that is called. These are no
+classes with virtual functions on purpose: the compiler sees that nothing here implements them, and takes the calls out. */
+namespace dxcore {
+
+struct Guid {
+	uint32_t a;
+	uint16_t b, c;
+	uint8_t d[8];
+};
+
+constexpr Guid factoryId = { 0x78ee5945, 0xc36e, 0x4b13, { 0xa6, 0x69, 0x00, 0x5d, 0xd1, 0x1c, 0x0f, 0x06 } };
+constexpr Guid listId = { 0x526c7776, 0x40e9, 0x459b, { 0xb7, 0x11, 0xf3, 0x2a, 0xd7, 0x6d, 0xfc, 0x28 } };
+constexpr Guid adapterId = { 0xf0db4c7f, 0xfe5a, 0x42a2, { 0xbd, 0x62, 0xf2, 0xa6, 0xcf, 0x6f, 0xc8, 0x3e } };
+constexpr Guid d3d12Graphics = { 0x0c9ece4d, 0x2f6e, 0x4f01, { 0x8c, 0x96, 0xe8, 0x9e, 0x33, 0x1b, 0x47, 0xb1 } };
+constexpr Guid d3d11Graphics = { 0x8c47866b, 0x7583, 0x450d, { 0xf0, 0xf0, 0x6b, 0xad, 0xa8, 0x95, 0xaf, 0x4b } };
+
+enum Property : uint32_t { DRIVER_DESCRIPTION = 2, DEDICATED_MEMORY = 7, IS_HARDWARE = 11 };
+
+struct Adapter {
+	struct Table {
+		int32_t (*queryInterface)(Adapter*, const Guid& id, void** object);
+		uint32_t (*addRef)(Adapter*);
+		uint32_t (*release)(Adapter*);
+		bool (*isValid)(Adapter*);
+		bool (*isAttributeSupported)(Adapter*, const Guid& attribute);
+		bool (*isPropertySupported)(Adapter*, uint32_t property);
+		int32_t (*getProperty)(Adapter*, uint32_t property, size_t size, void* data);
+		int32_t (*getPropertySize)(Adapter*, uint32_t property, size_t* size);
+	};
+	const Table* table;
+};
+
+struct AdapterList {
+	struct Table {
+		int32_t (*queryInterface)(AdapterList*, const Guid& id, void** object);
+		uint32_t (*addRef)(AdapterList*);
+		uint32_t (*release)(AdapterList*);
+		int32_t (*getAdapter)(AdapterList*, uint32_t index, const Guid& id, void** adapter);
+		uint32_t (*getAdapterCount)(AdapterList*);
+	};
+	const Table* table;
+};
+
+struct Factory {
+	struct Table {
+		int32_t (*queryInterface)(Factory*, const Guid& id, void** object);
+		uint32_t (*addRef)(Factory*);
+		uint32_t (*release)(Factory*);
+		int32_t (*createAdapterList)(Factory*, uint32_t count, const Guid* attributes, const Guid& id, void** list);
+	};
+	const Table* table;
+};
+
+typedef int32_t (*CreateFactory)(const Guid& id, void** factory);
+
+/** The function that everything starts with; null when this is not WSL, or its graphics support is off. */
+CreateFactory createFactory() {
+	// The device is looked at first: the library is of no use without it. WSL puts the library there itself; whether the loader
+	// finds it by its name depends on a setting (ldconfig in wsl.conf). It stays loaded, as Qt may use it for drawing too.
+	static const auto create = []() -> CreateFactory {
+		if(::access("/dev/dxg", F_OK) != 0) {
+			return nullptr;
+		}
+		const auto library = ::dlopen("/usr/lib/wsl/lib/libdxcore.so", RTLD_NOW | RTLD_LOCAL);
+		const auto address = library ? ::dlsym(library, "DXCoreCreateAdapterFactory") : nullptr;
+		CreateFactory function = nullptr;
+		static_assert(sizeof(function) == sizeof(address), "The size of a pointer to a function");
+		std::memcpy(&function, &address, sizeof(function));
+		return function;
+	}();
+	return create;
+}
+
+Gpu describe(Adapter* adapter) {
+	Gpu gpu;
+	size_t size = 0;
+	if(adapter->table->getPropertySize(adapter, DRIVER_DESCRIPTION, &size) >= 0 && size > 0 && size <= 4096) {
+		string text(size, '\0');
+		if(adapter->table->getProperty(adapter, DRIVER_DESCRIPTION, size, text.data()) >= 0) {
+			gpu.name = tidy(text.c_str());
+		}
+	}
+	uint64_t memory = 0;
+	gpu.memory = adapter->table->getProperty(adapter, DEDICATED_MEMORY, sizeof(memory), &memory) >= 0 ? bytes(memory) : "Unknown";
+	return gpu;
+}
+
+/** The adapters of Windows under WSL, by the names they have there. */
+vector<Gpu> gpus() {
+	vector<Gpu> result;
+	const auto create = createFactory();
+	Factory* factory = nullptr;
+	if(!create || create(factoryId, reinterpret_cast<void**>(&factory)) < 0 || !factory) {
+		return result;
+	}
+	// One with a driver that is too old for Direct3D 12 is only in the second list.
+	for(const auto* attribute: { &d3d12Graphics, &d3d11Graphics }) {
+		AdapterList* list = nullptr;
+		if(factory->table->createAdapterList(factory, 1, attribute, listId, reinterpret_cast<void**>(&list)) < 0 || !list) {
+			continue;
+		}
+		const auto count = std::min(list->table->getAdapterCount(list), 16u);
+		for(uint32_t index = 0; index < count; ++index) {
+			Adapter* adapter = nullptr;
+			if(list->table->getAdapter(list, index, adapterId, reinterpret_cast<void**>(&adapter)) < 0 || !adapter) {
+				continue;
+			}
+			// (Microsoft's own one draws with the processor: it is no adapter.)
+			bool hardware = true;
+			if(adapter->table->getProperty(adapter, IS_HARDWARE, sizeof(hardware), &hardware) < 0 || hardware) {
+				auto gpu = describe(adapter);
+				if(!gpu.name.empty()) {
+					result.push_back(std::move(gpu));
+				}
+			}
+			adapter->table->release(adapter);
+		}
+		list->table->release(list);
+		if(!result.empty()) {
+			break;
+		}
+	}
+	factory->table->release(factory);
+	return result;
+}
+
 }
 
 }
@@ -293,6 +424,10 @@ vector<Gpu> gpus() {
 		gpu.name = pciDeviceName(vendor, id);
 		const auto vram = firstLine(device + QStringLiteral("/mem_info_vram_total"));
 		gpu.memory = vram.empty() ? "Unknown" : bytes(std::strtoull(vram.c_str(), nullptr, 10));
+		result.push_back(std::move(gpu));
+	}
+	// Under WSL the adapters are no PCI devices of Linux: there is at most a card without a maker above (vgem).
+	for(auto& gpu: dxcore::gpus()) {
 		result.push_back(std::move(gpu));
 	}
 	return result;

@@ -7081,6 +7081,17 @@ void reportsSection(MainWindow* window, HubWidget* hub, const QString& folder, R
 		report.check(QStringLiteral("graphics: a maker the program has no short name for is called by the list's"), SystemInfo::pciDeviceName(0x7777, 0x0001, path) == "Example Vendor, Inc. Example Graphics 9", QString::fromStdString(SystemInfo::pciDeviceName(0x7777, 0x0001, path)));
 		report.check(QStringLiteral("graphics: a card the list does not have is told by the number"), SystemInfo::pciDeviceName(0x10de, 0x9999, path) == "NVIDIA adapter 9999", QString::fromStdString(SystemInfo::pciDeviceName(0x10de, 0x9999, path)));
 		report.check(QStringLiteral("graphics: so is one of an unknown maker, and with no list at all"), SystemInfo::pciDeviceName(0xabcd, 0x0001, (directory.path() + QStringLiteral("/none")).toStdString()) == "PCI abcd adapter 0001");
+
+		// Under WSL they are not in /sys; the library of WSL has to be asked.
+		const auto cards = SystemInfo::gpus();
+		bool named = true;
+		QStringList told;
+		for(const auto& card : cards) {
+			named = named && !card.name.empty() && !card.memory.empty();
+			told << qs(card.name) + QStringLiteral(" (") + qs(card.memory) + QLatin1Char(')');
+		}
+		report.check(QStringLiteral("graphics: every card has a name, and under WSL those of Windows are there"),
+			named && (!cards.empty() || !QFile::exists(QStringLiteral("/dev/dxg"))), told.join(QStringLiteral(", ")));
 	}
 #endif
 
